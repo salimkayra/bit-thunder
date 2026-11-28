@@ -28,9 +28,11 @@ Switch seamlessly between **✈ AIR**, **⚓ SEA**, **🛡 GROUND** (bespoke Tan
 - **🌐 COMBINED Theater (All-Out Mashup)**:
   - Choose from **ALL vehicles** across Planes (including Bombers & A-10 Warthog), Helicopters, Tanks/AA/Artillery, and Warships/Submarines!
   - Modes: `🌐 8v8 ALL-OUT WAR`, **`⚖ 4v4 1-PER-CLASS`** (strictly 1 Plane + 1 Heli + 1 Ground + 1 Ship per team), `💥 COMBINED FFA`, `🏔 AIR + HELI + GROUND` (no sea), and `COMBINED TUTORIAL`.
-- **👥 MULTIPLAYER PARTY LOBBY (Server & Domain Ready)**:
-  - Create a party with a shareable **Invite Code (`BT-XXXX`)**, join by code, up to **8 players max** per lobby, choose **Custom Teams** (click any player to swap Blue/Red) OR **Free-For-All**, and select **ANY of the 34 modes**.
-  - Backed by live `/api/lobbies` HTTP JSON endpoints in [scripts/serve.py](scripts/serve.py) with automatic offline/local party fallback.
+- **👥 MULTIPLAYER PARTY LOBBY & ⚡ QUICK PLAY (Server & Domain Ready)**:
+  - Toggle any party between **🌐 PUBLIC** (discoverable in the Public Lobby browser & Quick Play) and **🔒 PRIVATE** (hidden invite-code-only rooms).
+  - Click **⚡ QUICK PLAY** (from the Hangar bar or Lobby modal) to drop straight into a random open **Public** game/lobby (never joins Private rooms).
+  - Shareable **Invite Code (`BT-XXXX`)**, join by code, up to **8 players max** per lobby, **Custom Teams** (click any badge to swap Blue/Red) OR **Free-For-All**, and **ANY of the 34 modes**.
+  - Backed by live `/api/lobbies` & `/api/lobbies/quickplay` HTTP JSON endpoints in [scripts/serve.py](scripts/serve.py) with automatic offline/local matchmaking fallback.
 - **📱 Mobile Auto-Detection & Touch Controls**:
   - Automatically detects touchphones/tablets (`detectMobileDevice()`) and also provides a manual **`📱`** toggle in the Hangar & HUD with responsive mobile styling and full on-screen controls (`THR/DIVE`, `PITCH/DRIVE`, `FIRE`, `MSL/BOMB`, `LOCK`, `SWAP`, `FLARE`, `C-RAM`, `DRONE`, `ORD`, `STRK`, `EJECT`).
 

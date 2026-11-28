@@ -190,22 +190,111 @@ class TestLocalDevServer(unittest.TestCase):
                     self.assertEqual(len(resp.read()), html_path.stat().st_size)
 
     def test_multiplayer_lobby_http_api_and_eight_player_cap(self) -> None:
+        from scripts import serve as serve_mod
+
+        with serve_mod._LOBBIES_LOCK:
+            serve_mod._LOBBIES.clear()
+
         base = f"http://127.0.0.1:{self.port}"
-        create_req = urllib.request.Request(
+
+        # 1. Create a PRIVATE lobby — must be hidden from GET /api/lobbies and skipped by Quick Play!
+        priv_req = urllib.request.Request(
             f"{base}/api/lobbies",
-            data=json.dumps({"hostName": "HOST-1", "modeId": "combined_8v8", "teamMode": "TEAMS"}).encode("utf-8"),
+            data=json.dumps({
+                "hostName": "SECRET-HOST",
+                "modeId": "duel",
+                "teamMode": "TEAMS",
+                "visibility": "PRIVATE",
+            }).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(create_req, timeout=3) as resp:
+        with urllib.request.urlopen(priv_req, timeout=3) as resp:
             self.assertEqual(resp.status, 201)
-            created = json.loads(resp.read().decode("utf-8"))
-        code = created["code"]
-        self.assertEqual(created["maxPlayers"], 8)
-        self.assertEqual(len(created["players"]), 1)
+            priv_lobby = json.loads(resp.read().decode("utf-8"))
+        priv_code = priv_lobby["code"]
+        self.assertEqual(priv_lobby["visibility"], "PRIVATE")
 
-        # Join 7 more players to reach max 8
-        for i in range(2, 9):
+        # Public listing must NOT include private lobby
+        with urllib.request.urlopen(f"{base}/api/lobbies", timeout=3) as resp:
+            listed = json.loads(resp.read().decode("utf-8"))
+        self.assertEqual([l["code"] for l in listed["lobbies"]], [])
+
+        # Quick Play (createIfNone=False) must NOT join the PRIVATE lobby -> 404 NO_PUBLIC_LOBBIES
+        qp_empty_req = urllib.request.Request(
+            f"{base}/api/lobbies/quickplay",
+            data=json.dumps({"name": "QP-PILOT", "createIfNone": False}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as qp_ctx:
+            urllib.request.urlopen(qp_empty_req, timeout=3)
+        self.assertEqual(qp_ctx.exception.code, 404)
+
+        # Direct invite-code lookup still resolves PRIVATE lobby
+        with urllib.request.urlopen(f"{base}/api/lobbies/{priv_code}", timeout=3) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(json.loads(resp.read().decode("utf-8"))["code"], priv_code)
+
+        # 2. Create two PUBLIC lobbies — Quick Play joins a random open PUBLIC lobby, never PRIVATE!
+        pub_codes = []
+        for idx in (1, 2):
+            create_req = urllib.request.Request(
+                f"{base}/api/lobbies",
+                data=json.dumps({
+                    "hostName": f"HOST-{idx}",
+                    "modeId": "combined_8v8",
+                    "teamMode": "TEAMS",
+                    "visibility": "PUBLIC",
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(create_req, timeout=3) as resp:
+                self.assertEqual(resp.status, 201)
+                created = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(created["visibility"], "PUBLIC")
+            self.assertEqual(created["maxPlayers"], 8)
+            pub_codes.append(created["code"])
+
+        with urllib.request.urlopen(f"{base}/api/lobbies", timeout=3) as resp:
+            listed_pub = json.loads(resp.read().decode("utf-8"))
+        self.assertEqual(set(l["code"] for l in listed_pub["lobbies"]), set(pub_codes))
+        self.assertNotIn(priv_code, [l["code"] for l in listed_pub["lobbies"]])
+
+        qp_req = urllib.request.Request(
+            f"{base}/api/lobbies/quickplay",
+            data=json.dumps({"name": "QUICK-JOINER", "createIfNone": False}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(qp_req, timeout=3) as resp:
+            self.assertEqual(resp.status, 200)
+            qp_data = json.loads(resp.read().decode("utf-8"))
+        self.assertTrue(qp_data["matched"])
+        self.assertIn(qp_data["lobby"]["code"], pub_codes)
+        self.assertNotEqual(qp_data["lobby"]["code"], priv_code)
+        self.assertEqual(qp_data["lobby"]["visibility"], "PUBLIC")
+
+        # Toggle second public lobby to PRIVATE via /visibility endpoint -> disappears from public list
+        vis_req = urllib.request.Request(
+            f"{base}/api/lobbies/{pub_codes[1]}/visibility",
+            data=json.dumps({"visibility": "PRIVATE"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(vis_req, timeout=3) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(json.loads(resp.read().decode("utf-8"))["visibility"], "PRIVATE")
+        with urllib.request.urlopen(f"{base}/api/lobbies", timeout=3) as resp:
+            after_hide = [l["code"] for l in json.loads(resp.read().decode("utf-8"))["lobbies"]]
+        self.assertEqual(after_hide, [pub_codes[0]])
+
+        # 3. Fill first PUBLIC lobby to max 8 players & verify 9th is rejected with HTTP 409 LOBBY_FULL
+        code = pub_codes[0]
+        with urllib.request.urlopen(f"{base}/api/lobbies/{code}", timeout=3) as resp:
+            current_count = len(json.loads(resp.read().decode("utf-8"))["players"])
+        for i in range(current_count + 1, 9):
             join_req = urllib.request.Request(
                 f"{base}/api/lobbies/{code}/join",
                 data=json.dumps({"name": f"ALLY-{i}"}).encode("utf-8"),
@@ -217,7 +306,6 @@ class TestLocalDevServer(unittest.TestCase):
                 updated = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(len(updated["players"]), i)
 
-        # 9th player must be rejected with HTTP 409 LOBBY_FULL
         overflow_req = urllib.request.Request(
             f"{base}/api/lobbies/{code}/join",
             data=json.dumps({"name": "NINTH-PLAYER"}).encode("utf-8"),
@@ -227,6 +315,19 @@ class TestLocalDevServer(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(overflow_req, timeout=3)
         self.assertEqual(ctx.exception.code, 409)
+
+        # Quick Play with createIfNone=True when all public lobbies are full creates a new PUBLIC lobby (201)
+        qp_create_req = urllib.request.Request(
+            f"{base}/api/lobbies/quickplay",
+            data=json.dumps({"name": "FRESH-QP", "createIfNone": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(qp_create_req, timeout=3) as resp:
+            self.assertEqual(resp.status, 201)
+            qp_created = json.loads(resp.read().decode("utf-8"))
+        self.assertTrue(qp_created["created"])
+        self.assertEqual(qp_created["lobby"]["visibility"], "PUBLIC")
 
 
 def run_node_module_test(script_body: str) -> dict:
@@ -1909,6 +2010,7 @@ const { state, detectMobileDevice } = await mod('src/state.js');
 const { toggleMobileControls } = await mod('src/input.js');
 const {
   MAX_LOBBY_PLAYERS,
+  clearLocalLobbies,
   getAllLobbyModes,
   createLobby,
   joinLobbyByCode,
@@ -1916,11 +2018,36 @@ const {
   toggleMemberTeam,
   setLobbyTeamMode,
   setLobbyMode,
+  setLobbyVisibility,
+  getPublicLobbies,
+  quickPlayJoin,
   launchLobbyMatch,
 } = await mod('src/multiplayer.js');
 
-// Multiplayer Lobby: Create, Join, 8-player cap, Custom Teams <-> FFA, All Modes!
-const lobby = createLobby({ hostName: 'HOST-1', modeId: 'combined_4v4', teamMode: 'TEAMS' });
+clearLocalLobbies();
+
+// 1. Private vs Public visibility + Quick Play random public matchmaking
+const privLobby = createLobby({ hostName: 'SECRET-1', modeId: 'duel', teamMode: 'TEAMS', visibility: 'PRIVATE' });
+const publicCountWithOnlyPriv = getPublicLobbies().length;
+const qpBlockedOnlyPriv = quickPlayJoin({ playerName: 'SEEKER', autoCreatePublic: false });
+
+const pubA = createLobby({ hostName: 'PUB-A', modeId: 'sea_dogfight', teamMode: 'TEAMS', visibility: 'PUBLIC' });
+const pubB = createLobby({ hostName: 'PUB-B', modeId: 'ground_ffa', teamMode: 'FFA', visibility: 'PUBLIC' });
+const publicCodesVisible = getPublicLobbies().map((l) => l.code);
+const qpPickFirst = quickPlayJoin({ playerName: 'QP-1', autoCreatePublic: false, randomFn: () => 0.0 });
+const qpPickSecond = quickPlayJoin({ playerName: 'QP-2', autoCreatePublic: false, randomFn: () => 0.99 });
+
+// Flipping pubA to PRIVATE hides it from public list!
+setLobbyVisibility(pubA, 'PRIVATE');
+const publicCodesAfterHide = getPublicLobbies().map((l) => l.code);
+
+// Quick Play autoCreatePublic=true spins up a random PUBLIC game when no open public lobbies exist!
+clearLocalLobbies();
+const privOnly = createLobby({ hostName: 'LOCKED', modeId: 'duel', visibility: 'PRIVATE' });
+const qpAuto = quickPlayJoin({ playerName: 'SOLO-QP', autoCreatePublic: true });
+
+// 2. Multiplayer Lobby: Create, Join, 8-player cap, Custom Teams <-> FFA, All Modes!
+const lobby = createLobby({ hostName: 'HOST-1', modeId: 'combined_4v4', teamMode: 'TEAMS', visibility: 'PUBLIC' });
 const joined = joinLobbyByCode(lobby.code, 'FRIEND-2');
 for (let i = 3; i <= 8; i++) addLobbyMember(lobby, `ALLY-${i}`, true);
 const overflow = addLobbyMember(lobby, 'NINTH-BLOCKED', true);
@@ -1945,6 +2072,21 @@ const touchUiVisible = !document.getElementById('touch-ui').classList.contains('
 
 console.log(JSON.stringify({
   maxCap: MAX_LOBBY_PLAYERS,
+  privVisibility: privLobby.visibility,
+  publicCountWithOnlyPriv,
+  qpBlockedOnlyPrivOk: qpBlockedOnlyPriv.ok,
+  privHiddenFromPublicList: !publicCodesVisible.includes(privLobby.code),
+  publicListCount: publicCodesVisible.length,
+  qpPickFirstCode: qpPickFirst.lobby ? qpPickFirst.lobby.code : null,
+  qpPickSecondCode: qpPickSecond.lobby ? qpPickSecond.lobby.code : null,
+  pubACode: pubA.code,
+  pubBCode: pubB.code,
+  publicCodesAfterHide,
+  qpAutoOk: qpAuto.ok,
+  qpAutoCreated: qpAuto.created,
+  qpAutoIsPublic: Boolean(qpAuto.lobby && qpAuto.lobby.visibility === 'PUBLIC'),
+  qpAutoAvoidedPriv: Boolean(qpAuto.lobby && qpAuto.lobby.code !== privOnly.code),
+  qpAutoPlayers: qpAuto.lobby ? qpAuto.lobby.players.length : 0,
   joinOk: joined.ok,
   playerCount: lobby.players.length,
   overflowOk: overflow.ok,
@@ -1953,6 +2095,7 @@ console.log(JSON.stringify({
   modeCount,
   setHeliModeOk,
   launched,
+  launchedVisibility: state.activeLobbyMatch ? state.activeLobbyMatch.visibility : null,
   stateAfterLaunch: { theater: state.theater, mode: state.selectedMode },
   detectedMobile,
   touchUiVisible,
@@ -1960,6 +2103,19 @@ console.log(JSON.stringify({
 """
         )
         self.assertEqual(result["maxCap"], 8)
+        self.assertEqual(result["privVisibility"], "PRIVATE")
+        self.assertEqual(result["publicCountWithOnlyPriv"], 0)
+        self.assertFalse(result["qpBlockedOnlyPrivOk"])
+        self.assertTrue(result["privHiddenFromPublicList"])
+        self.assertEqual(result["publicListCount"], 2)
+        self.assertEqual(result["qpPickFirstCode"], result["pubACode"])
+        self.assertEqual(result["qpPickSecondCode"], result["pubBCode"])
+        self.assertEqual(result["publicCodesAfterHide"], [result["pubBCode"]])
+        self.assertTrue(result["qpAutoOk"])
+        self.assertTrue(result["qpAutoCreated"])
+        self.assertTrue(result["qpAutoIsPublic"])
+        self.assertTrue(result["qpAutoAvoidedPriv"])
+        self.assertGreaterEqual(result["qpAutoPlayers"], 4)
         self.assertTrue(result["joinOk"])
         self.assertEqual(result["playerCount"], 8)
         self.assertFalse(result["overflowOk"])
@@ -1968,6 +2124,7 @@ console.log(JSON.stringify({
         self.assertGreaterEqual(result["modeCount"], 30)
         self.assertTrue(result["setHeliModeOk"])
         self.assertTrue(result["launched"])
+        self.assertEqual(result["launchedVisibility"], "PUBLIC")
         self.assertEqual(result["stateAfterLaunch"], {"theater": "HELI", "mode": "heli_strike"})
         self.assertTrue(result["detectedMobile"])
         self.assertTrue(result["touchUiVisible"])
