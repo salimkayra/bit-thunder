@@ -32,20 +32,61 @@ bit-thunder/
 
 ## Local Setup & Testing
 
+### 1. First-Time Setup (Fresh Clone)
+
+Requires **Python 3.9+** and **Node.js 20+** (for syntax and headless module tests):
+
 ```bash
-# Activate the local Python virtual environment (or invoke .venv/bin/python directly)
-source .venv/bin/activate
-
-# Run the full automated test suite
-.venv/bin/python -m unittest discover -s tests -v
-
-# Start the local dev server (defaults to http://127.0.0.1:8000 -> /index.html)
-.venv/bin/python scripts/serve.py
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
 ```
+
+### 2. Run Automated Tests
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+### 3. Run Local Dev Server
+
+```bash
+# Default: http://127.0.0.1:8000 (redirects / -> /index.html)
+.venv/bin/python scripts/serve.py
+
+# Custom host, port, or default entry file
+.venv/bin/python scripts/serve.py --host 0.0.0.0 --port 8080
+.venv/bin/python scripts/serve.py --entry "prototypes/bit_thunder_classic_2d_pixel_radar_missile_dogfight_(v2).html"
+```
+
+When the server starts, it prints direct URLs for the active modular build (`index.html`) and every archived file in `prototypes/`. All responses disable browser caching (`Cache-Control: no-store`) so edits appear immediately on reload.
+
+## In-Game Controls
+
+| Key / Input | Action |
+| --- | --- |
+| `↑` / `↓` or `W` / `S` | Throttle & 110% WEP Afterburner |
+| `←` / `→` or `A` / `D` | Pitch / 360° Loop (Classic KB steering) |
+| `M` | Toggle Steering (`Classic KB` vs `Mouse-Aim`) |
+| `Space` (or Left Click in Mouse-Aim) | Fire Cannon |
+| `R` | Acquire / Cycle Radar STT Lock |
+| `V` | Cycle Radar Mode (`SRC` / `ACM` / `PD` / `OFF`) |
+| `/` or `[` / `]` | Cycle Radar Range (`4 km` / `8 km` / `16 km`) |
+| `Q` | Swap Active Missile (`AIM-9P IR` / `AIM-7B SARH`) |
+| `X` | Fire Active Missile (`Z` direct IR, `E` direct SARH) |
+| `F` | Deploy Flares & Chaff |
+| `C` | Eject Parachute (`Enter` quick-ferry to Barn on ground) |
+| `H` | Toggle Pilot & Radar Manual (pauses game) |
+| `Esc` | Close Manual or Return to Hangar Menu |
 
 ## Git & SDLC Workflow
 
 - Follow **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `chore:`, `docs:`) with small, atomic commits.
 - Keep original prototype builds untouched under `prototypes/`; develop active gameplay under `index.html`, `styles/`, and `src/`.
 - Run `.venv/bin/python -m unittest discover -s tests -v` before every commit.
-- Note: `.git/` is a standard Git repository on branch `main`. If system `git` is not yet installed on Rocky Linux, run `sudo dnf install -y git` (or use `.venv/bin/dulwich` in the meantime).
+- `.git/` is a standard Git repository on branch `main`:
+  - Install native Git on Rocky Linux anytime with `sudo dnf install -y git` and use `git status`, `git log`, `git diff`, etc.
+  - Without system `git`, use Dulwich from `.venv`:
+    ```bash
+    .venv/bin/dulwich status
+    .venv/bin/dulwich log --name-status
+    ```
