@@ -529,6 +529,263 @@ console.log(JSON.stringify({
         self.assertFalse(result["ffaLandedOnBlueRunway"])
         self.assertFalse(result["ffaAliveAfterCrash"])
 
+    def test_air_to_sea_switch_and_all_sea_modes_simulate(self) -> None:
+        summary = run_node_module_test(
+            """
+const { initGame, stepFrame } = await mod('src/main.js');
+const { state } = await mod('src/state.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+
+initGame();
+setTheater('SEA');
+for (let f = 0; f < 15; f++) stepFrame(0.016);
+const seaMenuShips = state.ships.filter((s) => s.alive).length;
+
+const modes = ['sea_bomber', 'sea_dogfight', 'sea_duel', 'sea_ffa', 'sea_overpowered', 'sea_academy'];
+const out = { theaterAfterSwitch: state.theater, seaMenuShips };
+for (const m of modes) {
+  state.selectedMode = m;
+  startActiveMission();
+  for (let f = 0; f < 60; f++) stepFrame(0.016);
+  out[m] = {
+    shipCount: state.ships.length,
+    planeCount: state.planes.length,
+    playerShipAlive: Boolean(state.playerShip && state.playerShip.alive),
+    playerShipOp: Boolean(state.playerShip && state.playerShip.isOverpowered),
+    aiShipOpCount: state.ships.filter((s) => !s.isPlayer && s.isOverpowered).length,
+    playerPlaneBomber: Boolean(state.playerPlane && state.playerPlane.isBomber),
+    bomberBombs: state.playerPlane ? state.playerPlane.bombAmmo : 0,
+    nanCount:
+      state.ships.filter((s) => Number.isNaN(s.x) || Number.isNaN(s.y)).length +
+      state.planes.filter((p) => Number.isNaN(p.x) || Number.isNaN(p.y)).length,
+  };
+}
+setTheater('AIR');
+out.theaterAfterReturn = state.theater;
+console.log(JSON.stringify(out));
+"""
+        )
+        self.assertEqual(summary["theaterAfterSwitch"], "SEA")
+        self.assertEqual(summary["theaterAfterReturn"], "AIR")
+        self.assertGreaterEqual(summary["seaMenuShips"], 8)
+
+        self.assertTrue(summary["sea_bomber"]["playerPlaneBomber"])
+        self.assertGreater(summary["sea_bomber"]["bomberBombs"], 0)
+        self.assertGreaterEqual(summary["sea_bomber"]["shipCount"], 3)
+
+        for mode in ("sea_dogfight", "sea_duel", "sea_ffa", "sea_overpowered", "sea_academy"):
+            with self.subTest(mode=mode):
+                info = summary[mode]
+                self.assertEqual(info["nanCount"], 0)
+                self.assertEqual(info["aiShipOpCount"], 0, msg="AI warships must never be OP")
+                self.assertTrue(info["playerShipAlive"])
+                if mode == "sea_overpowered":
+                    self.assertTrue(info["playerShipOp"])
+                else:
+                    self.assertFalse(info["playerShipOp"])
+
+    def test_bomber_bombing_carrier_rearm_and_ejection_rescue(self) -> None:
+        result = run_node_module_test(
+            """
+const { CARRIER_BLUE, SEA_SURFACE_Y } = await mod('src/seaConstants.js');
+const { state } = await mod('src/state.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { dropBomberBomb } = await mod('src/seaEntities.js');
+const { ejectPilot } = await mod('src/weapons.js');
+const { updatePlanes, updatePilots } = await mod('src/physics.js');
+const { updateSeaProjectiles } = await mod('src/seaPhysics.js');
+
+setTheater('SEA');
+state.selectedMode = 'sea_bomber';
+state.selectedBomberId = 'intruder';
+startActiveMission();
+
+const bomber = state.playerPlane;
+const initialBombs = bomber.bombAmmo;
+const targetShip = state.ships.find((s) => s.team === 'red' && s.alive);
+targetShip.hp = 100;
+targetShip.spawnGrace = 0;
+
+// Position bomber directly above enemy ship and drop a bomb
+bomber.x = targetShip.x;
+bomber.y = SEA_SURFACE_Y - 120;
+bomber.vx = 0;
+bomber.vy = 0;
+const dropped = dropBomberBomb(bomber);
+for (let f = 0; f < 90; f++) updateSeaProjectiles(0.016);
+const shipSunk = !targetShip.alive;
+const scoreAfterBomb = state.match.blueScore;
+
+// Empty bombs + damage bomber, then touch down gently on Blue Carrier to reload
+bomber.bombAmmo = 0;
+bomber.cmAmmo = 2;
+bomber.hp = 40;
+bomber.x = CARRIER_BLUE.x;
+bomber.y = CARRIER_BLUE.deckY - 12;
+bomber.angle = 0;
+bomber.speed = 90;
+bomber.vx = 90;
+bomber.vy = 20;
+bomber.throttle = 0;
+for (let f = 0; f < 90; f++) updatePlanes(0.016);
+const reloadedBombs = bomber.bombAmmo;
+const reloadedCm = bomber.cmAmmo;
+const repairedHp = bomber.hp;
+const onCarrierDeck = bomber.onGround;
+
+// Test parachute ejection & SAR rescue back to Blue Carrier
+bomber.onGround = false;
+bomber.y = SEA_SURFACE_Y - 300;
+ejectPilot(bomber);
+const isCarrierPilot = Boolean(state.playerPilot && state.playerPilot.isCarrierPilot);
+state.playerPilot.onGround = true;
+state.keys['Enter'] = true;
+updatePilots(0.016);
+state.keys['Enter'] = false;
+
+console.log(JSON.stringify({
+  dropped,
+  initialBombs,
+  shipSunk,
+  scoreAfterBomb,
+  onCarrierDeck,
+  reloadedBombs,
+  reloadedCm,
+  repairedHp,
+  hpMax: bomber.hpMax,
+  isCarrierPilot,
+  rescuedFreshBomber: Boolean(state.playerPlane && state.playerPlane !== bomber && state.playerPlane.isBomber && state.playerPlane.alive),
+}));
+"""
+        )
+        self.assertTrue(result["dropped"])
+        self.assertEqual(result["initialBombs"], 10)
+        self.assertTrue(result["shipSunk"])
+        self.assertEqual(result["scoreAfterBomb"], 1)
+        self.assertTrue(result["onCarrierDeck"])
+        self.assertEqual(result["reloadedBombs"], 10)
+        self.assertEqual(result["reloadedCm"], 24)
+        self.assertEqual(result["repairedHp"], result["hpMax"])
+        self.assertTrue(result["isCarrierPilot"])
+        self.assertTrue(result["rescuedFreshBomber"])
+
+    def test_ship_weapons_radar_ciws_and_naval_academy(self) -> None:
+        result = run_node_module_test(
+            """
+const scheduled = [];
+globalThis.setTimeout = (fn, ms) => { scheduled.push({ fn, ms }); return scheduled.length; };
+
+const { SEA_SURFACE_Y, SHIP_DEFS } = await mod('src/seaConstants.js');
+const { state, resetEntities } = await mod('src/state.js');
+const {
+  createShip,
+  lockOrCycleShipTarget,
+  fireShipCannon,
+  fireShipMissile,
+  fireShipTorpedo,
+  fireShipGatling,
+} = await mod('src/seaEntities.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { destroyShip } = await mod('src/seaCombat.js');
+const { updateShips, updateSeaProjectiles } = await mod('src/seaPhysics.js');
+const { updateProjectilesAndMissiles } = await mod('src/physics.js');
+
+// Verify all 4 ships spawn and Titan fires 3-shell HE salvo
+resetEntities();
+state.theater = 'SEA';
+state.gameState = 'PLAYING';
+state.selectedMode = 'sea_dogfight';
+const spawnedIds = SHIP_DEFS.map((d, i) => createShip({ defId: d.id, team: 'blue', x: 1200 + i * 300 }).def.id);
+const titan = state.ships.find((s) => s.def.id === 'titan');
+fireShipCannon(titan);
+const titanBurstShells = state.shells.length;
+
+// Test Radar Lock, ASM launch, Torpedo hit, and CIWS missile intercept
+resetEntities();
+state.theater = 'SEA';
+state.gameState = 'PLAYING';
+state.selectedMode = 'sea_duel';
+const pShip = createShip({ defId: 'arleigh', team: 'blue', isPlayer: true, x: 3000, facing: 1 });
+const eShip = createShip({ defId: 'viper', team: 'red', x: 3450, facing: -1 });
+eShip.spawnGrace = 0;
+lockOrCycleShipTarget(pShip);
+const lockedEnemy = pShip.radarTarget === eShip;
+const asmFired = fireShipMissile(pShip);
+const torpFired = fireShipTorpedo(pShip);
+
+// Step torpedo until it strikes enemy ship keel
+for (let f = 0; f < 160; f++) updateSeaProjectiles(0.016);
+const enemyDamagedByTorp = eShip.hp < eShip.hpMax;
+
+// CIWS Gatling intercepts an incoming enemy missile mid-air
+state.missiles.length = 0;
+state.bullets.length = 0;
+state.missiles.push({
+  id: 9999,
+  type: 'ASM',
+  team: 'red',
+  shooter: eShip,
+  target: pShip,
+  x: pShip.x + 120,
+  y: SEA_SURFACE_Y - 36,
+  vx: -300,
+  vy: 0,
+  angle: Math.PI,
+  speed: 300,
+  maxSpeed: 600,
+  accel: 100,
+  turnRate: 3,
+  vlsTimer: 0,
+  life: 5,
+  lostLock: false,
+  smokeAcc: 0,
+});
+pShip.gatlingCooldown = 0;
+fireShipGatling(pShip, 0);
+state.bullets[state.bullets.length - 1].x = pShip.x + 115;
+state.bullets[state.bullets.length - 1].y = SEA_SURFACE_Y - 36;
+updateProjectilesAndMissiles(0.016);
+const missileInterceptedByCiws = state.missiles.length === 0;
+
+// Destroyed ship is pruned from state.ships
+destroyShip(eShip, pShip, 'HE SHELL');
+updateShips(0.016);
+const shipsAfterPrune = state.ships.length;
+
+// Naval Academy Lesson 1 early destruction respawns TARGET-1 cleanly (no soft-lock!)
+setTheater('SEA');
+state.selectedMode = 'sea_academy';
+startActiveMission();
+const target1 = state.ships.find((s) => s.team === 'red' && s.alive);
+destroyShip(target1, state.playerShip, 'HE SHELL');
+scheduled.forEach((t) => t.fn());
+const respawnedTarget1 = state.ships.find((s) => s.team === 'red' && s.alive);
+
+console.log(JSON.stringify({
+  spawnedCount: spawnedIds.length,
+  titanBurstShells,
+  lockedEnemy,
+  asmFired,
+  torpFired,
+  enemyDamagedByTorp,
+  missileInterceptedByCiws,
+  shipsAfterPrune,
+  academyStep: state.match.academyStep,
+  academyTargetRespawned: Boolean(respawnedTarget1 && respawnedTarget1.callsign === 'TARGET-1'),
+}));
+"""
+        )
+        self.assertEqual(result["spawnedCount"], 4)
+        self.assertEqual(result["titanBurstShells"], 3)
+        self.assertTrue(result["lockedEnemy"])
+        self.assertTrue(result["asmFired"])
+        self.assertTrue(result["torpFired"])
+        self.assertTrue(result["enemyDamagedByTorp"])
+        self.assertTrue(result["missileInterceptedByCiws"])
+        self.assertEqual(result["shipsAfterPrune"], 1)
+        self.assertEqual(result["academyStep"], 1)
+        self.assertTrue(result["academyTargetRespawned"])
+
 
 if __name__ == "__main__":
     unittest.main()
