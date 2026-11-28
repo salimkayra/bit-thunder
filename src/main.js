@@ -1,12 +1,15 @@
-// Main animation loop and bootstrap entrypoint for Bit Thunder v2.
+// Main animation loop and bootstrap entrypoint for Bit Thunder v2 (Air & Sea Theaters).
 import { clamp } from './constants.js';
 import { audio } from './audio.js';
 import { compilePlaneSprites, initClouds } from './sprites.js';
 import { state, initCanvases, resizeCanvases } from './state.js';
-import { startMenuBackgroundBattle, maintainSquadronSpawns } from './scenarios.js';
+import { startActiveMenuBattle, maintainSquadronSpawns } from './scenarios.js';
+import { maintainSeaSpawns } from './seaCombat.js';
 import { updatePlanes, updatePilots, updateProjectilesAndMissiles } from './physics.js';
+import { updateShips, updateSeaProjectiles } from './seaPhysics.js';
 import { updateCamera, renderWorld } from './renderer.js';
-import { renderPlaneCards, renderRadarAndRWR, updateFlightHUD } from './hud.js';
+import { updateSeaCamera, renderSeaWorld } from './seaRenderer.js';
+import { renderModeGrid, updateMenuTextForTheater, renderPlaneCards, renderRadarAndRWR, updateFlightHUD } from './hud.js';
 import { bindInputs } from './input.js';
 
 let lastTimestamp = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
@@ -15,15 +18,27 @@ let initialized = false;
 export function stepFrame(dt) {
   if (!state.isPausedForHelp) {
     state.match.timeSec += dt;
-    maintainSquadronSpawns(dt);
-    updatePlanes(dt);
-    updatePilots(dt);
-    updateProjectilesAndMissiles(dt);
-    updateCamera(dt);
-    renderWorld(dt);
+    if (state.theater === 'SEA') {
+      maintainSeaSpawns(dt);
+      updateShips(dt);
+      updatePlanes(dt);
+      updatePilots(dt);
+      updateProjectilesAndMissiles(dt);
+      updateSeaProjectiles(dt);
+      updateSeaCamera(dt);
+      renderSeaWorld(dt);
+    } else {
+      maintainSquadronSpawns(dt);
+      updatePlanes(dt);
+      updatePilots(dt);
+      updateProjectilesAndMissiles(dt);
+      updateCamera(dt);
+      renderWorld(dt);
+    }
   } else {
     audio.updateContinuous(false, 0, true, 0, 0, dt, state.match.timeSec);
-    renderWorld(0);
+    if (state.theater === 'SEA') renderSeaWorld(0);
+    else renderWorld(0);
   }
 
   renderRadarAndRWR(state.isPausedForHelp ? 0 : dt);
@@ -49,8 +64,10 @@ export function initGame() {
     initClouds();
     bindInputs();
     resizeCanvases();
+    renderModeGrid();
+    updateMenuTextForTheater();
     renderPlaneCards();
-    startMenuBackgroundBattle();
+    startActiveMenuBattle();
     lastTimestamp = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
     requestAnimationFrame(gameLoop);
   } catch (err) {

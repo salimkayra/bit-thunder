@@ -84,6 +84,8 @@ class TestStaticIntegrity(unittest.TestCase):
     def test_modular_sprites_and_modes_consistent(self) -> None:
         index_html = INDEX_HTML.read_text(encoding="utf-8")
         constants_js = (SRC_DIR / "constants.js").read_text(encoding="utf-8")
+        sea_constants_js = (SRC_DIR / "seaConstants.js").read_text(encoding="utf-8")
+        hud_js = (SRC_DIR / "hud.js").read_text(encoding="utf-8")
         all_src_js = "\n".join(p.read_text(encoding="utf-8") for p in ALL_SRC_MODULES)
 
         arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", constants_js, re.S)
@@ -96,9 +98,26 @@ class TestStaticIntegrity(unittest.TestCase):
             unknown = set("".join(rows)) - valid_chars
             self.assertEqual(unknown, set(), msg=f"{aircraft_id} unknown sprite pixels: {unknown}")
 
+        # Verify 4 Warships (14x36) and 4 Carrier Bombers (10x24) in seaConstants.js
+        sea_arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", sea_constants_js, re.S)
+        self.assertEqual(len(sea_arts), 8)
+        ship_chars = set(".OBLDSWYR")
+        for vessel_id, block in sea_arts[:4]:
+            rows = re.findall(r"'([^']+)'", block)
+            self.assertEqual(len(rows), 14, msg=f"Ship {vessel_id} height mismatch")
+            self.assertEqual({len(r) for r in rows}, {36}, msg=f"Ship {vessel_id} width mismatch")
+            self.assertEqual(set("".join(rows)) - ship_chars, set(), msg=f"Ship {vessel_id} unknown pixels")
+        for bomber_id, block in sea_arts[4:]:
+            rows = re.findall(r"'([^']+)'", block)
+            self.assertEqual(len(rows), 10, msg=f"Bomber {bomber_id} height mismatch")
+            self.assertEqual({len(r) for r in rows}, {24}, msg=f"Bomber {bomber_id} width mismatch")
+            self.assertEqual(set("".join(rows)) - valid_chars, set(), msg=f"Bomber {bomber_id} unknown pixels")
+
         html_modes = set(re.findall(r'data-mode="([^"]+)"', index_html))
+        hud_modes = set(re.findall(r"\{\s*id:\s*'([^']+)',\s*title:", hud_js))
         js_modes = set(re.findall(r"selectedMode\s*===\s*'([^']+)'", all_src_js))
-        self.assertEqual(html_modes, js_modes)
+        self.assertTrue(html_modes.issubset(hud_modes))
+        self.assertEqual(hud_modes, js_modes)
 
 
 class TestLocalDevServer(unittest.TestCase):

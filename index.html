@@ -32,17 +32,26 @@
           <h1 class="font-pixel text-base sm:text-xl text-white tracking-wider">
             BIT <span class="text-amber-400">THUNDER</span>
           </h1>
-          <p class="text-[11px] text-sky-300 font-bold tracking-wide">
+          <p id="menu-theater-subtitle" class="text-[11px] text-sky-300 font-bold tracking-wide">
             CLASSIC 2D PIXEL PLANES &times; RADAR &amp; HEAT-SEEKING COMBAT
           </p>
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <!-- Air / Sea Theater Switch + Settings -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="pixel-panel p-1 rounded flex items-center gap-1" role="group" aria-label="Theater Mode Switch">
+          <button id="btn-theater-air" class="btn-retro bg-sky-500 text-slate-950 text-xs font-pixel px-3 py-2 rounded" title="Switch to Classic Air Dogfight Theater">
+            ✈ AIR
+          </button>
+          <button id="btn-theater-sea" class="btn-retro bg-slate-800 text-slate-300 text-xs font-pixel px-3 py-2 rounded" title="Switch to Sea Theater (Carrier Bomber &amp; Ship PvP)">
+            ⚓ SEA
+          </button>
+        </div>
         <button id="btn-menu-audio" class="btn-retro bg-slate-800 text-emerald-300 text-xs font-bold px-3 py-2 rounded">
           SFX: <span id="menu-sfx-label">ON</span>
         </button>
-        <button id="btn-menu-mouse" class="btn-retro bg-slate-800 text-sky-300 text-xs font-bold px-3 py-2 rounded" title="Switch between Classic Bit Planes Keyboard Pitch and War Thunder Mouse-Aim">
+        <button id="btn-menu-mouse" class="btn-retro bg-slate-800 text-sky-300 text-xs font-bold px-3 py-2 rounded" title="Switch between Classic Keyboard and Mouse-Aim">
           STEER: <span id="menu-steer-label">CLASSIC KB</span>
         </button>
         <button id="btn-menu-help" class="btn-retro bg-amber-400 text-slate-950 text-xs font-extrabold px-3 py-2 rounded">
@@ -57,7 +66,7 @@
       <div class="pixel-panel p-3 rounded">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
           <span class="font-pixel text-[11px] text-amber-300">1. SELECT MISSION MODE</span>
-          <span class="text-[11px] text-slate-300">Live AI Squadron Dogfight Running in Sky Behind Menu!</span>
+          <span id="menu-bg-note" class="text-[11px] text-slate-300">Live AI Squadron Dogfight Running in Sky Behind Menu!</span>
         </div>
         <div id="mode-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
           <button data-mode="dogfight" class="mode-pill active p-2.5 rounded text-left">
@@ -87,10 +96,10 @@
         </div>
       </div>
 
-      <!-- 4 Playable Pixel Fighters -->
+      <!-- 4 Playable Pixel Fighters / Warships / Carrier Bombers -->
       <div class="pixel-panel p-3 rounded">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <span class="font-pixel text-[11px] text-sky-300">2. SELECT PIXEL AIRCRAFT (ALL UNLOCKED)</span>
+          <span id="vehicle-section-heading" class="font-pixel text-[11px] text-sky-300">2. SELECT PIXEL AIRCRAFT (ALL UNLOCKED)</span>
           <span id="selected-avionics-note" class="text-[11px] text-emerald-300 font-bold"></span>
         </div>
         <div id="plane-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -100,7 +109,7 @@
 
       <!-- Launch Button & Quick Key Strip -->
       <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pixel-panel p-3 rounded">
-        <div class="text-[11px] text-slate-200 space-y-0.5 leading-snug">
+        <div id="menu-key-strip" class="text-[11px] text-slate-200 space-y-0.5 leading-snug">
           <div>
             <span class="text-amber-300 font-bold">[↑/↓ or W/S]</span> Thrust &amp; WEP &bull;
             <span class="text-amber-300 font-bold">[←/→ or A/D]</span> Pitch/Loop &bull;
@@ -121,7 +130,7 @@
       </div>
     </div>
 
-    <div class="text-center text-[11px] text-white/90 drop-shadow font-bold pointer-events-none">
+    <div id="menu-footer-tip" class="text-center text-[11px] text-white/90 drop-shadow font-bold pointer-events-none">
       TIP: Land gently on your friendly Blue Runway to repair wings/radar &amp; reload missiles — or press [C] to parachute &amp; sprint into the Barn!
     </div>
   </div>
@@ -142,27 +151,27 @@
         <canvas id="rwr-canvas" width="96" height="96" class="w-20 h-20 sm:w-24 sm:h-24 block rounded-full"></canvas>
       </div>
 
-      <!-- Airframe Flight & Weapon Telemetry -->
+      <!-- Airframe / Warship Telemetry -->
       <div class="pixel-panel rounded p-2 text-[11px] sm:text-xs text-white leading-tight space-y-1 min-w-[152px]">
         <div class="flex justify-between gap-2">
-          <span class="text-slate-400">THR</span>
+          <span id="lbl-thr" class="text-slate-400">THR</span>
           <span id="hud-thr" class="font-extrabold text-white">85%</span>
         </div>
         <div class="flex justify-between gap-2">
-          <span class="text-slate-400">IAS</span>
+          <span id="lbl-ias" class="text-slate-400">IAS</span>
           <span id="hud-ias" class="font-bold text-sky-200">620 km/h</span>
         </div>
         <div class="flex justify-between gap-2">
-          <span class="text-slate-400">ALT</span>
+          <span id="lbl-alt" class="text-slate-400">ALT</span>
           <span id="hud-alt" class="font-bold text-white">840 m</span>
         </div>
         <div class="flex justify-between gap-2">
-          <span class="text-slate-400">G-LOAD</span>
+          <span id="lbl-g" class="text-slate-400">G-LOAD</span>
           <span id="hud-g" class="font-bold text-emerald-300">1.0 G</span>
         </div>
         <div class="border-t border-slate-600/80 pt-1 space-y-0.5">
           <div class="flex justify-between gap-2">
-            <span class="text-amber-300">GUN</span>
+            <span id="lbl-gun" class="text-amber-300">GUN</span>
             <span id="hud-gun" class="font-bold">400</span>
           </div>
           <div id="row-ir" class="flex justify-between gap-2 px-1 rounded bg-amber-500/25 border border-amber-400/60">
@@ -174,7 +183,7 @@
             <span id="hud-sarh" class="font-extrabold text-emerald-200">2</span>
           </div>
           <div class="flex justify-between gap-2 pt-0.5">
-            <span class="text-sky-300">FLR/CHF [F]</span>
+            <span id="lbl-cm" class="text-sky-300">FLR/CHF [F]</span>
             <span id="hud-cm" class="font-bold text-sky-200">24</span>
           </div>
         </div>
@@ -304,6 +313,7 @@
           <button id="t-eject" class="btn-retro bg-purple-700/90 text-white font-bold text-xs px-3 py-2.5 rounded">EJECT</button>
         </div>
         <div class="flex gap-2">
+          <button id="t-ciws" class="btn-retro bg-amber-600/95 text-white font-pixel text-[10px] px-3 py-4 rounded">CIWS</button>
           <button id="t-msl" class="btn-retro bg-orange-600/95 text-white font-pixel text-[11px] px-4 py-4 rounded">MISSILE</button>
           <button id="t-gun" class="btn-retro bg-rose-600/95 text-white font-pixel text-xs px-5 py-4 rounded">GUNS</button>
         </div>
@@ -356,6 +366,20 @@
           <div class="font-bold text-sky-300 mb-1">4. Radar-Guided (AIM-7B SARH / FOX-1)</div>
           <p class="text-slate-300">
             Lock an enemy with <b>[R]</b> first, select SARH with <b>[Q]</b>, then fire with <b>[X]</b> (or direct-fire with <b>[E]</b>). Fast, deadly head-on range &amp; <b>ignores Flares</b>! Keep target inside your radar cone until impact. Defeat enemy SARH by popping <b>Chaff [F]</b>, diving into ground clutter, or terrain-masking behind hills!
+          </p>
+        </div>
+
+        <div class="bg-slate-900/90 border border-cyan-700/80 p-3 rounded">
+          <div class="font-bold text-cyan-300 mb-1">5. Sea Theater: Carrier Bomber Mode</div>
+          <p class="text-slate-300">
+            Switch to <b>⚓ SEA</b> and select <b>CARRIER BOMBER</b>! Line up your live <b>CCIP Bomb Sight</b> over enemy ships and press <b>[X]</b> or <b>[B]</b> to drop heavy HE bombs while popping <b>Flares [F]</b> against naval SAMs. When out of bombs, land gently on your friendly <b>Blue Carrier (CVN-76)</b> to reload &amp; repair — or press <b>[C]</b> to eject and swim/rescue back to the carrier!
+          </p>
+        </div>
+
+        <div class="bg-slate-900/90 border border-cyan-700/80 p-3 rounded">
+          <div class="font-bold text-amber-300 mb-1">6. Sea Theater: Ship PvP &amp; Naval Academy</div>
+          <p class="text-slate-300">
+            Command 4 pixel warships! Steer with <b>←/→ (A/D)</b>, elevate your <b>Next-Gen Explosive Cannon</b> with <b>↑/↓ (W/S)</b> (or Mouse-Aim <b>[M]</b>), fire shells with <b>[SPACE]</b>, shred inbound missiles with <b>CIWS Gatling [G]</b>, lock ships with <b>Radar [R]</b>, launch <b>ASM Missiles [E]</b> &amp; <b>Underwater Torpedoes [Z]</b> (or <b>[Q]/[X]</b>), and deploy <b>Chaff/Nixie Decoys [F]</b>!
           </p>
         </div>
       </div>

@@ -4,6 +4,35 @@ import { audio } from './audio.js';
 import { state, resetEntities, pushEventToast } from './state.js';
 import { createPlane } from './entities.js';
 import { setupAcademyStep } from './combat.js';
+import { startSeaMenuBattle, startSeaMission } from './seaCombat.js';
+import { renderModeGrid, renderPlaneCards, updateMenuTextForTheater, syncHUDLabelsForMode } from './hud.js';
+
+export function setTheater(nextTheater) {
+  const normalized = nextTheater === 'SEA' ? 'SEA' : 'AIR';
+  state.theater = normalized;
+  state.selectedMode = normalized === 'SEA' ? 'sea_bomber' : 'dogfight';
+  renderModeGrid();
+  renderPlaneCards();
+  updateMenuTextForTheater();
+  startActiveMenuBattle();
+}
+
+export function startActiveMenuBattle() {
+  if (state.theater === 'SEA') {
+    startSeaMenuBattle();
+  } else {
+    startMenuBackgroundBattle();
+  }
+}
+
+export function startActiveMission() {
+  syncHUDLabelsForMode();
+  if (state.theater === 'SEA') {
+    startSeaMission();
+  } else {
+    startMission();
+  }
+}
 
 export function spawnFFACombatant(slotIdx = 0) {
   const ids = ['sabre', 'mig21', 'phantom', 'tomcat'];

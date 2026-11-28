@@ -4,7 +4,15 @@ import { state, resizeCanvases } from './state.js';
 import { cyclePlayerRadarMode, cycleRadarRange, toggleSteerMode, swapPlayerWeapon } from './entities.js';
 import { lockOrCycleRadarTarget } from './avionics.js';
 import { fireMissile, deployCountermeasures, ejectPilot } from './weapons.js';
-import { startMenuBackgroundBattle, startMission } from './scenarios.js';
+import {
+  cycleShipRadarMode,
+  swapShipWeapon,
+  lockOrCycleShipTarget,
+  fireShipSecondary,
+  deployShipCountermeasures,
+  dropBomberBomb
+} from './seaEntities.js';
+import { setTheater, startActiveMenuBattle, startActiveMission } from './scenarios.js';
 
 export function toggleHelpModal(forceOpen = null) {
   const modal = document.getElementById('help-modal');
@@ -37,9 +45,14 @@ export function getNormalizedKeyCode(e) {
     h: 'KeyH', H: 'KeyH', m: 'KeyM', M: 'KeyM', r: 'KeyR', R: 'KeyR',
     v: 'KeyV', V: 'KeyV', q: 'KeyQ', Q: 'KeyQ', x: 'KeyX', X: 'KeyX',
     z: 'KeyZ', Z: 'KeyZ', e: 'KeyE', E: 'KeyE', f: 'KeyF', F: 'KeyF',
-    c: 'KeyC', C: 'KeyC', '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight'
+    c: 'KeyC', C: 'KeyC', g: 'KeyG', G: 'KeyG', b: 'KeyB', B: 'KeyB',
+    '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight'
   };
   return map[k] || '';
+}
+
+function isShipModeActive() {
+  return state.theater === 'SEA' && state.selectedMode !== 'sea_bomber';
 }
 
 export function handleKeyDown(e) {
@@ -64,23 +77,36 @@ export function handleKeyDown(e) {
       toggleHelpModal(false);
     } else if (state.gameState === 'PLAYING' || state.gameState === 'GAMEOVER') {
       audio.updateContinuous(false, 0, true, 0, 0, 0.016, state.match.timeSec);
-      startMenuBackgroundBattle();
+      startActiveMenuBattle();
     }
     return;
   }
 
   if (state.gameState !== 'PLAYING' || state.isPausedForHelp) return;
 
-  if (code === 'KeyM') toggleSteerMode();
-  else if (code === 'KeyR') lockOrCycleRadarTarget(state.playerPlane);
-  else if (code === 'KeyV') cyclePlayerRadarMode();
-  else if (code === 'Slash' || code === 'BracketLeft' || code === 'BracketRight') cycleRadarRange();
-  else if (code === 'KeyQ') swapPlayerWeapon();
-  else if (code === 'KeyX') fireMissile(state.playerPlane, null);
-  else if (code === 'KeyZ') fireMissile(state.playerPlane, 'IR');
-  else if (code === 'KeyE') fireMissile(state.playerPlane, 'SARH');
-  else if (code === 'KeyF') deployCountermeasures(state.playerPlane);
-  else if (code === 'KeyC') ejectPilot(state.playerPlane);
+  if (code === 'KeyM') {
+    toggleSteerMode();
+  } else if (code === 'Slash' || code === 'BracketLeft' || code === 'BracketRight') {
+    cycleRadarRange();
+  } else if (isShipModeActive()) {
+    if (code === 'KeyR') lockOrCycleShipTarget(state.playerShip);
+    else if (code === 'KeyV') cycleShipRadarMode();
+    else if (code === 'KeyQ') swapShipWeapon();
+    else if (code === 'KeyX') fireShipSecondary(state.playerShip, null);
+    else if (code === 'KeyE') fireShipSecondary(state.playerShip, 'ASM');
+    else if (code === 'KeyZ') fireShipSecondary(state.playerShip, 'TORP');
+    else if (code === 'KeyF') deployShipCountermeasures(state.playerShip);
+  } else {
+    if (code === 'KeyR') lockOrCycleRadarTarget(state.playerPlane);
+    else if (code === 'KeyV') cyclePlayerRadarMode();
+    else if (code === 'KeyQ') swapPlayerWeapon();
+    else if (code === 'KeyX') fireMissile(state.playerPlane, null);
+    else if (code === 'KeyB') dropBomberBomb(state.playerPlane);
+    else if (code === 'KeyZ') fireMissile(state.playerPlane, state.selectedMode === 'sea_bomber' ? 'BOMB' : 'IR');
+    else if (code === 'KeyE') fireMissile(state.playerPlane, 'SARH');
+    else if (code === 'KeyF') deployCountermeasures(state.playerPlane);
+    else if (code === 'KeyC') ejectPilot(state.playerPlane);
+  }
 }
 
 export function bindInputs() {
@@ -104,7 +130,7 @@ export function bindInputs() {
   window.addEventListener('blur', () => {
     for (const k in state.keys) state.keys[k] = false;
     state.mouseState.down = false;
-    state.touchState.up = state.touchState.down = state.touchState.ccw = state.touchState.cw = state.touchState.gun = false;
+    state.touchState.up = state.touchState.down = state.touchState.ccw = state.touchState.cw = state.touchState.gun = state.touchState.gatling = false;
   });
 
   window.addEventListener('mousemove', (e) => {
@@ -118,6 +144,23 @@ export function bindInputs() {
     state.mouseState.down = false;
   });
 
+  const btnAir = document.getElementById('btn-theater-air');
+  const btnSea = document.getElementById('btn-theater-sea');
+  if (btnAir) {
+    btnAir.addEventListener('click', () => {
+      audio.init();
+      audio.beep(780, 0.06, 0.05, 'square');
+      setTheater('AIR');
+    });
+  }
+  if (btnSea) {
+    btnSea.addEventListener('click', () => {
+      audio.init();
+      audio.beep(520, 0.08, 0.05, 'triangle');
+      setTheater('SEA');
+    });
+  }
+
   document.getElementById('btn-menu-audio').addEventListener('click', toggleAudioLabel);
   document.getElementById('btn-hud-sfx').addEventListener('click', toggleAudioLabel);
   document.getElementById('btn-menu-mouse').addEventListener('click', toggleSteerMode);
@@ -129,25 +172,21 @@ export function bindInputs() {
 
   document.getElementById('btn-hud-menu').addEventListener('click', () => {
     audio.updateContinuous(false, 0, true, 0, 0, 0.016, state.match.timeSec);
-    startMenuBackgroundBattle();
+    startActiveMenuBattle();
   });
 
-  document.getElementById('btn-launch').addEventListener('click', startMission);
-  document.getElementById('btn-rematch').addEventListener('click', startMission);
-  document.getElementById('btn-gameover-menu').addEventListener('click', startMenuBackgroundBattle);
+  document.getElementById('btn-launch').addEventListener('click', startActiveMission);
+  document.getElementById('btn-rematch').addEventListener('click', startActiveMission);
+  document.getElementById('btn-gameover-menu').addEventListener('click', startActiveMenuBattle);
 
-  document.getElementById('btn-radar-mode').addEventListener('click', cyclePlayerRadarMode);
+  document.getElementById('btn-radar-mode').addEventListener('click', () => {
+    if (isShipModeActive()) cycleShipRadarMode();
+    else cyclePlayerRadarMode();
+  });
   document.getElementById('btn-radar-range').addEventListener('click', cycleRadarRange);
-  document.getElementById('btn-radar-lock').addEventListener('click', () => lockOrCycleRadarTarget(state.playerPlane));
-
-  document.querySelectorAll('#mode-grid .mode-pill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#mode-grid .mode-pill').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.selectedMode = btn.dataset.mode;
-      audio.init();
-      audio.beep(720, 0.05, 0.04, 'square');
-    });
+  document.getElementById('btn-radar-lock').addEventListener('click', () => {
+    if (isShipModeActive()) lockOrCycleShipTarget(state.playerShip);
+    else lockOrCycleRadarTarget(state.playerPlane);
   });
 
   function bindHoldButton(id, prop) {
@@ -176,6 +215,7 @@ export function bindInputs() {
   bindHoldButton('t-ccw', 'ccw');
   bindHoldButton('t-cw', 'cw');
   bindHoldButton('t-gun', 'gun');
+  bindHoldButton('t-ciws', 'gatling');
 
   const bindTapButton = (id, fn) => {
     const el = document.getElementById(id);
@@ -194,11 +234,11 @@ export function bindInputs() {
       fn();
     });
   };
-  bindTapButton('t-lock', () => lockOrCycleRadarTarget(state.playerPlane));
-  bindTapButton('t-swap', swapPlayerWeapon);
-  bindTapButton('t-flare', () => deployCountermeasures(state.playerPlane));
+  bindTapButton('t-lock', () => (isShipModeActive() ? lockOrCycleShipTarget(state.playerShip) : lockOrCycleRadarTarget(state.playerPlane)));
+  bindTapButton('t-swap', () => (isShipModeActive() ? swapShipWeapon() : swapPlayerWeapon()));
+  bindTapButton('t-flare', () => (isShipModeActive() ? deployShipCountermeasures(state.playerShip) : deployCountermeasures(state.playerPlane)));
   bindTapButton('t-eject', () => ejectPilot(state.playerPlane));
-  bindTapButton('t-msl', () => fireMissile(state.playerPlane, null));
+  bindTapButton('t-msl', () => (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : fireMissile(state.playerPlane, null)));
 
   window.addEventListener('touchstart', () => {
     state.isTouchDevice = true;
