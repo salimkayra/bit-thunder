@@ -24,6 +24,16 @@ import { findLaserDesignatedGroundTarget } from './seaEntities.js';
 import { drawSuborbitalImpactGuide, drawGuidedMissileOverlay } from './seaRenderer.js';
 import { renderDrones } from './drones.js';
 import { renderHelicopters } from './helicopters.js';
+import {
+  renderSkyBackdrop,
+  renderCelestialSun,
+  renderAtmosphericMountains,
+  renderClouds,
+  renderTerrainShadingOverlay,
+  renderEntityShadowsAndReflections,
+  renderDynamicWorldLighting,
+  renderScreenPostFX
+} from './graphics.js';
 
 export function updateGroundCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -402,58 +412,21 @@ export function renderGroundWorld(dt) {
   const skyCtx = state.skyCtx;
   const { screenW, screenH, cam } = state;
 
-  // 1. Warm Tactical Steppe / Canyon Sky Gradient
-  const skyGrad = skyCtx.createLinearGradient(0, 0, 0, screenH);
-  skyGrad.addColorStop(0, '#1e3a5f');
-  skyGrad.addColorStop(0.5, '#3b73a8');
-  skyGrad.addColorStop(0.84, '#7db4d8');
-  skyGrad.addColorStop(1, '#d6c7a1');
-  skyCtx.fillStyle = skyGrad;
-  skyCtx.fillRect(0, 0, screenW, screenH);
-
   const shakeX = cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0;
   const shakeY = cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0;
   const viewX = Math.round(cam.x - screenW / 2 + shakeX);
   const viewY = Math.round(cam.y - screenH / 2 + shakeY);
 
+  // 1. Warm Tactical Steppe / Canyon Sky Backdrop (CLASSIC / HIGH / ULTRA)
+  renderSkyBackdrop(skyCtx, screenW, screenH, 'ground', viewY);
+
   skyCtx.save();
   skyCtx.translate(-viewX, -viewY);
 
-  // 2. Pixel Sun
-  const sx = SUN_POS.x;
-  const sy = SUN_POS.y;
-  if (sx > viewX - 240 && sx < viewX + screenW + 240 && sy > viewY - 240 && sy < viewY + screenH + 240) {
-    skyCtx.fillStyle = 'rgba(254, 240, 138, 0.16)';
-    skyCtx.fillRect(sx - 96, sy - 96, 192, 192);
-    skyCtx.fillStyle = '#fde047';
-    skyCtx.fillRect(sx - 40, sy - 40, 80, 80);
-    skyCtx.fillStyle = '#ffffff';
-    skyCtx.fillRect(sx - 26, sy - 26, 52, 52);
-  }
-
-  // 3. Distant Rugged Canyon Horizon & Clouds
-  const parOffsetY = (viewY - (GROUND_BASE_Y - 900)) * 0.5;
-  skyCtx.fillStyle = 'rgba(71, 61, 52, 0.36)';
-  skyCtx.beginPath();
-  skyCtx.moveTo(viewX - 24, WORLD_H);
-  for (let sxs = -24; sxs <= screenW + 48; sxs += 24) {
-    const wx = viewX + sxs;
-    const fx = wx - viewX * 0.65;
-    const mh = GROUND_BASE_Y - 380 - Math.abs(Math.sin(fx * 0.0012)) * 380 - Math.sin(fx * 0.0033) * 120 + parOffsetY;
-    skyCtx.lineTo(wx, Math.round(mh / 6) * 6);
-  }
-  skyCtx.lineTo(viewX + screenW + 48, WORLD_H);
-  skyCtx.closePath();
-  skyCtx.fill();
-
-  for (const cl of CLOUDS) {
-    cl.x += cl.speed * dt;
-    if (cl.x - cl.w > WORLD_W) cl.x = -cl.w;
-    if (cl.x + cl.w < viewX - 150 || cl.x - cl.w > viewX + screenW + 150) continue;
-    skyCtx.fillStyle = cl.layer === 0 ? 'rgba(226, 232, 240, 0.58)' : 'rgba(255, 255, 255, 0.8)';
-    skyCtx.fillRect(Math.round(cl.x), cl.y, cl.w, cl.h);
-    skyCtx.fillRect(Math.round(cl.x + cl.w * 0.18), cl.y - 14, Math.round(cl.w * 0.62), 16);
-  }
+  // 2-3. Celestial Sun, Layered Canyon Ridges & Volumetric/Pixel Clouds
+  renderCelestialSun(skyCtx, viewX, viewY, screenW, screenH, state.match.timeSec);
+  renderAtmosphericMountains(skyCtx, viewX, viewY, screenW, GROUND_BASE_Y, { isSea: false, warmCanyon: true });
+  renderClouds(skyCtx, CLOUDS, viewX, screenW, dt);
 
   // 4. Rough Multi-Layered Ground Terrain Polygon (supports up to 30km GROUND_WORLD_W!)
   const maxTerrainX = (state.selectedMode === 'ground_artillery' || state.artilleryEnabled) ? GROUND_WORLD_W : WORLD_W;
@@ -481,6 +454,15 @@ export function renderGroundWorld(dt) {
     skyCtx.fillStyle = x >= GROUND_RED_BASE.x1 ? '#94a3b8' : (rocky ? '#a8a29e' : '#84cc16');
     skyCtx.fillRect(x, ty, 9, 3);
   }
+  renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'ground');
+  renderEntityShadowsAndReflections(skyCtx, {
+    planes: state.planes,
+    tanks: state.tanks,
+    helicopters: state.helicopters,
+    groundTargets: state.groundTargets,
+    surfaceYFn: getGroundTerrainY,
+    timeSec: state.match.timeSec
+  });
 
   // 5. Blue Airbase (Runway + Hangar Barn + Barn Roof Cat for Ground Bomber Modes!)
   drawAirbase(GROUND_BLUE_BASE);
@@ -702,6 +684,8 @@ export function renderGroundWorld(dt) {
   renderDrones(skyCtx);
   renderHelicopters(skyCtx);
 
+  renderDynamicWorldLighting(skyCtx, viewX, viewY, screenW, screenH);
+
   // 14. World-Space Reticles (Tank Predictive FCC OR Strike Bomber CCIP)
   if (state.gameState === 'PLAYING') {
     if (state.playerTank && state.playerTank.alive) {
@@ -714,6 +698,7 @@ export function renderGroundWorld(dt) {
 
   skyCtx.restore();
 
+  renderScreenPostFX(skyCtx, screenW, screenH, state.match.timeSec, 'ground');
   drawGuidedMissileOverlay(skyCtx, screenW, screenH);
 
   if (state.gameState === 'PLAYING') {

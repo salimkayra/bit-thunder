@@ -1,9 +1,20 @@
 // World, terrain, airbases, aircraft sprites, world avionics reticles, and offscreen indicators renderer.
-import { WORLD_W, WORLD_H, BASE_Y, PX_TO_M, WATER_Y, SUN_POS, BASES, terrainHeights, isWaterAt, clamp } from './constants.js';
+import { WORLD_W, WORLD_H, BASE_Y, PX_TO_M, WATER_Y, SUN_POS, BASES, terrainHeights, getSurfaceY, isWaterAt, clamp } from './constants.js';
 import { SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { state } from './state.js';
 import { getRadarMode } from './entities.js';
 import { getRadarConeHalfRad } from './avionics.js';
+import {
+  renderSkyBackdrop,
+  renderCelestialSun,
+  renderAtmosphericMountains,
+  renderClouds,
+  renderWaterSurface,
+  renderTerrainShadingOverlay,
+  renderEntityShadowsAndReflections,
+  renderDynamicWorldLighting,
+  renderScreenPostFX
+} from './graphics.js';
 
 export function updateCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -274,78 +285,23 @@ export function renderWorld(dt) {
   const skyCtx = state.skyCtx;
   const { screenW, screenH, cam } = state;
 
-  const skyGrad = skyCtx.createLinearGradient(0, 0, 0, screenH);
-  skyGrad.addColorStop(0, '#0c4a8a');
-  skyGrad.addColorStop(0.52, '#1d6fb8');
-  skyGrad.addColorStop(0.88, '#58a6e8');
-  skyGrad.addColorStop(1, '#93c5fd');
-  skyCtx.fillStyle = skyGrad;
-  skyCtx.fillRect(0, 0, screenW, screenH);
-
   const shakeX = cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0;
   const shakeY = cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0;
   const viewX = Math.round(cam.x - screenW / 2 + shakeX);
   const viewY = Math.round(cam.y - screenH / 2 + shakeY);
 
+  renderSkyBackdrop(skyCtx, screenW, screenH, 'air', viewY);
+
   skyCtx.save();
   skyCtx.translate(-viewX, -viewY);
 
-  // Pixel Sun
-  const sx = SUN_POS.x;
-  const sy = SUN_POS.y;
-  if (sx > viewX - 240 && sx < viewX + screenW + 240 && sy > viewY - 240 && sy < viewY + screenH + 240) {
-    skyCtx.fillStyle = 'rgba(254, 240, 138, 0.16)';
-    skyCtx.fillRect(sx - 96, sy - 96, 192, 192);
-    skyCtx.fillStyle = 'rgba(253, 224, 71, 0.34)';
-    skyCtx.fillRect(sx - 64, sy - 64, 128, 128);
-    skyCtx.fillStyle = '#fde047';
-    skyCtx.fillRect(sx - 40, sy - 40, 80, 80);
-    skyCtx.fillStyle = '#ffffff';
-    skyCtx.fillRect(sx - 26, sy - 26, 52, 52);
-  }
+  // Sun, Parallax Mountains & Volumetric/Pixel Clouds (scales with CLASSIC / HIGH / ULTRA)
+  renderCelestialSun(skyCtx, viewX, viewY, screenW, screenH, state.match.timeSec);
+  renderAtmosphericMountains(skyCtx, viewX, viewY, screenW, BASE_Y, { isSea: false, warmCanyon: false });
+  renderClouds(skyCtx, CLOUDS, viewX, screenW, dt);
 
-  // Parallax Mountain Horizon & Drifting Clouds
-  const parOffsetY = (viewY - (BASE_Y - 900)) * 0.55;
-  skyCtx.fillStyle = 'rgba(30, 58, 95, 0.36)';
-  skyCtx.beginPath();
-  skyCtx.moveTo(viewX - 24, WORLD_H);
-  for (let sxScreen = -24; sxScreen <= screenW + 48; sxScreen += 24) {
-    const wx = viewX + sxScreen;
-    const featX = wx - viewX * 0.65;
-    const mh = BASE_Y - 340 - Math.abs(Math.sin(featX * 0.001)) * 440 - Math.sin(featX * 0.0029) * 130 + parOffsetY;
-    skyCtx.lineTo(wx, Math.round(mh / 6) * 6);
-  }
-  skyCtx.lineTo(viewX + screenW + 48, WORLD_H);
-  skyCtx.closePath();
-  skyCtx.fill();
-
-  for (const cl of CLOUDS) {
-    cl.x += cl.speed * dt;
-    if (cl.x - cl.w > WORLD_W) cl.x = -cl.w;
-    if (cl.x + cl.w < viewX - 150 || cl.x - cl.w > viewX + screenW + 150) continue;
-
-    skyCtx.fillStyle = cl.layer === 0 ? 'rgba(226, 232, 240, 0.65)' : 'rgba(255, 255, 255, 0.85)';
-    skyCtx.fillRect(Math.round(cl.x), cl.y, cl.w, cl.h);
-    skyCtx.fillRect(Math.round(cl.x + cl.w * 0.18), cl.y - 14, Math.round(cl.w * 0.62), 16);
-    skyCtx.fillStyle = 'rgba(148, 163, 184, 0.35)';
-    skyCtx.fillRect(Math.round(cl.x), cl.y + cl.h - 6, cl.w, 6);
-  }
-
-  // Water Bodies
-  skyCtx.fillStyle = '#0284c7';
-  skyCtx.fillRect(viewX - 32, WATER_Y, screenW + 64, WORLD_H - WATER_Y);
-
-  skyCtx.fillStyle = '#7dd3fc';
-  const waveShift = Math.floor(state.match.timeSec * 24) % 48;
-  for (let wx = Math.max(0, viewX - 48); wx < Math.min(WORLD_W, viewX + screenW + 48); wx += 48) {
-    const rx = wx + waveShift;
-    if (isWaterAt(rx)) {
-      skyCtx.fillRect(rx, WATER_Y, 22, 4);
-      skyCtx.fillStyle = '#38bdf8';
-      skyCtx.fillRect(rx + 12, WATER_Y + 14, 16, 3);
-      skyCtx.fillStyle = '#7dd3fc';
-    }
-  }
+  // Water Bodies (with reflections & sun shimmer on HIGH / ULTRA)
+  renderWaterSurface(skyCtx, viewX, screenW, WATER_Y, null, state.match.timeSec);
 
   // Terrain Polygon
   const startX = Math.max(0, Math.floor(viewX / 8) * 8 - 16);
@@ -372,6 +328,13 @@ export function renderWorld(dt) {
       skyCtx.fillRect(x, ty, 9, 3);
     }
   }
+  renderTerrainShadingOverlay(skyCtx, terrainHeights, startX, endX, WATER_Y, 'air');
+  renderEntityShadowsAndReflections(skyCtx, {
+    planes: state.planes,
+    groundTargets: state.groundTargets,
+    surfaceYFn: getSurfaceY,
+    timeSec: state.match.timeSec
+  });
 
   // Airbases
   drawAirbase(BASES.blue);
@@ -545,12 +508,17 @@ export function renderWorld(dt) {
     }
   }
 
+  // Dynamic World Bloom Halos (HIGH / ULTRA)
+  renderDynamicWorldLighting(skyCtx, viewX, viewY, screenW, screenH);
+
   // World-Space Avionics Reticles
   if (state.gameState === 'PLAYING' && state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) {
     drawWorldAvionicsReticles(state.playerPlane, viewX, viewY);
   }
 
   skyCtx.restore();
+
+  renderScreenPostFX(skyCtx, screenW, screenH, state.match.timeSec, 'air');
 
   if (state.gameState === 'PLAYING') {
     drawOffscreenIndicators(viewX, viewY);

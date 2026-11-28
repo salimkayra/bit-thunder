@@ -26,6 +26,7 @@ export const state = {
   artilleryEnabled: true,
   submarinesEnabled: true,
   strikeDifficulty: 'NORMAL', // 'EASY' | 'NORMAL' | 'HARD' | 'ACE' for Bomber & Strike missions!
+  graphicsQuality: 'HIGH', // 'CLASSIC' (Tier 1) | 'HIGH' (Tier 2) | 'ULTRA' (Tier 3)
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
@@ -181,6 +182,132 @@ export function setStrikeDifficulty(diffId = null) {
   return getStrikeDifficultyConfig();
 }
 
+export const GRAPHICS_QUALITY_ORDER = ['CLASSIC', 'HIGH', 'ULTRA'];
+export const GRAPHICS_PRESETS = {
+  CLASSIC: {
+    id: 'CLASSIC',
+    tier: 1,
+    label: 'CLASSIC',
+    shortLabel: '1:CLASSIC',
+    description: 'Crisp retro pixel-art visuals • Maximum FPS',
+    maxDpr: 1,
+    smoothCanvas: false,
+    atmosphericSky: false,
+    volumetricClouds: false,
+    parallaxLayers: 1,
+    waterReflections: false,
+    underwaterCaustics: false,
+    terrainShading: false,
+    entityShadows: false,
+    godRays: false,
+    dynamicBloom: false,
+    atmosphereMotes: false,
+    vignette: false,
+    btnMenuClass: 'btn-retro bg-slate-800 text-slate-200 text-xs font-bold px-2.5 py-2 rounded',
+    btnHudClass: 'pixel-panel hover:bg-slate-800 text-[10px] text-slate-200 font-bold px-2 py-1 rounded cursor-pointer'
+  },
+  HIGH: {
+    id: 'HIGH',
+    tier: 2,
+    label: 'HIGH',
+    shortLabel: '2:HIGH',
+    description: 'Enhanced lighting, soft clouds, dual mountains, water shimmer & dynamic shadows',
+    maxDpr: 1.5,
+    smoothCanvas: true,
+    atmosphericSky: true,
+    volumetricClouds: true,
+    parallaxLayers: 2,
+    waterReflections: true,
+    underwaterCaustics: false,
+    terrainShading: true,
+    entityShadows: true,
+    godRays: false,
+    dynamicBloom: true,
+    atmosphereMotes: false,
+    vignette: false,
+    btnMenuClass: 'btn-retro bg-teal-700 text-white text-xs font-bold px-2.5 py-2 rounded',
+    btnHudClass: 'pixel-panel hover:bg-teal-900/70 border-teal-400 text-[10px] text-teal-200 font-bold px-2 py-1 rounded cursor-pointer'
+  },
+  ULTRA: {
+    id: 'ULTRA',
+    tier: 3,
+    label: 'ULTRA ★',
+    shortLabel: '3:ULTRA',
+    description: 'Cinematic realism: HiDPI 2x, sun god-rays, cirrus skies, water caustics, hull reflections & bloom',
+    maxDpr: 2.0,
+    smoothCanvas: true,
+    atmosphericSky: true,
+    volumetricClouds: true,
+    parallaxLayers: 3,
+    waterReflections: true,
+    underwaterCaustics: true,
+    terrainShading: true,
+    entityShadows: true,
+    godRays: true,
+    dynamicBloom: true,
+    atmosphereMotes: true,
+    vignette: true,
+    btnMenuClass: 'btn-retro bg-amber-400 text-slate-950 text-xs font-extrabold px-2.5 py-2 rounded',
+    btnHudClass: 'pixel-panel hover:bg-amber-900/70 border-amber-400 text-[10px] text-amber-300 font-bold px-2 py-1 rounded cursor-pointer'
+  }
+};
+
+export function getGraphicsConfig(qualityId = state.graphicsQuality) {
+  const key = String(qualityId || 'HIGH').toUpperCase();
+  return GRAPHICS_PRESETS[key] || GRAPHICS_PRESETS.HIGH;
+}
+
+export function applyGraphicsCanvasStyle() {
+  const cfg = getGraphicsConfig();
+  if (state.skyCanvas && state.skyCanvas.classList) {
+    if (cfg.smoothCanvas) state.skyCanvas.classList.add('gfx-smooth');
+    else state.skyCanvas.classList.remove('gfx-smooth');
+  }
+  if (state.skyCtx) {
+    state.skyCtx.imageSmoothingEnabled = Boolean(cfg.smoothCanvas);
+    state.skyCtx.webkitImageSmoothingEnabled = Boolean(cfg.smoothCanvas);
+  }
+  if (typeof document !== 'undefined') {
+    const menuBtn = document.getElementById('btn-menu-graphics');
+    const menuLbl = document.getElementById('menu-gfx-label');
+    const hudBtn = document.getElementById('btn-hud-graphics');
+    if (menuLbl) menuLbl.textContent = cfg.label;
+    if (menuBtn) {
+      menuBtn.className = cfg.btnMenuClass;
+      menuBtn.title = `Graphics Tier ${cfg.tier}/3 (${cfg.label}): ${cfg.description} [Click or press P]`;
+    }
+    if (hudBtn) {
+      hudBtn.textContent = `GFX:${cfg.shortLabel}`;
+      hudBtn.className = cfg.btnHudClass;
+      hudBtn.title = `Graphics Tier ${cfg.tier}/3 (${cfg.label}): ${cfg.description} [Click or press P]`;
+    }
+  }
+}
+
+export function setGraphicsQuality(qualityId = null, announce = false) {
+  if (qualityId && GRAPHICS_PRESETS[String(qualityId).toUpperCase()]) {
+    state.graphicsQuality = String(qualityId).toUpperCase();
+  } else {
+    const idx = GRAPHICS_QUALITY_ORDER.indexOf(state.graphicsQuality || 'HIGH');
+    state.graphicsQuality = GRAPHICS_QUALITY_ORDER[(idx + 1) % GRAPHICS_QUALITY_ORDER.length];
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem('bit_thunder_gfx', state.graphicsQuality);
+    }
+  } catch (_) {}
+  resizeCanvases();
+  applyGraphicsCanvasStyle();
+  const cfg = getGraphicsConfig();
+  if (announce && state.gameState === 'PLAYING') {
+    const col = cfg.id === 'ULTRA'
+      ? 'text-amber-300 border-amber-400'
+      : (cfg.id === 'HIGH' ? 'text-teal-300 border-teal-400' : 'text-slate-200 border-slate-400');
+    pushEventToast(`✨ GRAPHICS TIER ${cfg.tier}/3: ${cfg.label} — ${cfg.description}`, col);
+  }
+  return cfg;
+}
+
 export function detectMobileDevice() {
   if (typeof window === 'undefined' && typeof navigator === 'undefined') return false;
   const hasTouch =
@@ -197,7 +324,16 @@ export function initCanvases() {
   state.rwrCanvas = document.getElementById('rwr-canvas');
   state.rwrCtx = state.rwrCanvas.getContext('2d');
   state.isTouchDevice = detectMobileDevice();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const savedGfx = window.localStorage.getItem('bit_thunder_gfx');
+      if (savedGfx && GRAPHICS_PRESETS[savedGfx.toUpperCase()]) {
+        state.graphicsQuality = savedGfx.toUpperCase();
+      }
+    }
+  } catch (_) {}
   resizeCanvases();
+  applyGraphicsCanvasStyle();
   state.mouseState.clientX = state.screenW * 0.65;
   state.mouseState.clientY = state.screenH * 0.45;
 }
@@ -207,9 +343,20 @@ export function resizeCanvases() {
   const vv = window.visualViewport;
   state.screenW = Math.max(320, Math.round(vv ? vv.width : (window.innerWidth || document.documentElement.clientWidth)));
   state.screenH = Math.max(240, Math.round(vv ? vv.height : (window.innerHeight || document.documentElement.clientHeight)));
-  state.skyCanvas.width = state.screenW;
-  state.skyCanvas.height = state.screenH;
-  disableCanvasSmoothing(state.skyCtx);
+  const cfg = getGraphicsConfig();
+  const rawDpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+  const dpr = Math.max(1, Math.min(rawDpr, cfg.maxDpr || 1));
+  state.skyCanvas.width = Math.round(state.screenW * dpr);
+  state.skyCanvas.height = Math.round(state.screenH * dpr);
+  if (state.skyCtx && typeof state.skyCtx.setTransform === 'function') {
+    state.skyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  if (cfg.smoothCanvas && state.skyCtx) {
+    state.skyCtx.imageSmoothingEnabled = true;
+    state.skyCtx.webkitImageSmoothingEnabled = true;
+  } else {
+    disableCanvasSmoothing(state.skyCtx);
+  }
   disableCanvasSmoothing(state.radarCtx);
   disableCanvasSmoothing(state.rwrCtx);
 }

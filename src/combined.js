@@ -14,6 +14,17 @@ import { endMatch } from './combat.js';
 import { drawAirbase, drawWorldAvionicsReticles } from './renderer.js';
 import { drawAircraftCarrier, drawShipBallisticReticle, drawSuborbitalImpactGuide, drawGuidedMissileOverlay } from './seaRenderer.js';
 import { drawTankBallisticReticle } from './groundRenderer.js';
+import {
+  renderSkyBackdrop,
+  renderCelestialSun,
+  renderAtmosphericMountains,
+  renderClouds,
+  renderWaterSurface,
+  renderTerrainShadingOverlay,
+  renderEntityShadowsAndReflections,
+  renderDynamicWorldLighting,
+  renderScreenPostFX
+} from './graphics.js';
 
 export const COMBINED_COAST_X = 11800;
 export const COMBINED_WORLD_W = 20000;
@@ -397,41 +408,25 @@ export function renderCombinedWorld(dt) {
   const { screenW, screenH, cam } = state;
   const noSea = isCombinedNoSeaMode();
 
-  const skyGrad = skyCtx.createLinearGradient(0, 0, 0, screenH);
-  skyGrad.addColorStop(0, '#0c274d');
-  skyGrad.addColorStop(0.55, '#2563eb');
-  skyGrad.addColorStop(0.86, '#7dd3fc');
-  skyGrad.addColorStop(1, '#dbeafe');
-  skyCtx.fillStyle = skyGrad;
-  skyCtx.fillRect(0, 0, screenW, screenH);
-
   const viewX = Math.round(cam.x - screenW / 2 + (cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0));
   const viewY = Math.round(cam.y - screenH / 2 + (cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0));
+
+  renderSkyBackdrop(skyCtx, screenW, screenH, 'combined', viewY);
 
   skyCtx.save();
   skyCtx.translate(-viewX, -viewY);
 
-  // Sun & Clouds
-  skyCtx.fillStyle = '#fde047';
-  skyCtx.fillRect(SUN_POS.x - 36, SUN_POS.y - 36, 72, 72);
-  for (const cl of CLOUDS) {
-    cl.x += cl.speed * dt;
-    if (cl.x - cl.w > WORLD_W) cl.x = -cl.w;
-    if (cl.x + cl.w < viewX - 150 || cl.x - cl.w > viewX + screenW + 150) continue;
-    skyCtx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-    skyCtx.fillRect(Math.round(cl.x), cl.y, cl.w, cl.h);
-  }
+  // Sun, Parallax Mountains & Clouds (CLASSIC / HIGH / ULTRA)
+  renderCelestialSun(skyCtx, viewX, viewY, screenW, screenH, state.match.timeSec);
+  renderAtmosphericMountains(skyCtx, viewX, viewY, screenW, GROUND_BASE_Y, { isSea: false, warmCanyon: false });
+  renderClouds(skyCtx, CLOUDS, viewX, screenW, dt);
 
   // Ocean Sector (x >= COMBINED_COAST_X) when sea is active!
   if (!noSea) {
-    const oceanGrad = skyCtx.createLinearGradient(0, SEA_SURFACE_Y, 0, WORLD_H);
-    oceanGrad.addColorStop(0, '#0284c7');
-    oceanGrad.addColorStop(0.5, '#0369a1');
-    oceanGrad.addColorStop(1, '#082f49');
-    skyCtx.fillStyle = oceanGrad;
-    skyCtx.fillRect(COMBINED_COAST_X - 80, SEA_SURFACE_Y, WORLD_W - COMBINED_COAST_X + 400, WORLD_H - SEA_SURFACE_Y);
-    skyCtx.fillStyle = '#0f2942';
-    skyCtx.fillRect(COMBINED_COAST_X - 80, SEA_FLOOR_Y, WORLD_W - COMBINED_COAST_X + 400, WORLD_H - SEA_FLOOR_Y);
+    renderWaterSurface(skyCtx, viewX, screenW, SEA_SURFACE_Y, SEA_FLOOR_Y, state.match.timeSec, {
+      xStart: COMBINED_COAST_X - 80,
+      width: WORLD_W - COMBINED_COAST_X + 400
+    });
   }
 
   // Rough Land Sector (0 .. COMBINED_COAST_X, or full WORLD_W in combined_no_sea)
@@ -453,9 +448,22 @@ export function renderCombinedWorld(dt) {
       skyCtx.fillStyle = '#84cc16';
       skyCtx.fillRect(x, ty, 9, 3);
     }
+    renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'combined');
   }
 
   drawAirbase(GROUND_BLUE_BASE);
+
+  const combinedSurfYShadow = (wx) => (!noSea && wx >= COMBINED_COAST_X) ? SEA_SURFACE_Y : groundTerrainHeights[Math.round(clamp(wx, 0, groundTerrainHeights.length - 1))];
+  renderEntityShadowsAndReflections(skyCtx, {
+    planes: state.planes,
+    ships: state.ships,
+    tanks: state.tanks,
+    helicopters: state.helicopters,
+    groundTargets: state.groundTargets,
+    surfaceYFn: combinedSurfYShadow,
+    waterY: noSea ? null : SEA_SURFACE_Y,
+    timeSec: state.match.timeSec
+  });
 
   // Ships & Submarines
   for (const s of state.ships) {
@@ -556,6 +564,8 @@ export function renderCombinedWorld(dt) {
     }
   }
 
+  renderDynamicWorldLighting(skyCtx, viewX, viewY, screenW, screenH);
+
   // Active Player Tactical Reticle
   if (state.gameState === 'PLAYING') {
     if (state.playerTank && state.playerTank.alive) drawTankBallisticReticle(skyCtx, state.playerTank, viewX, viewY);
@@ -564,6 +574,7 @@ export function renderCombinedWorld(dt) {
   }
 
   skyCtx.restore();
+  renderScreenPostFX(skyCtx, screenW, screenH, state.match.timeSec, 'combined');
   drawGuidedMissileOverlay(skyCtx, screenW, screenH);
   void CARRIER_BLUE;
   void drawAircraftCarrier;

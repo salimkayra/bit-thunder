@@ -9,6 +9,16 @@ import { spawnExplosion, endMatch } from './combat.js';
 import { createTank, createGroundTarget } from './groundEntities.js';
 import { registerHeliStreakFactory } from './groundCombat.js';
 import { drawAirbase } from './renderer.js';
+import {
+  renderSkyBackdrop,
+  renderCelestialSun,
+  renderAtmosphericMountains,
+  renderClouds,
+  renderTerrainShadingOverlay,
+  renderEntityShadowsAndReflections,
+  renderDynamicWorldLighting,
+  renderScreenPostFX
+} from './graphics.js';
 
 const HELI_FFA_PALETTES = ['red', 'emerald', 'purple', 'gold', 'cyan', 'drone'];
 
@@ -898,30 +908,19 @@ export function updateHeliCamera(dt) {
 export function renderHeliWorld(dt) {
   const skyCtx = state.skyCtx;
   const { screenW, screenH, cam } = state;
-  const skyGrad = skyCtx.createLinearGradient(0, 0, 0, screenH);
-  skyGrad.addColorStop(0, '#0f2942');
-  skyGrad.addColorStop(0.55, '#2563eb');
-  skyGrad.addColorStop(0.86, '#7dd3fc');
-  skyGrad.addColorStop(1, '#d9f99d');
-  skyCtx.fillStyle = skyGrad;
-  skyCtx.fillRect(0, 0, screenW, screenH);
 
   const viewX = Math.round(cam.x - screenW / 2 + (cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0));
   const viewY = Math.round(cam.y - screenH / 2 + (cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0));
 
+  renderSkyBackdrop(skyCtx, screenW, screenH, 'heli', viewY);
+
   skyCtx.save();
   skyCtx.translate(-viewX, -viewY);
 
-  // Sun & Clouds
-  skyCtx.fillStyle = '#fde047';
-  skyCtx.fillRect(SUN_POS.x - 36, SUN_POS.y - 36, 72, 72);
-  for (const cl of CLOUDS) {
-    cl.x += cl.speed * dt;
-    if (cl.x - cl.w > WORLD_W) cl.x = -cl.w;
-    if (cl.x + cl.w < viewX - 150 || cl.x - cl.w > viewX + screenW + 150) continue;
-    skyCtx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-    skyCtx.fillRect(Math.round(cl.x), cl.y, cl.w, cl.h);
-  }
+  // Sun, Layered Mountains & Clouds (CLASSIC / HIGH / ULTRA)
+  renderCelestialSun(skyCtx, viewX, viewY, screenW, screenH, state.match.timeSec);
+  renderAtmosphericMountains(skyCtx, viewX, viewY, screenW, GROUND_BASE_Y, { isSea: false, warmCanyon: false });
+  renderClouds(skyCtx, CLOUDS, viewX, screenW, dt);
 
   // Rough Terrain
   const startX = Math.max(0, Math.floor(viewX / 8) * 8 - 16);
@@ -940,7 +939,15 @@ export function renderHeliWorld(dt) {
     skyCtx.fillStyle = '#84cc16';
     skyCtx.fillRect(x, ty, 9, 3);
   }
+  renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'heli');
   drawAirbase(GROUND_BLUE_BASE);
+  renderEntityShadowsAndReflections(skyCtx, {
+    tanks: state.tanks,
+    helicopters: state.helicopters,
+    groundTargets: state.groundTargets,
+    surfaceYFn: getGroundTerrainY,
+    timeSec: state.match.timeSec
+  });
 
   // Enemy ground tanks & AA targets (for Heli Ground Strike & Academy!)
   for (const t of state.tanks) {
@@ -988,6 +995,7 @@ export function renderHeliWorld(dt) {
   }
 
   renderHelicopters(skyCtx);
+  renderDynamicWorldLighting(skyCtx, viewX, viewY, screenW, screenH);
 
   // Player STT target box
   if (state.gameState === 'PLAYING' && state.playerHeli && state.playerHeli.alive && state.playerHeli.radarTarget && state.playerHeli.radarTarget.alive) {
@@ -1002,6 +1010,7 @@ export function renderHeliWorld(dt) {
     skyCtx.fillText(`STT ${distKm}km`, Math.round(rt.x), Math.round(rt.y + 40));
   }
   skyCtx.restore();
+  renderScreenPostFX(skyCtx, screenW, screenH, state.match.timeSec, 'heli');
 }
 
 export function renderHeliRadarAndRWR(dt) {

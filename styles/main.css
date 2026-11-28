@@ -27,6 +27,9 @@ canvas {
   image-rendering: crisp-edges;
   image-rendering: pixelated;
 }
+#sky-canvas.gfx-smooth {
+  image-rendering: auto;
+}
 #sky-canvas {
   position: fixed;
   top: 0;

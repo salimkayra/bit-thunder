@@ -359,17 +359,19 @@ function makeCtx2d() {{
     strokeStyle: '',
     lineWidth: 1,
     globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
     font: '',
     textAlign: 'left',
     textBaseline: 'alphabetic',
-    save() {{}}, restore() {{}}, translate() {{}}, rotate() {{}}, scale() {{}},
-    beginPath() {{}}, closePath() {{}}, moveTo() {{}}, lineTo() {{}}, arc() {{}},
-    fill() {{}}, stroke() {{}}, fillRect(x, y, w, h) {{ this.calls.push(['fillRect', this.fillStyle, x, y, w, h]); }}, strokeRect() {{}}, clearRect() {{}},
+    save() {{}}, restore() {{}}, translate() {{}}, rotate() {{}}, scale() {{}}, setTransform() {{}},
+    beginPath() {{}}, closePath() {{}}, moveTo() {{}}, lineTo() {{}}, arc() {{ this.calls.push(['arc']); }}, ellipse() {{ this.calls.push(['ellipse']); }},
+    fill() {{ this.calls.push(['fill']); }}, stroke() {{}}, fillRect(x, y, w, h) {{ this.calls.push(['fillRect', this.fillStyle, x, y, w, h]); }}, strokeRect() {{}}, clearRect() {{}},
     fillText(txt, x, y) {{ this.calls.push(['fillText', txt, x, y]); }},
     rect() {{}},
     drawImage() {{}},
     setLineDash(dash) {{ this.calls.push(['setLineDash', dash]); }},
     createLinearGradient() {{ return {{ addColorStop() {{}} }}; }},
+    createRadialGradient() {{ this.calls.push(['radialGrad']); return {{ addColorStop() {{}} }}; }},
   }};
 }}
 
@@ -2958,6 +2960,134 @@ console.log(JSON.stringify({
         self.assertEqual(result["himarsTvType"], "TV_MSL")
         self.assertEqual(result["himarsTvSpeedAfter3"], "HYPER")
         self.assertTrue(result["tankHitByHimarsTv"])
+
+    def test_three_graphics_quality_settings_across_theaters(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, GRAPHICS_QUALITY_ORDER, GRAPHICS_PRESETS, setGraphicsQuality, getGraphicsConfig } = await mod('src/state.js');
+const { initGame, stepFrame } = await mod('src/main.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { handleKeyDown } = await mod('src/input.js');
+
+window.devicePixelRatio = 2;
+initGame();
+
+// 1. Verify all 3 progressive tiers (CLASSIC -> HIGH -> ULTRA) increase maxDpr, parallaxLayers & realism flags
+const order = [...GRAPHICS_QUALITY_ORDER];
+const tiers = order.map((id) => ({
+  id,
+  tier: GRAPHICS_PRESETS[id].tier,
+  maxDpr: GRAPHICS_PRESETS[id].maxDpr,
+  parallaxLayers: GRAPHICS_PRESETS[id].parallaxLayers,
+  godRays: GRAPHICS_PRESETS[id].godRays,
+  underwaterCaustics: GRAPHICS_PRESETS[id].underwaterCaustics,
+  dynamicBloom: GRAPHICS_PRESETS[id].dynamicBloom,
+}));
+
+// 2. Verify cycling via setGraphicsQuality & [P] hotkey updates HiDPI canvas width, smoothing & UI buttons
+setGraphicsQuality('CLASSIC');
+const classicCanvasW = state.skyCanvas.width;
+const classicMenuLbl = document.getElementById('menu-gfx-label').textContent;
+const classicHudBtn = document.getElementById('btn-hud-graphics').textContent;
+const classicSmooth = state.skyCanvas.classList.contains('gfx-smooth');
+
+handleKeyDown({ code: 'KeyP', repeat: false });
+const afterP1 = state.graphicsQuality;
+const highCanvasW = state.skyCanvas.width;
+const highMenuLbl = document.getElementById('menu-gfx-label').textContent;
+const highSmooth = state.skyCanvas.classList.contains('gfx-smooth');
+
+handleKeyDown({ code: 'KeyP', repeat: false });
+const afterP2 = state.graphicsQuality;
+const ultraCanvasW = state.skyCanvas.width;
+const ultraMenuLbl = document.getElementById('menu-gfx-label').textContent;
+const ultraHudBtn = document.getElementById('btn-hud-graphics').textContent;
+
+handleKeyDown({ code: 'KeyP', repeat: false });
+const afterP3Wrap = state.graphicsQuality;
+
+// 3. Measure progressive rendering realism (radial gradients / ellipses / draw calls) across CLASSIC -> HIGH -> ULTRA in SEA & AIR!
+setTheater('SEA');
+state.selectedMode = 'sea_dogfight';
+startActiveMission();
+const seaMetrics = {};
+for (const q of order) {
+  setGraphicsQuality(q);
+  state.skyCtx.calls.length = 0;
+  stepFrame(0.016);
+  seaMetrics[q] = {
+    totalCalls: state.skyCtx.calls.length,
+    radialGrads: state.skyCtx.calls.filter((c) => c[0] === 'radialGrad').length,
+    ellipses: state.skyCtx.calls.filter((c) => c[0] === 'ellipse').length,
+  };
+}
+
+// 4. Verify ULTRA renders cleanly without error across all 5 theaters (AIR, SEA, GROUND, HELI, COMBINED)
+setGraphicsQuality('ULTRA');
+const renderedTheaters = [];
+for (const th of ['AIR', 'SEA', 'GROUND', 'HELI', 'COMBINED']) {
+  setTheater(th);
+  startActiveMission();
+  stepFrame(0.016);
+  renderedTheaters.push(th);
+}
+
+console.log(JSON.stringify({
+  order,
+  tiers,
+  classicCanvasW,
+  classicMenuLbl,
+  classicHudBtn,
+  classicSmooth,
+  afterP1,
+  highCanvasW,
+  highMenuLbl,
+  highSmooth,
+  afterP2,
+  ultraCanvasW,
+  ultraMenuLbl,
+  ultraHudBtn,
+  afterP3Wrap,
+  seaMetrics,
+  renderedTheaters,
+  activeCfgId: getGraphicsConfig().id,
+}));
+"""
+        )
+        self.assertEqual(result["order"], ["CLASSIC", "HIGH", "ULTRA"])
+        self.assertEqual([t["tier"] for t in result["tiers"]], [1, 2, 3])
+        self.assertLess(result["tiers"][0]["maxDpr"], result["tiers"][1]["maxDpr"])
+        self.assertLess(result["tiers"][1]["maxDpr"], result["tiers"][2]["maxDpr"])
+        self.assertLess(result["tiers"][0]["parallaxLayers"], result["tiers"][1]["parallaxLayers"])
+        self.assertLess(result["tiers"][1]["parallaxLayers"], result["tiers"][2]["parallaxLayers"])
+        self.assertFalse(result["tiers"][0]["dynamicBloom"])
+        self.assertTrue(result["tiers"][1]["dynamicBloom"])
+        self.assertFalse(result["tiers"][1]["godRays"])
+        self.assertTrue(result["tiers"][2]["godRays"])
+        self.assertTrue(result["tiers"][2]["underwaterCaustics"])
+
+        self.assertEqual(result["classicCanvasW"], 1280)
+        self.assertFalse(result["classicSmooth"])
+        self.assertEqual(result["classicMenuLbl"], "CLASSIC")
+        self.assertEqual(result["classicHudBtn"], "GFX:1:CLASSIC")
+
+        self.assertEqual(result["afterP1"], "HIGH")
+        self.assertEqual(result["highCanvasW"], 1920)
+        self.assertTrue(result["highSmooth"])
+        self.assertEqual(result["highMenuLbl"], "HIGH")
+
+        self.assertEqual(result["afterP2"], "ULTRA")
+        self.assertEqual(result["ultraCanvasW"], 2560)
+        self.assertEqual(result["ultraMenuLbl"], "ULTRA ★")
+        self.assertEqual(result["ultraHudBtn"], "GFX:3:ULTRA")
+        self.assertEqual(result["afterP3Wrap"], "CLASSIC")
+
+        # Each tier adds richer lighting, cloud & water realism
+        self.assertEqual(result["seaMetrics"]["CLASSIC"]["ellipses"], 0)
+        self.assertGreater(result["seaMetrics"]["HIGH"]["ellipses"], 0)
+        self.assertGreater(result["seaMetrics"]["ULTRA"]["radialGrads"], result["seaMetrics"]["HIGH"]["radialGrads"])
+        self.assertEqual(result["renderedTheaters"], ["AIR", "SEA", "GROUND", "HELI", "COMBINED"])
+        self.assertEqual(result["activeCfgId"], "ULTRA")
 
 
 if __name__ == "__main__":

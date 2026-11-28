@@ -1,6 +1,6 @@
 // Keyboard, mouse, touch, and menu/HUD input bindings.
 import { audio } from './audio.js';
-import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty } from './state.js';
+import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty, setGraphicsQuality } from './state.js';
 import { BOMBER_DEFS, SHIP_DEFS, SUBMARINE_DEFS } from './seaConstants.js';
 import { TANK_DEFS, AA_VEHICLE_DEFS, HIMARS_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
 import { HELI_DEFS } from './heliConstants.js';
@@ -453,7 +453,7 @@ export function getNormalizedKeyCode(e) {
     v: 'KeyV', V: 'KeyV', q: 'KeyQ', Q: 'KeyQ', x: 'KeyX', X: 'KeyX',
     z: 'KeyZ', Z: 'KeyZ', e: 'KeyE', E: 'KeyE', f: 'KeyF', F: 'KeyF',
     c: 'KeyC', C: 'KeyC', g: 'KeyG', G: 'KeyG', b: 'KeyB', B: 'KeyB', t: 'KeyT', T: 'KeyT',
-    u: 'KeyU', U: 'KeyU', i: 'KeyI', I: 'KeyI', k: 'KeyK', K: 'KeyK',
+    u: 'KeyU', U: 'KeyU', i: 'KeyI', I: 'KeyI', k: 'KeyK', K: 'KeyK', p: 'KeyP', P: 'KeyP',
     '1': 'Digit1', '2': 'Digit2', '3': 'Digit3',
     '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight'
   };
@@ -489,6 +489,11 @@ export function handleKeyDown(e) {
 
   if (code === 'KeyH') {
     toggleHelpModal();
+    return;
+  }
+  if (code === 'KeyP') {
+    const cfg = setGraphicsQuality(null, true);
+    audio.beep(cfg.tier === 3 ? 1040 : (cfg.tier === 2 ? 780 : 520), 0.06, 0.04, 'triangle');
     return;
   }
   if (code === 'KeyK' && (state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') && state.gameState === 'PLAYING') {
@@ -669,11 +674,21 @@ export function bindInputs() {
     }
   });
 
-  // Mobile Controls Toggle Buttons
+  // Mobile Controls & 3-Tier Graphics Quality Toggle Buttons
   const btnMenuMobile = document.getElementById('btn-menu-mobile');
   const btnHudMobile = document.getElementById('btn-hud-mobile');
   if (btnMenuMobile) btnMenuMobile.addEventListener('click', toggleMobileControls);
   if (btnHudMobile) btnHudMobile.addEventListener('click', toggleMobileControls);
+
+  const cycleGfx = () => {
+    audio.init();
+    const cfg = setGraphicsQuality(null, true);
+    audio.beep(cfg.tier === 3 ? 1040 : (cfg.tier === 2 ? 780 : 520), 0.06, 0.04, 'triangle');
+  };
+  const btnMenuGfx = document.getElementById('btn-menu-graphics');
+  const btnHudGfx = document.getElementById('btn-hud-graphics');
+  if (btnMenuGfx) btnMenuGfx.addEventListener('click', cycleGfx);
+  if (btnHudGfx) btnHudGfx.addEventListener('click', cycleGfx);
 
   // 8-Player Multiplayer Party Lobby & Quick Play Bindings
   const btnMenuQuickPlay = document.getElementById('btn-menu-quickplay');

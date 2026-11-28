@@ -14,6 +14,16 @@ import {
 import { solvePredictiveBallisticAim } from './ballistics.js';
 import { drawWorldAvionicsReticles, drawPixelCat } from './renderer.js';
 import { renderDrones } from './drones.js';
+import {
+  renderSkyBackdrop,
+  renderCelestialSun,
+  renderAtmosphericMountains,
+  renderClouds,
+  renderWaterSurface,
+  renderEntityShadowsAndReflections,
+  renderDynamicWorldLighting,
+  renderScreenPostFX
+} from './graphics.js';
 
 export function updateSeaCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -410,86 +420,31 @@ export function renderSeaWorld(dt) {
   const skyCtx = state.skyCtx;
   const { screenW, screenH, cam } = state;
 
-  // 1. Nautical Banded Sky Gradient
-  const skyGrad = skyCtx.createLinearGradient(0, 0, 0, screenH);
-  skyGrad.addColorStop(0, '#082f66');
-  skyGrad.addColorStop(0.5, '#155e9e');
-  skyGrad.addColorStop(0.86, '#3898d8');
-  skyGrad.addColorStop(1, '#93c5fd');
-  skyCtx.fillStyle = skyGrad;
-  skyCtx.fillRect(0, 0, screenW, screenH);
-
   const shakeX = cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0;
   const shakeY = cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0;
   const viewX = Math.round(cam.x - screenW / 2 + shakeX);
   const viewY = Math.round(cam.y - screenH / 2 + shakeY);
 
+  // 1. Nautical Atmospheric Sky Backdrop (CLASSIC / HIGH / ULTRA)
+  renderSkyBackdrop(skyCtx, screenW, screenH, 'sea', viewY);
+
   skyCtx.save();
   skyCtx.translate(-viewX, -viewY);
 
-  // 2. Pixel Sun
-  const sx = SUN_POS.x;
-  const sy = SUN_POS.y;
-  if (sx > viewX - 240 && sx < viewX + screenW + 240 && sy > viewY - 240 && sy < viewY + screenH + 240) {
-    skyCtx.fillStyle = 'rgba(254, 240, 138, 0.16)';
-    skyCtx.fillRect(sx - 96, sy - 96, 192, 192);
-    skyCtx.fillStyle = 'rgba(253, 224, 71, 0.34)';
-    skyCtx.fillRect(sx - 64, sy - 64, 128, 128);
-    skyCtx.fillStyle = '#fde047';
-    skyCtx.fillRect(sx - 40, sy - 40, 80, 80);
-    skyCtx.fillStyle = '#ffffff';
-    skyCtx.fillRect(sx - 26, sy - 26, 52, 52);
-  }
+  // 2-4. Celestial Sun, Archipelago Silhouettes & Drifting Clouds
+  renderCelestialSun(skyCtx, viewX, viewY, screenW, screenH, state.match.timeSec);
+  renderAtmosphericMountains(skyCtx, viewX, viewY, screenW, SEA_SURFACE_Y, { isSea: true });
+  renderClouds(skyCtx, CLOUDS, viewX, screenW, dt, SEA_SURFACE_Y - 220);
 
-  // 3. Distant Parallax Archipelago Silhouette
-  skyCtx.fillStyle = 'rgba(15, 45, 78, 0.35)';
-  skyCtx.beginPath();
-  skyCtx.moveTo(viewX - 24, SEA_SURFACE_Y);
-  for (let sxs = -24; sxs <= screenW + 48; sxs += 24) {
-    const wx = viewX + sxs;
-    const fx = wx - viewX * 0.72;
-    const islandWave = Math.max(0, Math.sin(fx * 0.00085)) * 180 + Math.max(0, Math.sin(fx * 0.0021)) * 65;
-    skyCtx.lineTo(wx, Math.round((SEA_SURFACE_Y - islandWave) / 6) * 6);
-  }
-  skyCtx.lineTo(viewX + screenW + 48, SEA_SURFACE_Y);
-  skyCtx.closePath();
-  skyCtx.fill();
-
-  // 4. Drifting Pixel Clouds
-  for (const cl of CLOUDS) {
-    cl.x += cl.speed * dt;
-    if (cl.x - cl.w > WORLD_W) cl.x = -cl.w;
-    if (cl.y > SEA_SURFACE_Y - 220) continue;
-    if (cl.x + cl.w < viewX - 150 || cl.x - cl.w > viewX + screenW + 150) continue;
-    skyCtx.fillStyle = cl.layer === 0 ? 'rgba(226, 232, 240, 0.62)' : 'rgba(255, 255, 255, 0.84)';
-    skyCtx.fillRect(Math.round(cl.x), cl.y, cl.w, cl.h);
-    skyCtx.fillRect(Math.round(cl.x + cl.w * 0.18), cl.y - 14, Math.round(cl.w * 0.62), 16);
-  }
-
-  // 5. Deep Ocean Water & Seabed Layer (below SEA_SURFACE_Y)
-  const oceanGrad = skyCtx.createLinearGradient(0, SEA_SURFACE_Y, 0, WORLD_H);
-  oceanGrad.addColorStop(0, '#0284c7');
-  oceanGrad.addColorStop(0.25, '#0369a1');
-  oceanGrad.addColorStop(0.75, '#0c4a6e');
-  oceanGrad.addColorStop(1, '#082f49');
-  skyCtx.fillStyle = oceanGrad;
-  skyCtx.fillRect(viewX - 32, SEA_SURFACE_Y, screenW + 64, WORLD_H - SEA_SURFACE_Y);
-
-  // Pixel Seabed
-  skyCtx.fillStyle = '#0f2942';
-  skyCtx.fillRect(viewX - 32, SEA_FLOOR_Y, screenW + 64, WORLD_H - SEA_FLOOR_Y);
-
-  // Animated Surface Wave Crests & Shimmer
-  const waveShift = Math.floor(state.match.timeSec * 32) % 56;
-  for (let wx = Math.floor(viewX / 56) * 56 - 56; wx < viewX + screenW + 56; wx += 56) {
-    const rx = wx + waveShift;
-    skyCtx.fillStyle = '#bae6fd';
-    skyCtx.fillRect(rx, SEA_SURFACE_Y - 2, 26, 4);
-    skyCtx.fillStyle = '#38bdf8';
-    skyCtx.fillRect(rx + 14, SEA_SURFACE_Y + 12, 18, 3);
-    skyCtx.fillStyle = 'rgba(56, 189, 248, 0.24)';
-    skyCtx.fillRect(rx + 6, SEA_SURFACE_Y + 34, 24, 3);
-  }
+  // 5. Deep Ocean Water, Sun Glitter, Underwater Caustics & Seabed Layer
+  renderWaterSurface(skyCtx, viewX, screenW, SEA_SURFACE_Y, SEA_FLOOR_Y, state.match.timeSec);
+  renderEntityShadowsAndReflections(skyCtx, {
+    planes: state.planes,
+    ships: state.ships,
+    surfaceYFn: () => SEA_SURFACE_Y,
+    waterY: SEA_SURFACE_Y,
+    timeSec: state.match.timeSec
+  });
 
   // 6. Friendly Blue Aircraft Carrier (Bomber Mode)
   if (state.selectedMode === 'sea_bomber') {
@@ -777,6 +732,9 @@ export function renderSeaWorld(dt) {
   // 16b. Tactical Ship Drones
   renderDrones(skyCtx);
 
+  // 16c. Dynamic World Bloom Lighting (HIGH / ULTRA)
+  renderDynamicWorldLighting(skyCtx, viewX, viewY, screenW, screenH);
+
   // 17. World-Space Tactical Reticles (Ship Ballistic Arc OR Bomber CCIP + Avionics)
   if (state.gameState === 'PLAYING') {
     if (state.playerShip && state.playerShip.alive && !state.playerShip.isSubmarine) {
@@ -788,6 +746,8 @@ export function renderSeaWorld(dt) {
   }
 
   skyCtx.restore();
+
+  renderScreenPostFX(skyCtx, screenW, screenH, state.match.timeSec, 'sea');
 
   // 18. Submarine Underwater 25% Visibility Abyssal Fog Overlay (100% clear on surface!)
   if (state.gameState === 'PLAYING' && pSubSubmerged && state.playerShip) {
