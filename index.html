@@ -320,18 +320,106 @@
     <!-- Center-Bottom Floating Combat Reward / Event Feed -->
     <div id="event-feed" class="fixed left-1/2 top-[68%] -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none"></div>
 
-    <!-- Bottom-Left: Pixel Paper-Doll Component Damage HUD -->
+    <!-- Bottom-Left: Bespoke Pixel Paper-Doll Component Damage HUD (Plane / Ship / Tank / Helicopter) -->
     <div class="absolute bottom-2.5 left-2.5 sm:bottom-3.5 sm:left-3.5 pixel-panel rounded p-2 flex items-center gap-2.5">
-      <svg width="58" height="58" viewBox="0 0 64 64" class="shrink-0">
-        <!-- Nose Radome / Radar -->
-        <polygon id="doll-radar" points="28,4 36,4 38,18 26,18" fill="#4ade80" stroke="#0f172a" stroke-width="2"/>
-        <!-- Wings -->
-        <polygon id="doll-wings" points="4,34 25,24 39,24 60,34 58,41 38,37 26,37 6,41" fill="#4ade80" stroke="#0f172a" stroke-width="2"/>
-        <!-- Central Engine / Fuselage -->
-        <rect id="doll-engine" x="25" y="18" width="14" height="26" rx="2" fill="#4ade80" stroke="#0f172a" stroke-width="2"/>
-        <!-- Tailplane -->
-        <polygon id="doll-tail" points="28,44 36,44 48,56 48,60 16,60 16,56" fill="#4ade80" stroke="#0f172a" stroke-width="2"/>
+      <!-- 1. Aircraft Hull Model (Fixed & Polished Swept Jet) -->
+      <svg id="doll-svg-plane" width="58" height="58" viewBox="0 0 64 64" class="shrink-0" aria-label="Aircraft Hull Model">
+        <!-- Swept Main Wings -->
+        <polygon id="doll-wings" points="4,39 25,22 39,22 60,39 58,44 39,37 25,37 6,44" fill="#4ade80" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
+        <!-- Tailplane Stabilizers -->
+        <polygon id="doll-tail" points="26,46 38,46 50,57 48,61 36,56 28,56 16,61 14,57" fill="#4ade80" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
+        <!-- Central Fuselage & Engine Core -->
+        <polygon id="doll-engine" points="26,18 38,18 39,46 35,54 29,54 25,46" fill="#4ade80" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
+        <!-- Pointed Nose Radome / Radar -->
+        <polygon id="doll-radar" points="32,3 38,18 26,18" fill="#4ade80" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
+        <!-- Cockpit Canopy Accent -->
+        <ellipse cx="32" cy="24" rx="2.8" ry="5.5" fill="#0f172a" opacity="0.85"/>
       </svg>
+
+      <!-- 2. Naval Warship / Submarine Hull Model -->
+      <svg id="doll-svg-ship" width="58" height="58" viewBox="0 0 64 64" class="hidden shrink-0" aria-label="Ship Hull Model">
+        <!-- Outer Ship Hull & Bow/Stern Armor -->
+        <polygon id="doll-ship-hull" points="32,2 42,15 44,51 39,61 25,61 20,51 22,15" fill="#4ade80" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
+        <!-- Midships Propulsion / Engine Deck -->
+        <g id="doll-ship-engine" fill="#4ade80" stroke="#0f172a" stroke-width="1.8">
+          <rect x="25" y="32" width="14" height="14" rx="2"/>
+          <rect x="29" y="36" width="6" height="6" rx="1" fill="#0f172a" opacity="0.55" stroke="none"/>
+        </g>
+        <!-- Forward Gun Turret & Aft VLS Weapons Deck -->
+        <g id="doll-ship-weapons" fill="#4ade80" stroke="#0f172a" stroke-width="1.8">
+          <rect x="30.5" y="7" width="3" height="9" rx="1"/>
+          <rect x="27" y="14" width="10" height="7" rx="2"/>
+          <rect x="26" y="48" width="12" height="8" rx="1.5"/>
+        </g>
+        <!-- Command Bridge & Phased-Array Radar Mast -->
+        <g id="doll-ship-radar" fill="#4ade80" stroke="#0f172a" stroke-width="1.8">
+          <rect x="25" y="23" width="14" height="8" rx="1.5"/>
+          <rect x="21" y="26" width="22" height="2.5" rx="1"/>
+          <circle cx="32" cy="27" r="2.2" fill="#0f172a" stroke="none"/>
+        </g>
+      </svg>
+
+      <!-- 3. Armored Tank / AA / Artillery Hull Model -->
+      <svg id="doll-svg-tank" width="58" height="58" viewBox="0 0 64 64" class="hidden shrink-0" aria-label="Tank Hull Model">
+        <!-- Heavy Left & Right Tracks + Lower Armored Chassis -->
+        <g id="doll-tank-hull" fill="#4ade80" stroke="#0f172a" stroke-width="2">
+          <rect x="9" y="13" width="10" height="46" rx="2"/>
+          <rect x="45" y="13" width="10" height="46" rx="2"/>
+          <rect x="19" y="16" width="26" height="40" rx="2"/>
+          <line x1="10" y1="21" x2="18" y2="21" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="10" y1="31" x2="18" y2="31" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="10" y1="41" x2="18" y2="41" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="10" y1="51" x2="18" y2="51" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="46" y1="21" x2="54" y2="21" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="46" y1="31" x2="54" y2="31" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="46" y1="41" x2="54" y2="41" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="46" y1="51" x2="54" y2="51" stroke="#0f172a" stroke-width="1.5"/>
+        </g>
+        <!-- Rear Engine Powerpack & Louvers -->
+        <g id="doll-tank-engine" fill="#4ade80" stroke="#0f172a" stroke-width="1.8">
+          <rect x="22" y="43" width="20" height="11" rx="1.5"/>
+          <line x1="25" y1="47" x2="39" y2="47" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="25" y1="50.5" x2="39" y2="50.5" stroke="#0f172a" stroke-width="1.5"/>
+        </g>
+        <!-- Armored Turret & Main Cannon Barrel -->
+        <g id="doll-tank-weapons" fill="#4ade80" stroke="#0f172a" stroke-width="2" stroke-linejoin="round">
+          <rect x="29.5" y="2" width="5" height="23" rx="1"/>
+          <polygon points="23,23 41,23 44,36 39,42 25,42 20,36"/>
+        </g>
+        <!-- Commander Optics & Fire-Control Radar -->
+        <g id="doll-tank-radar" fill="#4ade80" stroke="#0f172a" stroke-width="1.8">
+          <circle cx="32" cy="32" r="5"/>
+          <circle cx="32" cy="32" r="1.8" fill="#0f172a" stroke="none"/>
+        </g>
+      </svg>
+
+      <!-- 4. Attack Helicopter Gunship Hull Model -->
+      <svg id="doll-svg-heli" width="58" height="58" viewBox="0 0 64 64" class="hidden shrink-0" aria-label="Helicopter Hull Model">
+        <!-- Tail Boom, Stabilizer & Tail Rotor -->
+        <g id="doll-heli-tail" fill="#4ade80" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round">
+          <polygon points="29,39 35,39 34,59 30,59"/>
+          <rect x="21" y="50" width="22" height="4" rx="1"/>
+          <rect x="35" y="55" width="5" height="6" rx="1"/>
+        </g>
+        <!-- Gunship Fuselage, Turbine Engine & Stub Weapon Wings -->
+        <g id="doll-heli-engine" fill="#4ade80" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round">
+          <rect x="13" y="26" width="38" height="6" rx="2"/>
+          <polygon points="26,15 38,15 39,38 35,42 29,42 25,38"/>
+          <rect x="29" y="17" width="6" height="8" rx="2" fill="#0f172a" opacity="0.75" stroke="none"/>
+        </g>
+        <!-- 4-Blade Main Rotor Assembly -->
+        <g id="doll-heli-rotors" fill="#4ade80" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round">
+          <polygon points="12,5 9,8 52,51 55,48"/>
+          <polygon points="52,5 55,8 12,51 9,48"/>
+          <circle cx="32" cy="28" r="5.5"/>
+        </g>
+        <!-- Nose FLIR / Longbow Radar Mast -->
+        <g id="doll-heli-radar" fill="#4ade80" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round">
+          <polygon points="32,4 37,15 27,15"/>
+          <circle cx="32" cy="28" r="3.2"/>
+        </g>
+      </svg>
+
       <div class="text-[10px] sm:text-[11px] text-slate-200 leading-tight space-y-0.5 pr-1">
         <div id="doll-name" class="font-bold text-amber-300">F-86B SABRE</div>
         <div>HULL: <span id="doll-hp" class="font-bold text-white">100%</span></div>

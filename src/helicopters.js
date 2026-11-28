@@ -4,7 +4,7 @@ import { GROUND_BASE_Y, GROUND_BLUE_BASE, getGroundTerrainY, groundTerrainHeight
 import { HELI_DEFS, HELI_FFA_CALLSIGNS, getHeliDef } from './heliConstants.js';
 import { HELI_SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { audio } from './audio.js';
-import { state, resetEntities, pushEventToast, recordKillstreakKill, getStrikeDifficultyConfig } from './state.js';
+import { state, resetEntities, pushEventToast, recordKillstreakKill, getStrikeDifficultyConfig, updateHullPaperDoll } from './state.js';
 import { spawnExplosion, endMatch } from './combat.js';
 import { createTank, createGroundTarget } from './groundEntities.js';
 import { registerHeliStreakFactory } from './groundCombat.js';
@@ -125,6 +125,7 @@ export function swapHeliWeapon() {
 
 export function evaluateHeliRadarDetection(scanner, target) {
   if (!scanner || !scanner.alive || !target || !target.alive) return { detected: false, reason: 'DEAD' };
+  if (target.stealthActive) return { detected: false, reason: 'STEALTH' };
   const mode = getHeliRadarMode(scanner);
   if (mode === 'OFF') return { detected: false, reason: 'OFF' };
   const dx = target.x - scanner.x;
@@ -1095,9 +1096,30 @@ export function updateHeliHUD(dt) {
     pill.textContent = h.isOverpowered
       ? '⚡ OP GUNSHIP: 5x CHAIN GUN + 4x SWARM [SPACE / X] ⚡'
       : `HELI ACTIVE: ${atgmSel ? 'HELLFIRE ATGM' : 'STINGER IR'} [Q swap • R lock • X fire • F flares]`;
-    document.getElementById('doll-name').textContent = h.def.name;
-    document.getElementById('doll-hp').textContent = `${Math.max(0, Math.round((h.hp / h.hpMax) * 100))}%`;
-    document.getElementById('doll-note').textContent = 'ROTORS NOMINAL';
+    const hpPct = Math.max(0, Math.round((h.hp / h.hpMax) * 100));
+    let noteText = 'ROTORS NOMINAL';
+    let noteClass = 'text-emerald-300';
+    if (h.comp.radar < 0.22) {
+      noteText = 'FLIR/RADAR HIT!';
+      noteClass = 'text-rose-400 font-bold';
+    } else if (h.comp.rotors < 0.6) {
+      noteText = 'ROTOR DAMAGED';
+      noteClass = 'text-amber-300';
+    } else if (h.comp.engine < 0.6) {
+      noteText = 'TURBINE HIT';
+      noteClass = 'text-amber-300';
+    } else if (h.comp.tail < 0.6) {
+      noteText = 'TAIL ROTOR HIT';
+      noteClass = 'text-amber-300';
+    }
+    updateHullPaperDoll(
+      'heli',
+      { c1: h.comp.radar, c2: h.comp.rotors, c3: h.comp.engine, c4: h.comp.tail },
+      h.def.name,
+      hpPct,
+      noteText,
+      noteClass
+    );
   }
 
   const leftEl = document.getElementById('hud-score-left');

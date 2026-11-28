@@ -5,7 +5,7 @@ import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS, getGroundTerrainY } from '.
 import { HELI_DEFS } from './heliConstants.js';
 import { audio } from './audio.js';
 import { SPRITE_CACHE, SHIP_SPRITE_CACHE, TANK_SPRITE_CACHE, HELI_SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
-import { state, getStrikeDifficultyConfig } from './state.js';
+import { state, getStrikeDifficultyConfig, updateHullPaperDoll } from './state.js';
 import { getRadarMode, A10_WARTHOG_DEF } from './entities.js';
 import { evaluateRadarDetection, getRadarConeHalfRad } from './avionics.js';
 import { renderShipRadarAndRWR, updateShipHUD } from './seaRenderer.js';
@@ -945,32 +945,33 @@ export function updateFlightHUD(dt) {
       pill.className = 'bg-slate-950/80 border border-emerald-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-emerald-300';
     }
 
-    const colorFor = (val) => (val >= 0.75 ? '#4ade80' : val >= 0.45 ? '#facc15' : val >= 0.22 ? '#fb923c' : '#ef4444');
-    document.getElementById('doll-radar').setAttribute('fill', colorFor(p.comp.radar));
-    document.getElementById('doll-wings').setAttribute('fill', colorFor(p.comp.wings));
-    document.getElementById('doll-engine').setAttribute('fill', colorFor(p.comp.engine));
-    document.getElementById('doll-tail').setAttribute('fill', colorFor(p.comp.tail));
-    document.getElementById('doll-name').textContent = p.def.name;
     const hpPct = Math.max(0, Math.round((p.hp / p.hpMax) * 100));
-    document.getElementById('doll-hp').textContent = `${hpPct}%`;
-
-    const noteEl = document.getElementById('doll-note');
+    let noteText = 'ALL SYSTEMS OK';
+    let noteClass = 'text-emerald-300';
     if (p.comp.radar < 0.22) {
-      noteEl.textContent = 'RADAR OFFLINE!';
-      noteEl.className = 'text-rose-400 font-bold';
+      noteText = 'RADAR OFFLINE!';
+      noteClass = 'text-rose-400 font-bold';
     } else if (p.comp.engine < 0.6) {
-      noteEl.textContent = 'ENGINE THRUST LOSS';
-      noteEl.className = 'text-amber-300';
+      noteText = 'ENGINE THRUST LOSS';
+      noteClass = 'text-amber-300';
     } else if (p.comp.wings < 0.6) {
-      noteEl.textContent = 'WING LIFT REDUCED';
-      noteEl.className = 'text-amber-300';
+      noteText = 'WING LIFT REDUCED';
+      noteClass = 'text-amber-300';
+    } else if (p.comp.tail < 0.6) {
+      noteText = 'TAIL DAMAGED';
+      noteClass = 'text-amber-300';
     } else if (hpPct < 100) {
-      noteEl.textContent = 'LAND TO REPAIR';
-      noteEl.className = 'text-sky-300';
-    } else {
-      noteEl.textContent = 'ALL SYSTEMS OK';
-      noteEl.className = 'text-emerald-300';
+      noteText = 'LAND TO REPAIR';
+      noteClass = 'text-sky-300';
     }
+    updateHullPaperDoll(
+      'plane',
+      { c1: p.comp.radar, c2: p.comp.wings, c3: p.comp.engine, c4: p.comp.tail },
+      p.def.name,
+      hpPct,
+      noteText,
+      noteClass
+    );
   } else if (state.playerPilot && state.playerPilot.alive) {
     thrEl.textContent = 'CHUTE';
     document.getElementById('doll-note').textContent = state.playerPilot.onGround ? 'SPRINTING TO BARN!' : 'PARACHUTING...';

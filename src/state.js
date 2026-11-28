@@ -275,6 +275,53 @@ export function triggerAlertBanner(text, styleClass, duration = 1.6) {
   state.match.alertTimer = duration;
 }
 
+export function getDamageColor(val) {
+  return val >= 0.75 ? '#4ade80' : val >= 0.45 ? '#facc15' : val >= 0.22 ? '#fb923c' : '#ef4444';
+}
+
+const DOLL_SVG_IDS = {
+  plane: 'doll-svg-plane',
+  ship: 'doll-svg-ship',
+  tank: 'doll-svg-tank',
+  heli: 'doll-svg-heli'
+};
+
+const DOLL_PART_IDS = {
+  plane: ['doll-radar', 'doll-wings', 'doll-engine', 'doll-tail'],
+  ship: ['doll-ship-radar', 'doll-ship-weapons', 'doll-ship-engine', 'doll-ship-hull'],
+  tank: ['doll-tank-radar', 'doll-tank-weapons', 'doll-tank-engine', 'doll-tank-hull'],
+  heli: ['doll-heli-radar', 'doll-heli-rotors', 'doll-heli-engine', 'doll-heli-tail']
+};
+
+export function updateHullPaperDoll(kind, parts, name, hpPct, noteText = null, noteClass = null) {
+  if (typeof document === 'undefined') return;
+  const activeKind = DOLL_SVG_IDS[kind] ? kind : 'plane';
+
+  for (const [k, svgId] of Object.entries(DOLL_SVG_IDS)) {
+    const svg = document.getElementById(svgId);
+    if (!svg) continue;
+    if (k === activeKind) svg.classList.remove('hidden');
+    else svg.classList.add('hidden');
+  }
+
+  const partIds = DOLL_PART_IDS[activeKind];
+  const values = [parts.c1, parts.c2, parts.c3, parts.c4];
+  for (let i = 0; i < partIds.length; i++) {
+    const el = document.getElementById(partIds[i]);
+    if (el) el.setAttribute('fill', getDamageColor(values[i] !== undefined ? values[i] : 1));
+  }
+
+  const nameEl = document.getElementById('doll-name');
+  if (nameEl && name !== undefined) nameEl.textContent = name;
+  const hpEl = document.getElementById('doll-hp');
+  if (hpEl && hpPct !== undefined) hpEl.textContent = `${hpPct}%`;
+  const noteEl = document.getElementById('doll-note');
+  if (noteEl && noteText !== null) {
+    noteEl.textContent = noteText;
+    if (noteClass) noteEl.className = noteClass;
+  }
+}
+
 export function syncKillstreakAffordability() {
   const ks = state.killstreak;
   if (state.selectedMode === 'sea_token_war') {

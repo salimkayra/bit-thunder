@@ -416,7 +416,7 @@ for (const parentId of ['radar-stt-strip', 'row-ir', 'row-sarh']) {{
     elements.get(parentId).appendChild(makeEl(parentId + '-child', 'span'));
   }}
 }}
-for (const hiddenId of ['help-modal', 'lobby-modal', 'token-menu-modal', 'btn-hud-tokens', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-difficulty', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar']) {{
+for (const hiddenId of ['help-modal', 'lobby-modal', 'token-menu-modal', 'btn-hud-tokens', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-difficulty', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar', 'doll-svg-ship', 'doll-svg-tank', 'doll-svg-heli']) {{
   if (elements.has(hiddenId)) {{
     elements.get(hiddenId).classList.add('hidden');
   }}
@@ -2638,6 +2638,90 @@ console.log(JSON.stringify({
         self.assertEqual(result["heliAce"]["lives"], 2)
         self.assertGreater(result["heliAce"]["tanks"], result["heliEasy"]["tanks"])
         self.assertGreater(result["heliAce"]["sams"], result["heliEasy"]["sams"])
+
+    def test_hull_paper_doll_models_switch_for_plane_ship_tank_and_heli(self) -> None:
+        result = run_node_module_test(
+            """
+const { state } = await mod('src/state.js');
+const { initGame, stepFrame } = await mod('src/main.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+
+// Enhance stub setAttribute to record attributes for verification
+for (const id of [
+  'doll-radar', 'doll-wings', 'doll-engine', 'doll-tail',
+  'doll-ship-radar', 'doll-ship-weapons', 'doll-ship-engine', 'doll-ship-hull',
+  'doll-tank-radar', 'doll-tank-weapons', 'doll-tank-engine', 'doll-tank-hull',
+  'doll-heli-radar', 'doll-heli-rotors', 'doll-heli-engine', 'doll-heli-tail',
+]) {
+  const el = document.getElementById(id);
+  el._attrs = {};
+  el.setAttribute = (k, v) => { el._attrs[k] = v; };
+}
+
+function visibleDolls() {
+  return ['plane', 'ship', 'tank', 'heli'].filter(
+    (k) => !document.getElementById(`doll-svg-${k}`).classList.contains('hidden')
+  );
+}
+
+initGame();
+
+// 1. AIR Plane -> only doll-svg-plane visible + component damage color reflects red on radar!
+setTheater('AIR');
+state.selectedMode = 'dogfight';
+startActiveMission();
+state.playerPlane.comp.radar = 0.1;
+stepFrame(0.016);
+const airVisible = visibleDolls();
+const airRadarFill = document.getElementById('doll-radar')._attrs.fill;
+
+// 2. SEA Warship -> only doll-svg-ship visible + weapons damage turns orange!
+setTheater('SEA');
+state.selectedMode = 'sea_dogfight';
+startActiveMission();
+state.playerShip.comp.weapons = 0.3;
+stepFrame(0.016);
+const seaVisible = visibleDolls();
+const shipWeaponsFill = document.getElementById('doll-ship-weapons')._attrs.fill;
+
+// 3. GROUND Tank -> only doll-svg-tank visible + hull tracks damage turns yellow!
+setTheater('GROUND');
+state.selectedMode = 'ground_dogfight';
+startActiveMission();
+state.playerTank.comp.hull = 0.55;
+stepFrame(0.016);
+const groundVisible = visibleDolls();
+const tankHullFill = document.getElementById('doll-tank-hull')._attrs.fill;
+
+// 4. HELI Gunship -> only doll-svg-heli visible + rotor damage turns red!
+setTheater('HELI');
+state.selectedMode = 'heli_dogfight';
+startActiveMission();
+state.playerHeli.comp.rotors = 0.15;
+stepFrame(0.016);
+const heliVisible = visibleDolls();
+const heliRotorsFill = document.getElementById('doll-heli-rotors')._attrs.fill;
+
+console.log(JSON.stringify({
+  airVisible,
+  airRadarFill,
+  seaVisible,
+  shipWeaponsFill,
+  groundVisible,
+  tankHullFill,
+  heliVisible,
+  heliRotorsFill,
+}));
+"""
+        )
+        self.assertEqual(result["airVisible"], ["plane"])
+        self.assertEqual(result["airRadarFill"], "#ef4444")
+        self.assertEqual(result["seaVisible"], ["ship"])
+        self.assertEqual(result["shipWeaponsFill"], "#fb923c")
+        self.assertEqual(result["groundVisible"], ["tank"])
+        self.assertEqual(result["tankHullFill"], "#facc15")
+        self.assertEqual(result["heliVisible"], ["heli"])
+        self.assertEqual(result["heliRotorsFill"], "#ef4444")
 
 
 if __name__ == "__main__":

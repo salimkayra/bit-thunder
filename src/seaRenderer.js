@@ -3,7 +3,7 @@ import { WORLD_W, WORLD_H, PX_TO_M, SUN_POS, RADAR_RANGES, clamp } from './const
 import { SEA_SURFACE_Y, SEA_FLOOR_Y, CARRIER_BLUE, DEEP_SEA_RADAR_MAX_M } from './seaConstants.js';
 import { SPRITE_CACHE, SHIP_SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { audio } from './audio.js';
-import { state } from './state.js';
+import { state, updateHullPaperDoll } from './state.js';
 import {
   SHELL_GRAVITY,
   getShipRadarMode,
@@ -980,29 +980,30 @@ export function updateShipHUD(dt) {
       pill.className = 'bg-slate-950/80 border border-sky-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-sky-300';
     }
 
-    const colorFor = (val) => (val >= 0.75 ? '#4ade80' : val >= 0.45 ? '#facc15' : val >= 0.22 ? '#fb923c' : '#ef4444');
-    document.getElementById('doll-radar').setAttribute('fill', colorFor(s.comp.radar));
-    document.getElementById('doll-wings').setAttribute('fill', colorFor(s.comp.weapons));
-    document.getElementById('doll-engine').setAttribute('fill', colorFor(s.comp.engine));
-    document.getElementById('doll-tail').setAttribute('fill', colorFor(s.comp.hull));
-    document.getElementById('doll-name').textContent = s.def.name;
     const hpPct = Math.max(0, Math.round((s.hp / s.hpMax) * 100));
-    document.getElementById('doll-hp').textContent = `${hpPct}%`;
-
-    const noteEl = document.getElementById('doll-note');
+    let noteText = 'ALL DECKS READY';
+    let noteClass = 'text-emerald-300';
     if (s.comp.radar < 0.22) {
-      noteEl.textContent = 'RADAR MAST HIT!';
-      noteEl.className = 'text-rose-400 font-bold';
+      noteText = 'RADAR MAST HIT!';
+      noteClass = 'text-rose-400 font-bold';
     } else if (s.comp.weapons < 0.6) {
-      noteEl.textContent = 'TURRET DAMAGED';
-      noteEl.className = 'text-amber-300';
+      noteText = 'TURRET DAMAGED';
+      noteClass = 'text-amber-300';
     } else if (s.comp.engine < 0.6) {
-      noteEl.textContent = 'PROPULSION LOSS';
-      noteEl.className = 'text-amber-300';
-    } else {
-      noteEl.textContent = 'ALL DECKS READY';
-      noteEl.className = 'text-emerald-300';
+      noteText = 'PROPULSION LOSS';
+      noteClass = 'text-amber-300';
+    } else if (s.comp.hull < 0.6) {
+      noteText = 'HULL BREACHED';
+      noteClass = 'text-amber-300';
     }
+    updateHullPaperDoll(
+      'ship',
+      { c1: s.comp.radar, c2: s.comp.weapons, c3: s.comp.engine, c4: s.comp.hull },
+      s.def.name,
+      hpPct,
+      noteText,
+      noteClass
+    );
   }
 
   const leftEl = document.getElementById('hud-score-left');

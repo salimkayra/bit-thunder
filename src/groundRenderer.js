@@ -10,7 +10,7 @@ import {
 } from './groundConstants.js';
 import { SPRITE_CACHE, TANK_SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { audio } from './audio.js';
-import { state } from './state.js';
+import { state, updateHullPaperDoll } from './state.js';
 import { solvePredictiveBallisticAim } from './ballistics.js';
 import {
   TANK_SHELL_GRAVITY,
@@ -883,29 +883,30 @@ export function updateTankHUD(dt) {
       ? 'bg-rose-950/90 border border-rose-400 px-3 py-0.5 rounded text-[11px] font-bold text-rose-200'
       : 'bg-slate-950/80 border border-amber-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-amber-300';
 
-    const colorFor = (val) => (val >= 0.75 ? '#4ade80' : val >= 0.45 ? '#facc15' : val >= 0.22 ? '#fb923c' : '#ef4444');
-    document.getElementById('doll-radar').setAttribute('fill', colorFor(t.comp.radar));
-    document.getElementById('doll-wings').setAttribute('fill', colorFor(t.comp.weapons));
-    document.getElementById('doll-engine').setAttribute('fill', colorFor(t.comp.engine));
-    document.getElementById('doll-tail').setAttribute('fill', colorFor(t.comp.hull));
-    document.getElementById('doll-name').textContent = t.def.name;
     const hpPct = Math.max(0, Math.round((t.hp / t.hpMax) * 100));
-    document.getElementById('doll-hp').textContent = `${hpPct}%`;
-
-    const noteEl = document.getElementById('doll-note');
+    let noteText = 'ARMOR INTACT';
+    let noteClass = 'text-emerald-300';
     if (t.comp.radar < 0.22) {
-      noteEl.textContent = 'RADAR DAMAGED!';
-      noteEl.className = 'text-rose-400 font-bold';
+      noteText = 'RADAR DAMAGED!';
+      noteClass = 'text-rose-400 font-bold';
     } else if (t.comp.weapons < 0.6) {
-      noteEl.textContent = 'TURRET HIT';
-      noteEl.className = 'text-amber-300';
+      noteText = 'TURRET HIT';
+      noteClass = 'text-amber-300';
     } else if (t.comp.engine < 0.6) {
-      noteEl.textContent = 'ENGINE DAMAGED';
-      noteEl.className = 'text-amber-300';
-    } else {
-      noteEl.textContent = 'ARMOR INTACT';
-      noteEl.className = 'text-emerald-300';
+      noteText = 'ENGINE DAMAGED';
+      noteClass = 'text-amber-300';
+    } else if (t.comp.hull < 0.6) {
+      noteText = 'TRACKS DAMAGED';
+      noteClass = 'text-amber-300';
     }
+    updateHullPaperDoll(
+      'tank',
+      { c1: t.comp.radar, c2: t.comp.weapons, c3: t.comp.engine, c4: t.comp.hull },
+      t.def.name,
+      hpPct,
+      noteText,
+      noteClass
+    );
   }
 
   const leftEl = document.getElementById('hud-score-left');
