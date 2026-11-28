@@ -220,6 +220,11 @@ for (const parentId of ['radar-stt-strip', 'row-ir', 'row-sarh']) {{
     elements.get(parentId).appendChild(makeEl(parentId + '-child', 'span'));
   }}
 }}
+for (const hiddenId of ['help-modal', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui']) {{
+  if (elements.has(hiddenId)) {{
+    elements.get(hiddenId).classList.add('hidden');
+  }}
+}}
 const modePills = ['dogfight', 'ffa', 'overpowered', 'duel', 'survival', 'academy'].map((m) => {{
   const b = makeEl('mode-' + m, 'button');
   b.dataset.mode = m;
@@ -420,6 +425,35 @@ console.log(JSON.stringify({ sttLabel: sttLabel ? sttLabel[1] : null, hasAcmDash
         )
         self.assertEqual(result["sttLabel"], "STT 1.0km")
         self.assertTrue(result["hasAcmDash"])
+
+    def test_key_repeat_does_not_double_toggle_actions(self) -> None:
+        result = run_node_module_test(
+            """
+const { state } = await mod('src/state.js');
+const { startMission } = await mod('src/scenarios.js');
+const { handleKeyDown } = await mod('src/input.js');
+
+state.selectedMode = 'dogfight';
+startMission();
+const initialWep = state.playerPlane.activeWeapon;
+handleKeyDown({ code: 'KeyQ', repeat: false });
+const afterFirstPress = state.playerPlane.activeWeapon;
+handleKeyDown({ code: 'KeyQ', repeat: true });
+const afterRepeat = state.playerPlane.activeWeapon;
+
+handleKeyDown({ code: 'KeyH', repeat: false });
+const pausedAfterH = state.isPausedForHelp;
+handleKeyDown({ code: 'KeyH', repeat: true });
+const pausedAfterRepeatH = state.isPausedForHelp;
+
+console.log(JSON.stringify({ initialWep, afterFirstPress, afterRepeat, pausedAfterH, pausedAfterRepeatH }));
+"""
+        )
+        self.assertEqual(result["initialWep"], "IR")
+        self.assertEqual(result["afterFirstPress"], "SARH")
+        self.assertEqual(result["afterRepeat"], "SARH")
+        self.assertTrue(result["pausedAfterH"])
+        self.assertTrue(result["pausedAfterRepeatH"])
 
 
 if __name__ == "__main__":

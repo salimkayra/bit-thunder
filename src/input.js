@@ -52,6 +52,9 @@ export function handleKeyDown(e) {
     if (state.gameState === 'PLAYING' && typeof e.preventDefault === 'function') e.preventDefault();
   }
 
+  // Prevent OS key auto-repeat from rapidly double-toggling modal/cockpit switches
+  if (e.repeat) return;
+
   if (code === 'KeyH') {
     toggleHelpModal();
     return;
