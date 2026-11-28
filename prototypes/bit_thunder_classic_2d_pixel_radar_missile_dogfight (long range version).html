@@ -1,0 +1,4156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BIT THUNDER — Classic 2D Pixel Radar &amp; Missile Dogfight</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1d6fb8;
+      font-family: 'JetBrains Mono', monospace;
+      touch-action: none;
+    }
+    .font-pixel {
+      font-family: 'Press Start 2P', monospace;
+    }
+    .font-crt {
+      font-family: 'VT323', monospace;
+    }
+    canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    #sky-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+    }
+
+    /* Retro Pixel Bezel & CRT Styling */
+    .pixel-panel {
+      background: rgba(11, 18, 30, 0.88);
+      border: 3px solid #94a3b8;
+      box-shadow:
+        inset 0 0 0 2px #1e293b,
+        0 6px 0 rgba(0, 0, 0, 0.45);
+    }
+    .crt-bezel {
+      background: #041208;
+      border: 3px solid #334155;
+      box-shadow:
+        inset 0 0 18px rgba(16, 185, 129, 0.22),
+        0 6px 0 rgba(0, 0, 0, 0.5);
+      position: relative;
+    }
+    .crt-scanlines::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 20, 6, 0.28) 3px
+      );
+    }
+
+    .btn-retro {
+      border: 2px solid #cbd5e1;
+      box-shadow: 0 4px 0 #0f172a;
+      transition: transform 0.08s ease, filter 0.1s ease, box-shadow 0.08s ease;
+      cursor: pointer;
+    }
+    .btn-retro:hover {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+      box-shadow: 0 5px 0 #0f172a;
+    }
+    .btn-retro:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #0f172a;
+    }
+
+    .plane-card {
+      background: rgba(15, 23, 42, 0.9);
+      border: 3px solid #475569;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.45);
+      transition: all 0.12s ease;
+      cursor: pointer;
+    }
+    .plane-card:hover {
+      border-color: #38bdf8;
+      transform: translateY(-2px);
+    }
+    .plane-card.active {
+      background: rgba(23, 37, 84, 0.95);
+      border-color: #facc15;
+      box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 5px 0 rgba(0,0,0,0.55);
+    }
+
+    .mode-pill {
+      background: rgba(15, 23, 42, 0.85);
+      border: 2px solid #475569;
+      cursor: pointer;
+      transition: all 0.1s ease;
+    }
+    .mode-pill.active {
+      background: #0284c7;
+      border-color: #fde047;
+      color: #ffffff;
+    }
+
+    @keyframes blinkFast {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.2; }
+    }
+    .blink-alert {
+      animation: blinkFast 0.28s infinite;
+    }
+
+    @keyframes floatUpFade {
+      0% { opacity: 0; transform: translateY(8px) scale(0.92); }
+      15% { opacity: 1; transform: translateY(0) scale(1); }
+      80% { opacity: 1; transform: translateY(-6px); }
+      100% { opacity: 0; transform: translateY(-14px); }
+    }
+    .kill-toast {
+      animation: floatUpFade 2.2s ease forwards;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #64748b; }
+  </style>
+</head>
+<body>
+
+  <!-- Main 2D Pixel-Art Sky & Terrain Canvas -->
+  <canvas id="sky-canvas"></canvas>
+
+  <!-- ===================================================================== -->
+  <!-- HANGAR / LIVE-DOGFIGHT TITLE OVERLAY (Classic Bit Planes Vibe)        -->
+  <!-- ===================================================================== -->
+  <div id="menu-overlay" class="fixed inset-0 z-30 flex flex-col justify-between p-3 sm:p-5 pointer-events-none overflow-y-auto">
+    <!-- Top Header Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 pointer-events-auto">
+      <div class="pixel-panel px-4 py-2.5 rounded flex items-center gap-3">
+        <div class="w-10 h-10 bg-amber-400 border-2 border-white flex items-center justify-center shadow">
+          <span class="font-pixel text-slate-950 text-sm">BT</span>
+        </div>
+        <div>
+          <h1 class="font-pixel text-base sm:text-xl text-white tracking-wider">
+            BIT <span class="text-amber-400">THUNDER</span>
+          </h1>
+          <p class="text-[11px] text-sky-300 font-bold tracking-wide">
+            CLASSIC 2D PIXEL PLANES &times; RADAR &amp; HEAT-SEEKING COMBAT
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-menu-audio" class="btn-retro bg-slate-800 text-emerald-300 text-xs font-bold px-3 py-2 rounded">
+          SFX: <span id="menu-sfx-label">ON</span>
+        </button>
+        <button id="btn-menu-mouse" class="btn-retro bg-slate-800 text-sky-300 text-xs font-bold px-3 py-2 rounded" title="Switch between Classic Bit Planes Keyboard Pitch and War Thunder Mouse-Aim">
+          STEER: <span id="menu-steer-label">CLASSIC KB</span>
+        </button>
+        <button id="btn-menu-help" class="btn-retro bg-amber-400 text-slate-950 text-xs font-extrabold px-3 py-2 rounded">
+          MANUAL [H]
+        </button>
+      </div>
+    </div>
+
+    <!-- Center Selection Container -->
+    <div class="my-auto py-3 max-w-5xl w-full mx-auto space-y-3 pointer-events-auto">
+      <!-- Game Mode Selector -->
+      <div class="pixel-panel p-3 rounded">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <span class="font-pixel text-[11px] text-amber-300">1. SELECT MISSION MODE</span>
+          <span class="text-[11px] text-slate-300">Live AI Squadron Dogfight Running in Sky Behind Menu!</span>
+        </div>
+        <div id="mode-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+          <button data-mode="dogfight" class="mode-pill active p-2.5 rounded text-left">
+            <div class="font-pixel text-[10px] text-amber-300 mb-1">4v4 SQUADRON</div>
+            <div class="text-[11px] text-slate-200 leading-tight">Blue Barn vs Red Barn ticket battle with AI wingmen.</div>
+          </button>
+          <button data-mode="duel" class="mode-pill p-2.5 rounded text-left">
+            <div class="font-pixel text-[10px] text-rose-300 mb-1">1v1 ACE DUEL</div>
+            <div class="text-[11px] text-slate-200 leading-tight">High-stakes BVR radar joust &amp; merge duel vs an Ace.</div>
+          </button>
+          <button data-mode="survival" class="mode-pill p-2.5 rounded text-left">
+            <div class="font-pixel text-[10px] text-emerald-300 mb-1">ENDLESS WAVES</div>
+            <div class="text-[11px] text-slate-200 leading-tight">Escalating interceptor waves. Land on runway to rearm!</div>
+          </button>
+          <button data-mode="academy" class="mode-pill p-2.5 rounded text-left">
+            <div class="font-pixel text-[10px] text-sky-300 mb-1">RADAR ACADEMY</div>
+            <div class="text-[11px] text-slate-200 leading-tight">Practice SARH Radar Locks, IR Seekers &amp; Flares vs Drones.</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- 4 Playable Pixel Fighters -->
+      <div class="pixel-panel p-3 rounded">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <span class="font-pixel text-[11px] text-sky-300">2. SELECT PIXEL AIRCRAFT (ALL UNLOCKED)</span>
+          <span id="selected-avionics-note" class="text-[11px] text-emerald-300 font-bold"></span>
+        </div>
+        <div id="plane-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <!-- Populated dynamically with crisp pixel sprite previews & stats -->
+        </div>
+      </div>
+
+      <!-- Launch Button & Quick Key Strip -->
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pixel-panel p-3 rounded">
+        <div class="text-[11px] text-slate-200 space-y-0.5 leading-snug">
+          <div>
+            <span class="text-amber-300 font-bold">[↑/↓ or W/S]</span> Thrust &amp; WEP &bull;
+            <span class="text-amber-300 font-bold">[←/→ or A/D]</span> Pitch/Loop &bull;
+            <span class="text-amber-300 font-bold">[SPACE]</span> Cannon &bull;
+            <span class="text-amber-300 font-bold">[C]</span> Eject Parachute!
+          </div>
+          <div>
+            <span class="text-emerald-300 font-bold">[R]</span> Radar Lock &bull;
+            <span class="text-emerald-300 font-bold">[V]</span> Mode (SRC/ACM/PD/OFF) &bull;
+            <span class="text-rose-300 font-bold">[Q]</span> Swap IR/SARH &bull;
+            <span class="text-rose-300 font-bold">[X]</span> Fire Missile &bull;
+            <span class="text-sky-300 font-bold">[F]</span> Flares/Chaff
+          </div>
+        </div>
+        <button id="btn-launch" class="btn-retro bg-gradient-to-b from-red-500 to-red-700 text-white font-pixel text-sm sm:text-base px-7 py-3.5 rounded shrink-0 tracking-wider">
+          SCRAMBLE! ▶
+        </button>
+      </div>
+    </div>
+
+    <div class="text-center text-[11px] text-white/90 drop-shadow font-bold pointer-events-none">
+      TIP: Land gently on your friendly Blue Runway to repair wings/radar &amp; reload missiles — or press [C] to parachute &amp; sprint into the Barn!
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- IN-FLIGHT TACTICAL AVIONICS HUD                                       -->
+  <!-- ===================================================================== -->
+  <div id="flight-hud" class="fixed inset-0 z-20 pointer-events-none hidden">
+
+    <!-- Top-Left: RWR (AN/ALR-BIT Radar Warning Receiver) + Flight Telemetry -->
+    <div class="absolute top-2.5 left-2.5 sm:top-3.5 sm:left-3.5 flex items-start gap-2.5">
+      <!-- Azimuthal RWR Scope -->
+      <div class="crt-bezel crt-scanlines rounded-lg p-1.5 w-[108px] sm:w-[122px] flex flex-col items-center">
+        <div class="w-full flex items-center justify-between text-[9px] font-bold text-emerald-400 px-0.5 leading-none mb-1">
+          <span>RWR</span>
+          <span id="rwr-status-tag" class="text-emerald-300">CLEAR</span>
+        </div>
+        <canvas id="rwr-canvas" width="96" height="96" class="w-20 h-20 sm:w-24 sm:h-24 block rounded-full"></canvas>
+      </div>
+
+      <!-- Airframe Flight & Weapon Telemetry -->
+      <div class="pixel-panel rounded p-2 text-[11px] sm:text-xs text-white leading-tight space-y-1 min-w-[152px]">
+        <div class="flex justify-between gap-2">
+          <span class="text-slate-400">THR</span>
+          <span id="hud-thr" class="font-extrabold text-white">85%</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-slate-400">IAS</span>
+          <span id="hud-ias" class="font-bold text-sky-200">620 km/h</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-slate-400">ALT</span>
+          <span id="hud-alt" class="font-bold text-white">840 m</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-slate-400">G-LOAD</span>
+          <span id="hud-g" class="font-bold text-emerald-300">1.0 G</span>
+        </div>
+        <div class="border-t border-slate-600/80 pt-1 space-y-0.5">
+          <div class="flex justify-between gap-2">
+            <span class="text-amber-300">GUN</span>
+            <span id="hud-gun" class="font-bold">400</span>
+          </div>
+          <div id="row-ir" class="flex justify-between gap-2 px-1 rounded bg-amber-500/25 border border-amber-400/60">
+            <span class="text-amber-300 font-bold">►IR AIM-9</span>
+            <span id="hud-ir" class="font-extrabold text-amber-200">4</span>
+          </div>
+          <div id="row-sarh" class="flex justify-between gap-2 px-1 rounded">
+            <span class="text-emerald-300 font-bold">SARH AIM-7</span>
+            <span id="hud-sarh" class="font-extrabold text-emerald-200">2</span>
+          </div>
+          <div class="flex justify-between gap-2 pt-0.5">
+            <span class="text-sky-300">FLR/CHF [F]</span>
+            <span id="hud-cm" class="font-bold text-sky-200">24</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top-Center: Scoreboard, Missile/Seeker Banner & Academy Live Coach -->
+    <div class="absolute top-2.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 w-[92vw] max-w-md">
+      <div class="pixel-panel px-3.5 py-1.5 rounded flex items-center gap-3 text-xs text-white">
+        <span id="hud-score-left" class="font-bold text-sky-300">BLUE: 0</span>
+        <span class="text-slate-500">|</span>
+        <span id="hud-mode-label" class="font-pixel text-[10px] text-amber-300">4v4 DOGFIGHT</span>
+        <span class="text-slate-500">|</span>
+        <span id="hud-score-right" class="font-bold text-rose-400">RED: 0</span>
+      </div>
+
+      <!-- Critical Missile / Runway / Stall Alert Banner -->
+      <div id="hud-alert-banner" class="hidden font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center"></div>
+
+      <!-- Academy Step-by-Step Tip Box -->
+      <div id="academy-banner" class="hidden pixel-panel px-3 py-2 rounded text-[11px] text-sky-200 border-sky-400 text-center leading-snug"></div>
+
+      <!-- Seeker / Weapon Status Pill -->
+      <div id="hud-weapon-pill" class="bg-slate-950/80 border border-amber-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-amber-300">
+        ACTIVE: AIM-9P IR HEATSEEKER [Q swap • X fire]
+      </div>
+    </div>
+
+    <!-- Top-Right: Upgraded AN/APG-BIT Multi-Mode CRT Tactical Radar Scope -->
+    <div class="absolute top-2.5 right-2.5 sm:top-3.5 sm:right-3.5 flex flex-col items-end gap-1.5">
+      <div class="crt-bezel crt-scanlines rounded-lg p-2 w-[196px] sm:w-[236px] pointer-events-auto">
+        <!-- Radar Top Bezel Controls -->
+        <div class="flex items-center justify-between text-[10px] font-bold text-emerald-400 mb-1 gap-1">
+          <span class="font-crt text-sm tracking-wider text-emerald-300">AN/APG-BIT</span>
+          <div class="flex items-center gap-1">
+            <button id="btn-radar-mode" class="bg-emerald-950 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-200 px-1.5 py-0.5 rounded text-[10px] cursor-pointer" title="Cycle Radar Mode [V]">
+              <span id="radar-mode-txt">SRC</span>
+            </button>
+            <button id="btn-radar-range" class="bg-emerald-950 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-200 px-1.5 py-0.5 rounded text-[10px] cursor-pointer" title="Cycle Radar Range Scale [ / ]">
+              <span id="radar-range-txt">8km</span>
+            </button>
+            <button id="btn-radar-lock" class="bg-emerald-900/90 hover:bg-emerald-800 border border-emerald-400 text-white px-1.5 py-0.5 rounded text-[10px] cursor-pointer" title="Lock / Cycle Target [R]">
+              LOCK
+            </button>
+          </div>
+        </div>
+
+        <!-- High-Contrast Phosphor Radar Canvas -->
+        <canvas id="radar-canvas" width="216" height="176" class="w-full h-auto block rounded border border-emerald-900/90"></canvas>
+
+        <!-- Digital STT Target Telemetry Strip -->
+        <div id="radar-stt-strip" class="mt-1 font-crt text-xs sm:text-sm text-emerald-300 flex items-center justify-between px-1 leading-none">
+          <span>NO LOCK [PRESS R]</span>
+          <span id="radar-clutter-flag" class="text-amber-400"></span>
+        </div>
+      </div>
+
+      <!-- Utility Buttons Row -->
+      <div class="flex items-center gap-1.5 pointer-events-auto">
+        <button id="btn-hud-steer" class="pixel-panel hover:bg-slate-800 text-[10px] text-sky-300 font-bold px-2 py-1 rounded cursor-pointer" title="Toggle Classic Keyboard vs Mouse-Aim [M]">
+          KB [M]
+        </button>
+        <button id="btn-hud-sfx" class="pixel-panel hover:bg-slate-800 text-[10px] text-emerald-300 font-bold px-2 py-1 rounded cursor-pointer">
+          SFX
+        </button>
+        <button id="btn-hud-help" class="pixel-panel hover:bg-slate-800 text-[10px] text-amber-300 font-bold px-2 py-1 rounded cursor-pointer">
+          KEYS [H]
+        </button>
+        <button id="btn-hud-menu" class="pixel-panel hover:bg-slate-800 text-[10px] text-rose-300 font-bold px-2 py-1 rounded cursor-pointer">
+          MENU [ESC]
+        </button>
+      </div>
+    </div>
+
+    <!-- Center-Bottom Floating Combat Reward / Event Feed -->
+    <div id="event-feed" class="fixed left-1/2 top-[68%] -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none"></div>
+
+    <!-- Bottom-Left: Pixel Paper-Doll Component Damage HUD -->
+    <div class="absolute bottom-2.5 left-2.5 sm:bottom-3.5 sm:left-3.5 pixel-panel rounded p-2 flex items-center gap-2.5">
+      <svg width="58" height="58" callout="damage-doll" viewBox="0 0 64 64" class="shrink-0">
+        <!-- Nose Radome / Radar -->
+        <polygon id="doll-radar" points="28,4 36,4 38,18 26,18" fill="#4ade80" stroke="#0f172a" stroke-width="2"/>
+        <!-- Wings -->
+        <polygon id="doll-wings" points="4,34 25,24 39,24 60,34 58,41 38,37 26,37 6,41" fill="#4ade80" stroke="#0f172a" stroke-width="2"/>
+        <!-- Central Engine / Fuselage -->
+        <rect id="doll-engine" x="25" y="18" width="14" height="26" rx="2" fill="#4ade80" stroke="#0f172a" stroke-width="2"/>
+        <!-- Tailplane -->
+        <polygon id="doll-tail" points="28,44 36,44 48,56 48,60 16,60 16,56" fill="#4ade80" stroke="#0f172a" stroke-width="2"/>
+      </svg>
+      <div class="text-[10px] sm:text-[11px] text-slate-200 leading-tight space-y-0.5 pr-1">
+        <div id="doll-name" class="font-bold text-amber-300">F-86B SABRE</div>
+        <div>HULL: <span id="doll-hp" class="font-bold text-white">100%</span></div>
+        <div id="doll-note" class="text-emerald-300">ALL SYSTEMS OK</div>
+      </div>
+    </div>
+
+    <!-- Bottom-Center Collapsible Controls Cheat-Sheet Bar (Desktop) -->
+    <div id="bottom-keybar" class="hidden lg:flex absolute bottom-2.5 left-1/2 -translate-x-1/2 pixel-panel px-3 py-1 rounded text-[10px] text-slate-200 gap-3 whitespace-nowrap">
+      <span><b class="text-amber-300">↑↓/WS</b> THR/WEP</span>
+      <span><b class="text-amber-300">←→/AD</b> PITCH</span>
+      <span><b class="text-white">SPC</b> GUN</span>
+      <span><b class="text-emerald-300">R</b> LOCK</span>
+      <span><b class="text-emerald-300">V</b> RADAR</span>
+      <span><b class="text-rose-300">Q</b> IR/SARH</span>
+      <span><b class="text-rose-300">X</b> FIRE MSL</span>
+      <span><b class="text-sky-300">F</b> FLARE/CHAFF</span>
+      <span><b class="text-amber-300">C</b> EJECT</span>
+    </div>
+
+    <!-- Mobile / Touch Controls -->
+    <div id="touch-ui" class="hidden pointer-events-auto">
+      <div class="fixed bottom-20 left-3 flex flex-col gap-2">
+        <div class="flex gap-2">
+          <button id="t-up" class="btn-retro bg-slate-800/90 text-amber-300 font-bold text-xs px-4 py-3 rounded">THR+</button>
+          <button id="t-down" class="btn-retro bg-slate-800/90 text-slate-200 font-bold text-xs px-4 py-3 rounded">THR-</button>
+        </div>
+        <div class="flex gap-2">
+          <button id="t-ccw" class="btn-retro bg-slate-800/90 text-white font-bold text-base px-5 py-4 rounded">↺</button>
+          <button id="t-cw" class="btn-retro bg-slate-800/90 text-white font-bold text-base px-5 py-4 rounded">↻</button>
+        </div>
+      </div>
+      <div class="fixed bottom-3 right-3 flex flex-col items-end gap-2">
+        <div class="flex gap-1.5">
+          <button id="t-lock" class="btn-retro bg-emerald-700/90 text-white font-bold text-xs px-3 py-2.5 rounded">LOCK</button>
+          <button id="t-swap" class="btn-retro bg-amber-600/90 text-white font-bold text-xs px-3 py-2.5 rounded">IR/SARH</button>
+          <button id="t-flare" class="btn-retro bg-sky-600/90 text-white font-bold text-xs px-3 py-2.5 rounded">FLARE</button>
+          <button id="t-eject" class="btn-retro bg-purple-700/90 text-white font-bold text-xs px-3 py-2.5 rounded">EJECT</button>
+        </div>
+        <div class="flex gap-2">
+          <button id="t-msl" class="btn-retro bg-orange-600/95 text-white font-pixel text-[11px] px-4 py-4 rounded">MISSILE</button>
+          <button id="t-gun" class="btn-retro bg-rose-600/95 text-white font-pixel text-xs px-5 py-4 rounded">GUNS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TACTICAL AVIONICS & CONTROLS MANUAL MODAL [H]                         -->
+  <!-- ===================================================================== -->
+  <div id="help-modal" class="hidden fixed inset-0 z-40 bg-slate-950/80 flex items-center justify-center p-4">
+    <div class="pixel-panel max-w-2xl w-full p-5 rounded text-white space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-600 pb-2">
+        <h2 class="font-pixel text-sm sm:text-base text-amber-300">BIT THUNDER — PILOT &amp; RADAR MANUAL</h2>
+        <button id="btn-close-help" class="text-slate-300 hover:text-white font-bold text-lg px-2 cursor-pointer">&times;</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs leading-relaxed">
+        <div class="bg-slate-900/90 border border-slate-700 p-3 rounded">
+          <div class="font-bold text-amber-300 mb-1">1. Classic Bit Planes Flight &amp; Barn</div>
+          <p class="text-slate-300">
+            <b>↑/↓ (W/S)</b> controls Throttle + <b>110% WEP Afterburner</b>.<br>
+            <b>←/→ (A/D)</b> loops 360° smoothly (cockpit auto-flips upright!).<br>
+            <b>[C] Eject:</b> Pop your red-and-white parachute, touch down, and sprint back to your wooden Hangar Barn (or press <b>[Enter]</b> once on ground for quick ferry)!<br>
+            <b>Runway Landing:</b> Touch down gently on your paved runway to repair components &amp; reload all missiles.
+          </p>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-700 p-3 rounded">
+          <div class="font-bold text-emerald-300 mb-1">2. Multi-Mode Radar (AN/APG-BIT)</div>
+          <p class="text-slate-300">
+            <b>[R]</b> Locks/Cycles target inside scan cone (<b>STT</b>).<br>
+            <b>[V]</b> Cycles Radar Mode:<br>
+            &bull; <b>SRC:</b> Wide ±60° sweep (affected by low ground clutter &amp; chaff).<br>
+            &bull; <b>ACM:</b> Narrow ±15° dogfight auto-lock beam!<br>
+            &bull; <b>PD:</b> Pulse-Doppler (MiG-21P / F-14T) filters ground clutter!<br>
+            &bull; <b>OFF:</b> Silent stealth (hides you from enemy RWR!).<br>
+            <b>[ / ]</b> Cycles Range (<b>4km / 8km / 16km</b>).
+          </p>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-700 p-3 rounded">
+          <div class="font-bold text-orange-300 mb-1">3. Heat-Seeking (AIM-9P IR / FOX-2)</div>
+          <p class="text-slate-300">
+            Select with <b>[Q]</b> (or fire directly with <b>[Z]</b>). Listen for the low seeker growl turning into a high-pitched lock warble when heat enters your nose ring! Longest range from enemy rear tailpipe or WEP plume. <b>Fire &amp; Forget</b>—but decoyed by <b>Flares</b> or aiming straight into the bright <b>Pixel Sun</b>!
+          </p>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-700 p-3 rounded">
+          <div class="font-bold text-sky-300 mb-1">4. Radar-Guided (AIM-7B SARH / FOX-1)</div>
+          <p class="text-slate-300">
+            Lock an enemy with <b>[R]</b> first, select SARH with <b>[Q]</b>, then fire with <b>[X]</b> (or direct-fire with <b>[E]</b>). Fast, deadly head-on range &amp; <b>ignores Flares</b>! Keep target inside your radar cone until impact. Defeat enemy SARH by popping <b>Chaff [F]</b>, diving into ground clutter, or terrain-masking behind hills!
+          </p>
+        </div>
+      </div>
+
+      <button id="btn-help-ok" class="btn-retro w-full bg-emerald-500 text-slate-950 font-pixel text-xs py-3 rounded">
+        ROGER — BACK TO COCKPIT
+      </button>
+    </div>
+  </div>
+
+  <!-- Match End Banner Modal -->
+  <div id="gameover-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 flex items-center justify-center p-4">
+    <div class="pixel-panel max-w-md w-full p-6 rounded text-center text-white space-y-4">
+      <h2 id="gameover-title" class="font-pixel text-lg text-amber-300">VICTORY!</h2>
+      <p id="gameover-sub" class="text-xs text-slate-300 leading-relaxed"></p>
+      <div class="flex gap-3 pt-2">
+        <button id="btn-rematch" class="btn-retro flex-1 bg-emerald-500 text-slate-950 font-pixel text-xs py-3 rounded">
+          FLY AGAIN
+        </button>
+        <button id="btn-gameover-menu" class="btn-retro flex-1 bg-slate-700 text-white font-pixel text-xs py-3 rounded">
+          HANGAR
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. RETRO WEB AUDIO SYNTHESIZER (IR Growl/Lock, RWR, Guns, Missiles, Barn)
+    // =========================================================================
+    class RetroAvionicsAudio {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.engOsc = null;
+        this.engGain = null;
+        this.irOsc1 = null;
+        this.irOsc2 = null;
+        this.irGain = null;
+        this.rwrTimer = 0;
+      }
+
+      init() {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+
+        // Continuous Pixel Engine Rumble
+        this.engOsc = this.ctx.createOscillator();
+        const engFilter = this.ctx.createBiquadFilter();
+        this.engGain = this.ctx.createGain();
+        this.engOsc.type = 'sawtooth';
+        engFilter.type = 'lowpass';
+        engFilter.frequency.value = 220;
+        this.engGain.gain.value = 0.0001;
+        this.engOsc.connect(engFilter);
+        engFilter.connect(this.engGain);
+        this.engGain.connect(this.ctx.destination);
+        this.engOsc.start();
+        this.engFilter = engFilter;
+
+        // Continuous IR Seeker Growl / Lock Tone Generator
+        this.irOsc1 = this.ctx.createOscillator();
+        this.irOsc2 = this.ctx.createOscillator();
+        this.irGain = this.ctx.createGain();
+        this.irOsc1.type = 'sawtooth';
+        this.irOsc2.type = 'square';
+        this.irGain.gain.value = 0.0001;
+        this.irOsc1.connect(this.irGain);
+        this.irOsc2.connect(this.irGain);
+        this.irGain.connect(this.ctx.destination);
+        this.irOsc1.start();
+        this.irOsc2.start();
+      }
+
+      toggleMute() {
+        this.muted = !this.muted;
+        if (this.muted && this.ctx) {
+          this.engGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.03);
+          this.irGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.03);
+        }
+        return this.muted;
+      }
+
+      updateContinuous(active, throttle, isJet, irState, rwrState, dt, timeSec) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        if (!active || this.muted) {
+          this.engGain.gain.setTargetAtTime(0.0001, now, 0.05);
+          this.irGain.gain.setTargetAtTime(0.0001, now, 0.05);
+          return;
+        }
+
+        // Engine sound
+        const t = throttle / 110;
+        if (isJet) {
+          this.engOsc.type = 'sawtooth';
+          this.engOsc.frequency.setTargetAtTime(85 + t * 165, now, 0.06);
+          this.engFilter.frequency.setTargetAtTime(240 + t * 650, now, 0.06);
+          this.engGain.gain.setTargetAtTime(0.018 + t * 0.025, now, 0.06);
+        } else {
+          this.engOsc.type = 'square';
+          this.engOsc.frequency.setTargetAtTime(38 + t * 58, now, 0.06);
+          this.engFilter.frequency.setTargetAtTime(160 + t * 240, now, 0.06);
+          this.engGain.gain.setTargetAtTime(0.02 + t * 0.024, now, 0.06);
+        }
+
+        // IR Seeker Audio: 0 = off, 1 = uncaged searching growl, 2 = solid high-pitched warble lock!
+        if (irState === 2) {
+          const warble = Math.sin(timeSec * 48) > 0 ? 1040 : 880;
+          this.irOsc1.frequency.setTargetAtTime(warble, now, 0.01);
+          this.irOsc2.frequency.setTargetAtTime(warble * 0.5, now, 0.01);
+          this.irGain.gain.setTargetAtTime(0.026, now, 0.02);
+        } else if (irState === 1) {
+          const grit = 115 + Math.sin(timeSec * 75) * 22;
+          this.irOsc1.frequency.setTargetAtTime(grit, now, 0.015);
+          this.irOsc2.frequency.setTargetAtTime(grit * 1.48, now, 0.015);
+          this.irGain.gain.setTargetAtTime(0.012, now, 0.03);
+        } else {
+          this.irGain.gain.setTargetAtTime(0.0001, now, 0.03);
+        }
+
+        // RWR Warning Beeps: 0 = clear, 1 = radar scan ping, 2 = STT lock, 3 = Missile Inbound!
+        this.rwrTimer -= dt;
+        if (rwrState === 3 && this.rwrTimer <= 0) {
+          this.rwrTimer = 0.16;
+          this.beep(Math.sin(timeSec * 22) > 0 ? 1680 : 1180, 0.09, 0.055, 'square');
+        } else if (rwrState === 2 && this.rwrTimer <= 0) {
+          this.rwrTimer = 0.42;
+          this.beep(1320, 0.12, 0.032, 'sine');
+        } else if (rwrState === 1 && this.rwrTimer <= 0) {
+          this.rwrTimer = 1.35;
+          this.beep(1050, 0.045, 0.018, 'sine');
+        }
+      }
+
+      beep(freq, dur, vol = 0.05, type = 'square') {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+        o.connect(g);
+        g.connect(this.ctx.destination);
+        o.start(now);
+        o.stop(now + dur + 0.01);
+      }
+
+      playCannon() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = 'square';
+        o.frequency.setValueAtTime(250 + Math.random() * 50, now);
+        o.frequency.exponentialRampToValueAtTime(58, now + 0.055);
+        g.gain.setValueAtTime(0.065, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        o.connect(g);
+        g.connect(this.ctx.destination);
+        o.start(now);
+        o.stop(now + 0.065);
+      }
+
+      playMissileLaunch(isSarh = false) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const len = Math.floor(this.ctx.sampleRate * 0.36);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 0.6);
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.setValueAtTime(isSarh ? 550 : 800, now);
+        flt.frequency.exponentialRampToValueAtTime(2100, now + 0.32);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.14, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        src.connect(flt);
+        flt.connect(g);
+        g.connect(this.ctx.destination);
+        src.start(now);
+      }
+
+      playFlarePop() {
+        if (this.muted || !this.ctx) return;
+        this.beep(520, 0.06, 0.05, 'triangle');
+      }
+
+      playExplosion(big = true) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const dur = big ? 0.48 : 0.2;
+        const len = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(big ? 420 : 750, now);
+        flt.frequency.exponentialRampToValueAtTime(85, now + dur);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(big ? 0.2 : 0.09, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(flt);
+        flt.connect(g);
+        g.connect(this.ctx.destination);
+        src.start(now);
+      }
+
+      playEject() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        this.beep(320, 0.09, 0.07, 'sawtooth');
+        setTimeout(() => this.beep(640, 0.14, 0.06, 'triangle'), 90);
+      }
+
+      playRepairChime() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        [523, 659, 784, 1046].forEach((f, idx) => {
+          setTimeout(() => this.beep(f, 0.11, 0.05, 'square'), idx * 65);
+        });
+      }
+    }
+
+    const audio = new RetroAvionicsAudio();
+
+    // =========================================================================
+    // 2. WORLD CONSTANTS, TERRAIN PROFILE & PIXEL SPRITE COMPILER
+    // =========================================================================
+    // Scale: 1 world pixel = 1.25 meters -> 16000 px = 20,000 meters (20.0 km) wide x 4.75 km tall!
+    const WORLD_W = 16000;
+    const WORLD_H = 3800;
+    const BASE_Y = 3380;
+    const PX_TO_M = 1.25;
+    const LAKE_X1 = 6600;
+    const LAKE_X2 = 9400;
+    const WATER_Y = 3470;
+    const SUN_POS = { x: 8000, y: 360 };
+
+    const BASES = {
+      blue: { team: 'blue', x1: 480, x2: 1280, y: BASE_Y, hangarX: 370, radarX: 270, sockX: 1300, dir: 1 },
+      red:  { team: 'red',  x1: 14720, x2: 15520, y: BASE_Y, hangarX: 15630, radarX: 15730, sockX: 14700, dir: -1 }
+    };
+
+    // Precompute crisp symmetrical terrain heightmap with mountain ridges, canyons & spire island
+    const terrainHeights = new Float32Array(WORLD_W + 1);
+    function buildTerrainProfile() {
+      for (let x = 0; x <= WORLD_W; x++) {
+        let h = BASE_Y;
+        if (x < 220) {
+          // Western coastal bluff sloping into deep sea
+          h = BASE_Y + (220 - x) * 0.85;
+        } else if (x <= 1380) {
+          // Flat Blue Airbase Plateau
+          h = BASE_Y;
+        } else if (x < LAKE_X1) {
+          // Western Foothills & Radar-Masking Alpine Mountain Range
+          const t = (x - 1380) / (LAKE_X1 - 1380);
+          const env = Math.sin(t * Math.PI);
+          const ridge = -Math.pow(Math.sin(t * Math.PI * 2.5), 2) * 540 * env;
+          const valleys = Math.sin(t * Math.PI * 6.0) * 120 * env + Math.sin(t * Math.PI * 13.0) * 40 * env;
+          const lakeSlope = Math.pow(t, 4) * (WATER_Y - BASE_Y);
+          h = BASE_Y + ridge + valleys + lakeSlope;
+        } else if (x <= LAKE_X2) {
+          // Central Great Strait with a rocky Spire Island in the middle
+          const lt = (x - LAKE_X1) / (LAKE_X2 - LAKE_X1);
+          const basin = Math.sin(lt * Math.PI) * 110;
+          const islandDist = Math.abs(lt - 0.5) / 0.11;
+          const islandLift = islandDist < 1 ? Math.pow(Math.cos(islandDist * Math.PI * 0.5), 1.6) * 410 : 0;
+          h = WATER_Y + basin - islandLift;
+        } else if (x < 14620) {
+          // Eastern Alpine Mountain Range & Foothills (symmetrical mirror)
+          const t = (14620 - x) / (14620 - LAKE_X2);
+          const env = Math.sin(t * Math.PI);
+          const ridge = -Math.pow(Math.sin(t * Math.PI * 2.5), 2) * 540 * env;
+          const valleys = Math.sin(t * Math.PI * 6.0) * 120 * env + Math.sin(t * Math.PI * 13.0) * 40 * env;
+          const lakeSlope = Math.pow(t, 4) * (WATER_Y - BASE_Y);
+          h = BASE_Y + ridge + valleys + lakeSlope;
+        } else if (x <= 15780) {
+          // Flat Red Airbase Plateau
+          h = BASE_Y;
+        } else {
+          // Eastern coastal bluff sloping into deep sea
+          h = BASE_Y + (x - 15780) * 0.85;
+        }
+        // Pixel-step quantize for crisp retro look outside flat runways
+        if ((x > 1380 && x < 14620) || x < 220 || x > 15780) {
+          h = Math.round(h / 3) * 3;
+        }
+        terrainHeights[x] = h;
+      }
+    }
+    buildTerrainProfile();
+
+    function getGroundY(x) {
+      const cx = Math.max(0, Math.min(WORLD_W, x));
+      const i = Math.floor(cx);
+      const frac = cx - i;
+      const h0 = terrainHeights[i];
+      const h1 = terrainHeights[Math.min(WORLD_W, i + 1)];
+      return h0 + (h1 - h0) * frac;
+    }
+
+    function getSurfaceY(x) {
+      return Math.min(getGroundY(x), WATER_Y);
+    }
+
+    function isWaterAt(x) {
+      return getGroundY(x) > WATER_Y;
+    }
+
+    // Raycast against terrain heightmap so hills block radar locks and SARH beams
+    function hasLineOfSight(x1, y1, x2, y2) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 24) return true;
+      const steps = Math.ceil(dist / 28);
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        const px = x1 + dx * t;
+        const py = y1 + dy * t;
+        if (py > getGroundY(px) - 2) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    // Angle normalization helper (-PI .. +PI)
+    function wrapAngle(a) {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    }
+
+    function clamp(v, lo, hi) {
+      return Math.max(lo, Math.min(hi, v));
+    }
+
+    // =========================================================================
+    // 3. PLAYABLE PIXEL FIGHTERS & OFFSCREEN PIXEL SPRITE COMPILER
+    // =========================================================================
+    const AIRCRAFT_DEFS = [
+      {
+        id: 'sabre',
+        name: 'F-86B SABRE',
+        code: '86',
+        role: 'AGILE SWEPT DOGFIGHTER',
+        avionicsNote: 'AN/APG-30 (5.6km SRC/ACM) • 500x .50CAL • 4x AIM-9P IR',
+        radarModes: ['SRC', 'ACM', 'OFF'],
+        hasPD: false,
+        maxRadarM: 5600,
+        maxSpeed: 395,
+        wepSpeed: 465,
+        accel: 195,
+        turnRate: 3.45,
+        hpMax: 100,
+        gunMax: 500,
+        irMax: 4,
+        sarhMax: 0,
+        cmMax: 24,
+        isJet: true,
+        // 24x10 pixel art matrix: . transparent, O dark outline, B primary hull, L highlight, D dark belly, C cyan canopy, G canopy glint, Y nose/stripe, N nozzle
+        art: [
+          "..OOOO..................",
+          "..OBBBO.................",
+          "...OBBBO....OOOOO.......",
+          "...OBBBBO..OCCCCGO......",
+          "..OOBBBBBBBBBCCCBBBOOOO.",
+          "OOOBBYYYYBBBBBBBBBBBBYYO",
+          "NNDDDDDLLLLDDDDDDDDDDDDO",
+          "...OOOOOOLLLOOOOOOOOOOO.",
+          ".......OOLLOO...........",
+          "......OOOOOO............"
+        ]
+      },
+      {
+        id: 'mig21',
+        name: 'MiG-21P FISHBED',
+        code: '21',
+        role: 'SUPERSONIC DELTA + PD',
+        avionicsNote: 'RP-22 PULSE-DOPPLER (8.8km PD) • 2x IR • 2x SARH',
+        radarModes: ['SRC', 'ACM', 'PD', 'OFF'],
+        hasPD: true,
+        maxRadarM: 8800,
+        maxSpeed: 440,
+        wepSpeed: 540,
+        accel: 235,
+        turnRate: 3.0,
+        hpMax: 95,
+        gunMax: 320,
+        irMax: 2,
+        sarhMax: 2,
+        cmMax: 24,
+        isJet: true,
+        art: [
+          ".OOOOO..................",
+          "..OBBBO.................",
+          "..OBBBBO.....OOOO.......",
+          "...OBBBBO...OCCCGO...OO.",
+          "..OOBBBBBBBBBCCCBBBBYYYO",
+          "NNBBBBYYYYBBBBBBBBBBBBO.",
+          "NNDDDDDLLLLLLLDDDDDDDDO.",
+          "..OOOOOOLLLLLLOOOOOOOO..",
+          ".....OOOOLLLLOO.........",
+          "....OOOOOOOOO..........."
+        ]
+      },
+      {
+        id: 'phantom',
+        name: 'F-4E PHANTOM II',
+        code: 'F4',
+        role: 'HEAVY TWIN-JET BVR ACE',
+        avionicsNote: 'HIGH-POWER RADAR (12.5km) • 4x AIM-9P • 4x AIM-7B',
+        radarModes: ['SRC', 'ACM', 'OFF'],
+        hasPD: false,
+        maxRadarM: 12500,
+        maxSpeed: 430,
+        wepSpeed: 525,
+        accel: 220,
+        turnRate: 2.6,
+        hpMax: 135,
+        gunMax: 480,
+        irMax: 4,
+        sarhMax: 4,
+        cmMax: 36,
+        isJet: true,
+        art: [
+          ".OOOO...................",
+          ".OBBBO..................",
+          "..OBBBO....OOOOOOO......",
+          "..OBBBBO..OCCCCCGO......",
+          ".OOBBBBBBBBCCCCBBBBBOOO.",
+          "NNBBBBYYYYBBBBBBBBBBBBYO",
+          "NNDDDDDDLLLLLLLDDDDDDDO.",
+          "..OOOOOOLLLLLLLOOOOOO...",
+          "......OOOLLLLOOO........",
+          ".....OOOOOOOOO.........."
+        ]
+      },
+      {
+        id: 'tomcat',
+        name: 'F-14T TOMCAT',
+        code: '14',
+        role: 'FLEET SUPERIORITY ACE',
+        avionicsNote: 'AWG-9 LONG-RANGE PD (15.5km) • 4x AIM-9P • 4x AIM-7B',
+        radarModes: ['SRC', 'ACM', 'PD', 'OFF'],
+        hasPD: true,
+        maxRadarM: 15500,
+        maxSpeed: 445,
+        wepSpeed: 545,
+        accel: 230,
+        turnRate: 3.2,
+        hpMax: 120,
+        gunMax: 450,
+        irMax: 4,
+        sarhMax: 4,
+        cmMax: 32,
+        isJet: true,
+        art: [
+          ".OOO..OOO...............",
+          "..OBO..OBO..............",
+          "..OBBO.OBBO..OOOOOO.....",
+          "...OBBBBBBO.OCCCGCO.....",
+          ".OOBBBBBBBBBBCCCCBBBBOO.",
+          "NNBBBBYYYYYBBBBBBBBBBBYO",
+          "NNDDDDDDLLLLLLLLDDDDDDDO",
+          "..OOOOOOOLLLLLLOOOOOOO..",
+          ".......OOLLLLOO.........",
+          "......OOOOOOOO.........."
+        ]
+      }
+    ];
+
+    const PALETTES = {
+      blue: {
+        O: '#0b1324',
+        B: '#38bdf8',
+        L: '#bae6fd',
+        D: '#0369a1',
+        C: '#fde047',
+        G: '#ffffff',
+        Y: '#facc15',
+        N: '#475569'
+      },
+      red: {
+        O: '#1f090d',
+        B: '#f43f5e',
+        L: '#fda4af',
+        D: '#9f1239',
+        C: '#67e8f9',
+        G: '#ffffff',
+        Y: '#fde047',
+        N: '#475569'
+      },
+      drone: {
+        O: '#1e1b18',
+        B: '#fb923c',
+        L: '#fed7aa',
+        D: '#c2410c',
+        C: '#38bdf8',
+        G: '#ffffff',
+        Y: '#fef08a',
+        N: '#475569'
+      }
+    };
+
+    const SPRITE_CACHE = {};
+
+    function compilePlaneSprites() {
+      AIRCRAFT_DEFS.forEach((def) => {
+        SPRITE_CACHE[def.id] = {};
+        ['blue', 'red', 'drone'].forEach((teamKey) => {
+          const pal = PALETTES[teamKey];
+          const rows = def.art.length;
+          const cols = def.art[0].length;
+          const c = document.createElement('canvas');
+          c.width = cols;
+          c.height = rows;
+          const cx = c.getContext('2d');
+          for (let r = 0; r < rows; r++) {
+            const line = def.art[r];
+            for (let col = 0; col < cols; col++) {
+              const ch = line[col];
+              if (ch !== '.' && pal[ch]) {
+                cx.fillStyle = pal[ch];
+                cx.fillRect(col, r, 1, 1);
+              }
+            }
+          }
+          SPRITE_CACHE[def.id][teamKey] = c;
+        });
+      });
+    }
+    compilePlaneSprites();
+
+    // Decorative drifting pixel clouds across multiple altitude decks
+    const CLOUDS = [];
+    function initClouds() {
+      CLOUDS.length = 0;
+      for (let i = 0; i < 76; i++) {
+        CLOUDS.push({
+          x: Math.random() * WORLD_W,
+          y: 180 + Math.random() * 2450,
+          w: 95 + Math.floor(Math.random() * 165),
+          h: 24 + Math.floor(Math.random() * 32),
+          speed: 8 + Math.random() * 16,
+          layer: Math.random() < 0.5 ? 0 : 1
+        });
+      }
+    }
+    initClouds();
+
+    // =========================================================================
+    // 4. GAME STATE, ENTITIES & HANGAR UI INITIALIZATION
+    // =========================================================================
+    const skyCanvas = document.getElementById('sky-canvas');
+    const skyCtx = skyCanvas.getContext('2d');
+    const radarCanvas = document.getElementById('radar-canvas');
+    const radarCtx = radarCanvas.getContext('2d');
+    const rwrCanvas = document.getElementById('rwr-canvas');
+    const rwrCtx = rwrCanvas.getContext('2d');
+
+    let screenW = window.innerWidth;
+    let screenH = window.innerHeight;
+    function resizeCanvases() {
+      screenW = window.innerWidth;
+      screenH = window.innerHeight;
+      skyCanvas.width = screenW;
+      skyCanvas.height = screenH;
+      skyCtx.imageSmoothingEnabled = false;
+    }
+    window.addEventListener('resize', resizeCanvases);
+    resizeCanvases();
+
+    let gameState = 'MENU'; // 'MENU' | 'PLAYING' | 'GAMEOVER'
+    let isPausedForHelp = false;
+    let selectedMode = 'dogfight'; // 'dogfight' | 'duel' | 'survival' | 'academy'
+    let selectedPlaneId = 'sabre';
+    let steerMode = 'KB'; // 'KB' | 'MOUSE'
+    let radarRangeIdx = 1;
+    const RADAR_RANGES = [4000, 8000, 16000]; // meters
+
+    // Camera state
+    const cam = { x: WORLD_W / 2, y: BASE_Y - 950, targetX: WORLD_W / 2, targetY: BASE_Y - 950, shake: 0 };
+
+    // Entity pools
+    let planes = [];
+    let pilots = []; // Ejected parachute/sprinting pilots
+    let bullets = [];
+    let missiles = [];
+    let countermeasures = []; // Flares & Chaff
+    let particles = [];
+    let nextEntityId = 1;
+
+    // Match tracking
+    const match = {
+      blueScore: 0,
+      redScore: 0,
+      wave: 1,
+      waveCooldown: 0,
+      playerLives: 3, // Used in survival mode (barn recoveries preserve lives!)
+      respawnTimer: 0,
+      radarSweepPhase: 0,
+      timeSec: 0,
+      alertText: '',
+      alertClass: '',
+      alertTimer: 0,
+      // Academy state
+      academyStep: 1,
+      academyDoneTimer: 0
+    };
+
+    let playerPlane = null;
+    let playerPilot = null;
+
+    // Input state
+    const keys = {};
+    const touchState = {
+      up: false,
+      down: false,
+      ccw: false,
+      cw: false,
+      gun: false
+    };
+    const mouseState = {
+      clientX: screenW * 0.65,
+      clientY: screenH * 0.45,
+      down: false
+    };
+    let isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+    // Build Hangar Aircraft Cards
+    function renderPlaneCards() {
+      const grid = document.getElementById('plane-grid');
+      grid.innerHTML = '';
+      AIRCRAFT_DEFS.forEach((def) => {
+        const card = document.createElement('div');
+        card.className = `plane-card p-2.5 rounded flex flex-col justify-between ${def.id === selectedPlaneId ? 'active' : ''}`;
+        card.dataset.plane = def.id;
+
+        const topRow = document.createElement('div');
+        topRow.className = 'flex items-center justify-between gap-2 mb-1.5';
+
+        const titleBox = document.createElement('div');
+        titleBox.innerHTML = `
+          <div class="font-pixel text-[10px] text-white">${def.name}</div>
+          <div class="text-[10px] text-amber-300 font-bold">${def.role}</div>
+        `;
+
+        const previewCanvas = document.createElement('canvas');
+        previewCanvas.width = 72;
+        previewCanvas.height = 30;
+        previewCanvas.className = 'shrink-0';
+        const pctx = previewCanvas.getContext('2d');
+        pctx.imageSmoothingEnabled = false;
+        pctx.drawImage(SPRITE_CACHE[def.id].blue, 0, 0, 72, 30);
+
+        topRow.appendChild(titleBox);
+        topRow.appendChild(previewCanvas);
+
+        const stats = document.createElement('div');
+        stats.className = 'text-[10px] text-slate-300 space-y-1 border-t border-slate-700/80 pt-1.5';
+        const spdPct = Math.round((def.wepSpeed / 560) * 100);
+        const turnPct = Math.round((def.turnRate / 3.6) * 100);
+        const rdrBadge = def.hasPD
+          ? `<span class="text-emerald-300 font-bold">PD ${ (def.maxRadarM / 1000).toFixed(1) }km</span>`
+          : `<span class="text-sky-300 font-bold">SRC ${ (def.maxRadarM / 1000).toFixed(1) }km</span>`;
+        stats.innerHTML = `
+          <div class="flex justify-between"><span>WEP SPEED</span><span class="text-sky-200 font-bold">${spdPct}%</span></div>
+          <div class="flex justify-between"><span>AGILITY</span><span class="text-amber-200 font-bold">${turnPct}%</span></div>
+          <div class="flex justify-between"><span>RADAR</span>${rdrBadge}</div>
+          <div class="flex justify-between"><span>LOADOUT</span><span class="text-rose-300 font-bold">${def.irMax}xIR • ${def.sarhMax}xSARH</span></div>
+        `;
+
+        card.appendChild(topRow);
+        card.appendChild(stats);
+        card.addEventListener('click', () => {
+          selectedPlaneId = def.id;
+          audio.init();
+          audio.beep(660, 0.05, 0.04, 'square');
+          renderPlaneCards();
+        });
+        grid.appendChild(card);
+      });
+
+      const activeDef = AIRCRAFT_DEFS.find((d) => d.id === selectedPlaneId);
+      document.getElementById('selected-avionics-note').textContent = activeDef ? activeDef.avionicsNote : '';
+    }
+
+    // Toast notification feed
+    function pushEventToast(text, colorClass = 'text-amber-300 border-amber-400') {
+      if (gameState !== 'PLAYING') return;
+      const feed = document.getElementById('event-feed');
+      const div = document.createElement('div');
+      div.className = `kill-toast bg-slate-950/90 border-2 ${colorClass} px-3 py-1 rounded font-pixel text-[10px] sm:text-xs shadow-lg`;
+      div.textContent = text;
+      feed.appendChild(div);
+      setTimeout(() => {
+        if (div.parentNode) div.parentNode.removeChild(div);
+      }, 2200);
+    }
+
+    function triggerAlertBanner(text, styleClass, duration = 1.6) {
+      match.alertText = text;
+      match.alertClass = styleClass;
+      match.alertTimer = duration;
+    }
+
+    // =========================================================================
+    // 5. AIRCRAFT, PILOT, WEAPON & AI CREATION
+    // =========================================================================
+    function getDef(id) {
+      return AIRCRAFT_DEFS.find((d) => d.id === id) || AIRCRAFT_DEFS[0];
+    }
+
+    function createPlane({
+      defId,
+      team,
+      isPlayer = false,
+      isDrone = false,
+      callsign = 'VIPER-1',
+      x,
+      y,
+      angle,
+      airborne = true
+    }) {
+      const def = getDef(defId);
+      const base = BASES[team] || BASES.blue;
+      const spawnX = x !== undefined ? x : (airborne ? base.x1 + 420 * base.dir : (team === 'blue' ? base.x1 + 95 : base.x2 - 95));
+      const spawnY = y !== undefined ? y : (airborne ? BASE_Y - 880 : base.y - 11);
+      const spawnAngle = angle !== undefined ? angle : (base.dir === 1 ? 0 : Math.PI);
+      const initSpeed = airborne ? def.maxSpeed * 0.78 : 0;
+
+      // In Academy mode, ensure player has at least 2 SARH missiles to practice FOX-1 shots
+      const sarhCount = (isPlayer && selectedMode === 'academy') ? Math.max(2, def.sarhMax) : def.sarhMax;
+
+      const p = {
+        id: nextEntityId++,
+        def,
+        team,
+        isPlayer,
+        isDrone,
+        callsign,
+        alive: true,
+        abandoned: false,
+        x: spawnX,
+        y: spawnY,
+        vx: Math.cos(spawnAngle) * initSpeed,
+        vy: Math.sin(spawnAngle) * initSpeed,
+        speed: initSpeed,
+        angle: spawnAngle,
+        upright: Math.cos(spawnAngle) >= 0 ? 1 : -1,
+        throttle: airborne ? 85 : 0,
+        onGround: !airborne,
+        gLoad: 1.0,
+        stalling: false,
+
+        // Health & Subsystem Components
+        hp: def.hpMax,
+        hpMax: def.hpMax,
+        comp: {
+          radar: 1.0,
+          wings: 1.0,
+          engine: 1.0,
+          tail: 1.0
+        },
+
+        // Avionics & Weapons
+        radarModeIdx: 0, // 0 = SRC
+        radarTarget: null,
+        activeWeapon: 'IR', // 'IR' | 'SARH'
+        irLockedTarget: null,
+        irSunGlare: false,
+        irState: 0, // 0 off, 1 growl, 2 warble lock
+        rwrState: 0,
+        rwrContacts: [],
+
+        gunAmmo: def.gunMax,
+        irAmmo: def.irMax,
+        sarhAmmo: sarhCount,
+        sarhCap: sarhCount,
+        cmAmmo: def.cmMax,
+
+        gunCooldown: 0,
+        mslCooldown: 0,
+        cmCooldown: 0,
+        repairTimer: 0,
+        smokeTimer: 0,
+        spawnGrace: 2.0,
+
+        // AI Pilot Brain
+        ai: {
+          thinkTimer: Math.random() * 0.4,
+          target: null,
+          evadeTimer: 0,
+          flareReaction: 0,
+          preferClimb: 0,
+          aggression: selectedMode === 'duel' ? 1.0 : 0.78
+        }
+      };
+
+      planes.push(p);
+      return p;
+    }
+
+    function getRadarMode(p) {
+      if (p.comp.radar < 0.22) return 'OFF';
+      return p.def.radarModes[p.radarModeIdx] || 'SRC';
+    }
+
+    function cyclePlayerRadarMode() {
+      if (!playerPlane || !playerPlane.alive || playerPlane.abandoned) return;
+      playerPlane.radarModeIdx = (playerPlane.radarModeIdx + 1) % playerPlane.def.radarModes.length;
+      const mode = getRadarMode(playerPlane);
+      if (mode === 'OFF') playerPlane.radarTarget = null;
+      audio.beep(880, 0.05, 0.04, 'square');
+      pushEventToast(`RADAR MODE: ${mode}`, 'text-emerald-300 border-emerald-400');
+    }
+
+    function cycleRadarRange() {
+      radarRangeIdx = (radarRangeIdx + 1) % RADAR_RANGES.length;
+      document.getElementById('radar-range-txt').textContent = `${RADAR_RANGES[radarRangeIdx] / 1000}km`;
+      audio.beep(740, 0.04, 0.035, 'square');
+    }
+
+    function toggleSteerMode() {
+      steerMode = steerMode === 'KB' ? 'MOUSE' : 'KB';
+      document.getElementById('menu-steer-label').textContent = steerMode === 'KB' ? 'CLASSIC KB' : 'MOUSE-AIM';
+      document.getElementById('btn-hud-steer').textContent = steerMode === 'KB' ? 'KB [M]' : 'MOUSE [M]';
+      audio.init();
+      audio.beep(620, 0.05, 0.04, 'square');
+      if (gameState === 'PLAYING') {
+        pushEventToast(`STEERING: ${steerMode === 'KB' ? 'CLASSIC KEYBOARD' : 'MOUSE-AIM'}`, 'text-sky-300 border-sky-400');
+      }
+    }
+
+    function swapPlayerWeapon() {
+      if (!playerPlane || !playerPlane.alive || playerPlane.abandoned) return;
+      playerPlane.activeWeapon = playerPlane.activeWeapon === 'IR' ? 'SARH' : 'IR';
+      audio.beep(580, 0.05, 0.04, 'triangle');
+    }
+
+    // =========================================================================
+    // 6. RADAR DETECTION, CLUTTER, NOTCHING & LOCKING ENGINE
+    // =========================================================================
+    function evaluateRadarDetection(scanner, target) {
+      if (!scanner.alive || scanner.abandoned || !target || !target.alive) {
+        return { detected: false, reason: 'DEAD' };
+      }
+      const mode = getRadarMode(scanner);
+      if (mode === 'OFF') return { detected: false, reason: 'OFF' };
+
+      const dx = target.x - scanner.x;
+      const dy = target.y - scanner.y;
+      const distPx = Math.hypot(dx, dy);
+      const distM = distPx * PX_TO_M;
+
+      const maxM = (mode === 'ACM' ? Math.min(2600, scanner.def.maxRadarM) : scanner.def.maxRadarM) * (0.45 + 0.55 * scanner.comp.radar);
+      if (distM > maxM) return { detected: false, reason: 'RANGE' };
+
+      const losAngle = Math.atan2(dy, dx);
+      const relAngle = Math.abs(wrapAngle(losAngle - scanner.angle));
+      const coneHalf = mode === 'ACM' ? (16 * Math.PI / 180) : (mode === 'PD' ? (52 * Math.PI / 180) : (60 * Math.PI / 180));
+      if (relAngle > coneHalf) return { detected: false, reason: 'GIMBAL' };
+
+      // Terrain hill masking check
+      if (!hasLineOfSight(scanner.x, scanner.y, target.x, target.y)) {
+        return { detected: false, reason: 'TERRAIN' };
+      }
+
+      // Ground clutter check for non-PD modes (SRC / ACM beyond 900m)
+      const targetAltM = Math.max(0, (getSurfaceY(target.x) - target.y) * PX_TO_M);
+      const lookingDown = dy > 45; // Scanner higher than target
+      if (mode !== 'PD') {
+        if (targetAltM < 190 && lookingDown && distM > 750) {
+          return { detected: false, reason: 'CLUTTER' };
+        }
+      } else {
+        // Pulse-Doppler Notch check: radial velocity near zero while looking down
+        const ux = dx / (distPx || 1);
+        const uy = dy / (distPx || 1);
+        const relVx = target.vx - scanner.vx;
+        const relVy = target.vy - scanner.vy;
+        const radialSpeed = Math.abs(relVx * ux + relVy * uy);
+        if (radialSpeed < 52 && lookingDown && distM > 900) {
+          return { detected: false, reason: 'NOTCH' };
+        }
+      }
+
+      return { detected: true, distM, relAngle, losAngle };
+    }
+
+    function lockOrCycleRadarTarget(p) {
+      if (!p || !p.alive || p.abandoned) return;
+      if (getRadarMode(p) === 'OFF') {
+        p.radarModeIdx = 0; // Auto-enable SRC if pressing R while OFF
+      }
+      const candidates = [];
+      for (const other of planes) {
+        if (other === p || other.team === p.team || !other.alive) continue;
+        const res = evaluateRadarDetection(p, other);
+        if (res.detected) {
+          candidates.push({ plane: other, score: res.relAngle * 1200 + res.distM * 0.25 });
+        }
+      }
+      candidates.sort((a, b) => a.score - b.score);
+
+      if (candidates.length === 0) {
+        p.radarTarget = null;
+        if (p.isPlayer) {
+          audio.beep(260, 0.08, 0.04, 'sawtooth');
+          pushEventToast('NO RADAR CONTACT IN CONE', 'text-slate-300 border-slate-500');
+        }
+        return;
+      }
+
+      const curIdx = candidates.findIndex((c) => c.plane === p.radarTarget);
+      const nextIdx = (curIdx + 1) % candidates.length;
+      p.radarTarget = candidates[nextIdx].plane;
+      if (p.isPlayer) {
+        audio.beep(1180, 0.08, 0.05, 'square');
+      }
+    }
+
+    // Update IR Seeker lock & Sun Glare
+    function updateIRSeeker(p) {
+      p.irLockedTarget = null;
+      p.irSunGlare = false;
+      p.irState = 0;
+
+      if (!p.alive || p.abandoned || p.onGround) return;
+      if (p.activeWeapon !== 'IR' || p.irAmmo <= 0) return;
+
+      p.irState = 1; // Uncaged low seeker growl
+
+      // Check if pointing straight at the bright Pixel Sun!
+      const sdx = SUN_POS.x - p.x;
+      const sdy = SUN_POS.y - p.y;
+      const sunAngle = Math.atan2(sdy, sdx);
+      const sunRel = Math.abs(wrapAngle(sunAngle - p.angle));
+      if (sunRel < (8.5 * Math.PI / 180) && hasLineOfSight(p.x, p.y, SUN_POS.x, SUN_POS.y)) {
+        p.irSunGlare = true;
+        p.irState = 2;
+        return;
+      }
+
+      // Check flares first (hot decoys in nose seeker ring!)
+      let bestScore = Infinity;
+      let bestTarget = null;
+
+      for (const cm of countermeasures) {
+        if (cm.type !== 'flare' || cm.life <= 0) continue;
+        const dx = cm.x - p.x;
+        const dy = cm.y - p.y;
+        const distM = Math.hypot(dx, dy) * PX_TO_M;
+        if (distM > 1800) continue;
+        const rel = Math.abs(wrapAngle(Math.atan2(dy, dx) - p.angle));
+        if (rel < (15 * Math.PI / 180) && hasLineOfSight(p.x, p.y, cm.x, cm.y)) {
+          const sc = rel * 600 + distM * 0.2;
+          if (sc < bestScore) {
+            bestScore = sc;
+            bestTarget = cm;
+          }
+        }
+      }
+
+      // Check enemy aircraft heat plumes
+      for (const other of planes) {
+        if (other === p || other.team === p.team || !other.alive) continue;
+        const dx = other.x - p.x;
+        const dy = other.y - p.y;
+        const distPx = Math.hypot(dx, dy);
+        const distM = distPx * PX_TO_M;
+
+        const losAngle = Math.atan2(dy, dx);
+        const relNose = Math.abs(wrapAngle(losAngle - p.angle));
+        if (relNose > (19 * Math.PI / 180)) continue;
+
+        // Rear-aspect check: angle between LOS vector and target velocity vector
+        // If we are behind target, losAngle ~= other.angle -> aspectDiff ~= 0!
+        const aspectDiff = Math.abs(wrapAngle(losAngle - other.angle));
+        const rearFactor = 1 - (aspectDiff / Math.PI); // 1.0 dead astern, 0.0 head-on
+        const wepBonus = other.throttle > 100 ? 1.38 : (0.65 + 0.35 * (other.throttle / 100));
+        const maxHeatRangeM = (1050 + rearFactor * 1450) * wepBonus;
+
+        if (distM <= maxHeatRangeM && hasLineOfSight(p.x, p.y, other.x, other.y)) {
+          const sc = relNose * 900 + distM * 0.35;
+          if (sc < bestScore) {
+            bestScore = sc;
+            bestTarget = other;
+          }
+        }
+      }
+
+      if (bestTarget) {
+        p.irLockedTarget = bestTarget;
+        p.irState = 2; // High-pitched lock warble!
+      }
+    }
+
+    // =========================================================================
+    // 7. WEAPONS FIRING: CANNON, AIM-9P (IR), AIM-7B (SARH), FLARES/CHAFF
+    // =========================================================================
+    function fireCannon(p) {
+      if (!p.alive || p.abandoned || p.gunAmmo <= 0 || p.gunCooldown > 0) return;
+      p.gunAmmo--;
+      p.gunCooldown = 0.075;
+
+      const spread = (Math.random() - 0.5) * 0.035;
+      const ang = p.angle + spread;
+      const muzzleX = p.x + Math.cos(p.angle) * 26;
+      const muzzleY = p.y + Math.sin(p.angle) * 26;
+      const bulletSpeed = 980;
+
+      bullets.push({
+        team: p.team,
+        owner: p,
+        x: muzzleX,
+        y: muzzleY,
+        vx: p.vx * 0.35 + Math.cos(ang) * bulletSpeed,
+        vy: p.vy * 0.35 + Math.sin(ang) * bulletSpeed,
+        life: 1.35,
+        dmg: 11
+      });
+
+      // Muzzle flash spark
+      particles.push({
+        x: muzzleX,
+        y: muzzleY,
+        vx: p.vx,
+        vy: p.vy,
+        size: 6,
+        color: '#fef08a',
+        life: 0.06,
+        maxLife: 0.06
+      });
+
+      if (gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - cam.x, p.y - cam.y) < 950)) {
+        audio.playCannon();
+      }
+    }
+
+    function fireMissile(p, forcedType = null) {
+      if (!p || !p.alive || p.abandoned || p.onGround || p.mslCooldown > 0) return false;
+      const type = forcedType || p.activeWeapon;
+
+      if (type === 'IR') {
+        if (p.irAmmo <= 0) {
+          if (p.isPlayer) {
+            audio.beep(210, 0.09, 0.04, 'sawtooth');
+            pushEventToast('OUT OF AIM-9P IR MISSILES!', 'text-rose-300 border-rose-400');
+          }
+          return false;
+        }
+        // Refresh IR seeker right before launch
+        const prevWep = p.activeWeapon;
+        p.activeWeapon = 'IR';
+        updateIRSeeker(p);
+        p.activeWeapon = prevWep;
+
+        const target = p.irSunGlare ? { isSun: true, x: SUN_POS.x, y: SUN_POS.y, vx: 0, vy: 0, alive: true } : p.irLockedTarget;
+        if (!target && p.isPlayer) {
+          audio.beep(240, 0.09, 0.04, 'sawtooth');
+          pushEventToast('NO IR HEAT TONE — AIM AT ENEMY TAIL!', 'text-amber-300 border-amber-400');
+          return false;
+        }
+
+        p.irAmmo--;
+        p.mslCooldown = 0.55;
+        missiles.push({
+          id: nextEntityId++,
+          type: 'IR',
+          team: p.team,
+          shooter: p,
+          target: target,
+          x: p.x + Math.cos(p.angle) * 20,
+          y: p.y + Math.sin(p.angle) * 20 + 4,
+          vx: p.vx + Math.cos(p.angle) * 180,
+          vy: p.vy + Math.sin(p.angle) * 180,
+          angle: p.angle,
+          speed: Math.max(p.speed + 220, 620),
+          maxSpeed: 880,
+          accel: 460,
+          turnRate: 4.4,
+          life: 6.5,
+          lostLock: false,
+          smokeAcc: 0
+        });
+
+        if (gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - cam.x, p.y - cam.y) < 1500)) {
+          audio.playMissileLaunch(false);
+        }
+        if (p.isPlayer) {
+          pushEventToast(p.irSunGlare ? 'FOX-2! WARNING: SUN GLARE LOCK!' : 'FOX-2! AIM-9P IR AWAY!', 'text-amber-300 border-amber-400');
+        }
+        return true;
+      }
+
+      if (type === 'SARH') {
+        if (p.sarhAmmo <= 0) {
+          if (p.isPlayer) {
+            audio.beep(210, 0.09, 0.04, 'sawtooth');
+            pushEventToast('NO AIM-7B SARH MISSILES EQUIPPED!', 'text-rose-300 border-rose-400');
+          }
+          return false;
+        }
+        if (!p.radarTarget || !p.radarTarget.alive) {
+          if (p.isPlayer) {
+            audio.beep(240, 0.09, 0.04, 'sawtooth');
+            pushEventToast('SARH REQUIRES RADAR STT LOCK [PRESS R]!', 'text-emerald-300 border-emerald-400');
+          }
+          return false;
+        }
+
+        p.sarhAmmo--;
+        p.mslCooldown = 0.65;
+        missiles.push({
+          id: nextEntityId++,
+          type: 'SARH',
+          team: p.team,
+          shooter: p,
+          target: p.radarTarget,
+          x: p.x + Math.cos(p.angle) * 22,
+          y: p.y + Math.sin(p.angle) * 22 + 5,
+          vx: p.vx + Math.cos(p.angle) * 210,
+          vy: p.vy + Math.sin(p.angle) * 210,
+          angle: p.angle,
+          speed: Math.max(p.speed + 260, 690),
+          maxSpeed: 1040,
+          accel: 540,
+          turnRate: 3.65,
+          life: 11.0,
+          lostLock: false,
+          smokeAcc: 0
+        });
+
+        if (gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - cam.x, p.y - cam.y) < 1800)) {
+          audio.playMissileLaunch(true);
+        }
+        if (p.isPlayer) {
+          pushEventToast('FOX-1! AIM-7B SPARROW LAUNCHED!', 'text-emerald-300 border-emerald-400');
+          if (selectedMode === 'academy' && match.academyStep === 2) {
+            // Tracked when missile hits or launches
+          }
+        }
+        return true;
+      }
+      return false;
+    }
+
+    function deployCountermeasures(p) {
+      if (!p || !p.alive || p.abandoned || p.cmAmmo <= 0 || p.cmCooldown > 0) return;
+      p.cmAmmo--;
+      p.cmCooldown = 0.28;
+
+      const backAng = p.angle + Math.PI + (Math.random() - 0.5) * 0.5;
+      // Spawn hot Flare decoy
+      countermeasures.push({
+        type: 'flare',
+        team: p.team,
+        owner: p,
+        x: p.x + Math.cos(backAng) * 14,
+        y: p.y + Math.sin(backAng) * 14,
+        vx: p.vx * 0.55 + Math.cos(backAng) * 90,
+        vy: p.vy * 0.55 + Math.sin(backAng) * 90 - 35,
+        life: 3.2,
+        maxLife: 3.2,
+        alive: true
+      });
+
+      // Spawn radar-reflective Chaff bundle
+      countermeasures.push({
+        type: 'chaff',
+        team: p.team,
+        owner: p,
+        x: p.x + Math.cos(backAng) * 18,
+        y: p.y + Math.sin(backAng) * 18,
+        vx: p.vx * 0.25 + (Math.random() - 0.5) * 30,
+        vy: 18 + Math.random() * 14,
+        radius: 26,
+        life: 4.6,
+        maxLife: 4.6,
+        alive: true
+      });
+
+      if (gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - cam.x, p.y - cam.y) < 1100)) {
+        audio.playFlarePop();
+      }
+
+      // Chaff can break non-PD enemy radar locks immediately!
+      for (const enemy of planes) {
+        if (enemy.team === p.team || !enemy.alive) continue;
+        if (enemy.radarTarget === p) {
+          const emode = getRadarMode(enemy);
+          const breakChance = emode === 'PD' ? 0.12 : 0.62;
+          if (Math.random() < breakChance) {
+            // Divert enemy radar onto chaff or drop lock
+            enemy.radarTarget = null;
+          }
+        }
+      }
+    }
+
+    // Eject Pilot with Parachute!
+    function ejectPilot(p) {
+      if (!p || !p.alive || p.abandoned) return;
+      p.abandoned = true;
+      p.radarTarget = null;
+
+      const pilot = {
+        id: nextEntityId++,
+        team: p.team,
+        isPlayer: p.isPlayer,
+        planeDefId: p.def.id,
+        x: p.x,
+        y: p.y - 10,
+        vx: p.vx * 0.45,
+        vy: -225,
+        chuteOpen: false,
+        chuteTimer: 0.28,
+        onGround: false,
+        alive: true,
+        animPhase: 0
+      };
+      pilots.push(pilot);
+
+      if (p.isPlayer) {
+        playerPilot = pilot;
+        pushEventToast('EJECTED! LAND & SPRINT TO BLUE BARN!', 'text-amber-300 border-amber-400');
+      }
+      if (gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - cam.x, p.y - cam.y) < 1300)) {
+        audio.playEject();
+      }
+
+      // Ejection seat rocket puff
+      for (let i = 0; i < 12; i++) {
+        particles.push({
+          x: p.x,
+          y: p.y,
+          vx: p.vx * 0.3 + (Math.random() - 0.5) * 120,
+          vy: -80 - Math.random() * 140,
+          size: 5 + Math.random() * 4,
+          color: i % 2 === 0 ? '#f8fafc' : '#fb923c',
+          life: 0.45 + Math.random() * 0.3,
+          maxLife: 0.75
+        });
+      }
+    }
+
+    // =========================================================================
+    // 8. DAMAGE, EXPLOSIONS & KILL SCORING
+    // =========================================================================
+    function applyDamage(victim, amount, attacker, hitX, hitY, weaponLabel = 'GUNS') {
+      if (!victim.alive || victim.spawnGrace > 0) return;
+
+      victim.hp -= amount;
+
+      // Directional / Weighted subsystem damage
+      const r = Math.random();
+      const subHit = amount / victim.hpMax;
+      if (r < 0.24) {
+        victim.comp.radar = Math.max(0, victim.comp.radar - subHit * 1.35);
+        if (victim.comp.radar < 0.22) victim.radarTarget = null;
+      } else if (r < 0.54) {
+        victim.comp.wings = Math.max(0, victim.comp.wings - subHit * 1.15);
+      } else if (r < 0.8) {
+        victim.comp.engine = Math.max(0, victim.comp.engine - subHit * 1.2);
+      } else {
+        victim.comp.tail = Math.max(0, victim.comp.tail - subHit * 1.2);
+      }
+
+      // Hit sparks
+      for (let i = 0; i < 6; i++) {
+        particles.push({
+          x: hitX,
+          y: hitY,
+          vx: victim.vx * 0.4 + (Math.random() - 0.5) * 180,
+          vy: victim.vy * 0.4 + (Math.random() - 0.5) * 180,
+          size: 4,
+          color: i % 2 === 0 ? '#fde047' : '#fb923c',
+          life: 0.25 + Math.random() * 0.2,
+          maxLife: 0.45
+        });
+      }
+
+      // AI smart bailout chance when critically crippled and burning
+      if (!victim.isPlayer && !victim.isDrone && !victim.abandoned && victim.hp > 0 && victim.hp < 18 && Math.random() < 0.18) {
+        ejectPilot(victim);
+      }
+
+      if (victim.hp <= 0) {
+        destroyPlane(victim, attacker, weaponLabel);
+      }
+    }
+
+    function spawnExplosion(x, y, big = true) {
+      const count = big ? 34 : 14;
+      const colors = ['#ffffff', '#fef08a', '#fb923c', '#ef4444', '#475569'];
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (big ? 40 : 20) + Math.random() * (big ? 260 : 130);
+        const life = 0.35 + Math.random() * (big ? 0.75 : 0.35);
+        particles.push({
+          x: x + (Math.random() - 0.5) * 12,
+          y: y + (Math.random() - 0.5) * 12,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 25,
+          size: big ? (5 + Math.floor(Math.random() * 8)) : 4,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          life,
+          maxLife: life
+        });
+      }
+
+      if (gameState === 'PLAYING') {
+        const distCam = Math.hypot(x - cam.x, y - cam.y);
+        if (distCam < 1800) {
+          audio.playExplosion(big);
+          if (big && distCam < 900) cam.shake = Math.max(cam.shake, 11);
+        }
+      }
+    }
+
+    function destroyPlane(victim, killer, weaponLabel = 'CRASH') {
+      if (!victim.alive) return;
+      victim.alive = false;
+      victim.hp = 0;
+      spawnExplosion(victim.x, victim.y, true);
+
+      // Clear locks pointing to victim
+      for (const p of planes) {
+        if (p.radarTarget === victim) p.radarTarget = null;
+        if (p.irLockedTarget === victim) p.irLockedTarget = null;
+      }
+
+      // Score handling if plane wasn't already counted or was shot down
+      const creditTeam = killer && killer.team !== victim.team ? killer.team : (victim.team === 'blue' ? 'red' : 'blue');
+
+      if (gameState === 'PLAYING') {
+        if (selectedMode === 'academy') {
+          handleAcademyKill(victim, killer, weaponLabel);
+        } else if (!victim.abandoned || killer) {
+          // Award score if destroyed with pilot aboard OR shot down by enemy
+          if (creditTeam === 'blue') match.blueScore++;
+          else match.redScore++;
+
+          if (killer && killer.isPlayer) {
+            pushEventToast(`SPLASH ${victim.def.name} [${weaponLabel}]!`, 'text-amber-300 border-amber-400');
+          } else if (victim.isPlayer && !victim.abandoned) {
+            pushEventToast(`AIRCRAFT DESTROYED [${weaponLabel}]`, 'text-rose-300 border-rose-400');
+          }
+        }
+
+        // Player death handling when pilot did NOT eject beforehand
+        if (victim.isPlayer && !victim.abandoned) {
+          if (selectedMode === 'survival') {
+            match.playerLives--;
+            if (match.playerLives <= 0) {
+              endMatch(false, `Shot down during Wave ${match.wave}! Total Bandits Splashed: ${match.blueScore}.`);
+              return;
+            } else {
+              pushEventToast(`SPARE AIRCRAFT READY (${match.playerLives} LEFT)`, 'text-sky-300 border-sky-400');
+              match.respawnTimer = 2.4;
+            }
+          } else {
+            match.respawnTimer = 2.4;
+          }
+        }
+
+        checkMatchWinConditions();
+      }
+    }
+
+    function checkMatchWinConditions() {
+      if (gameState !== 'PLAYING') return;
+      if (selectedMode === 'dogfight') {
+        if (match.blueScore >= 15) {
+          endMatch(true, `Blue Squadron achieved air supremacy (${match.blueScore} - ${match.redScore})!`);
+        } else if (match.redScore >= 15) {
+          endMatch(false, `Red Squadron captured the skies (${match.redScore} - ${match.blueScore}).`);
+        }
+      } else if (selectedMode === 'duel') {
+        if (match.blueScore >= 3) {
+          endMatch(true, `You defeated the Red Ace in 1v1 combat (${match.blueScore} - ${match.redScore})!`);
+        } else if (match.redScore >= 3) {
+          endMatch(false, `Crimson-1 won the Ace Duel (${match.redScore} - ${match.blueScore}).`);
+        }
+      }
+    }
+
+    function endMatch(victory, subtitle) {
+      gameState = 'GAMEOVER';
+      audio.updateContinuous(false, 0, true, 0, 0, 0.016, match.timeSec);
+      const modal = document.getElementById('gameover-modal');
+      const titleEl = document.getElementById('gameover-title');
+      const subEl = document.getElementById('gameover-sub');
+      titleEl.textContent = victory ? 'MISSION VICTORY!' : 'MISSION DEFEATED';
+      titleEl.className = `font-pixel text-lg ${victory ? 'text-amber-300' : 'text-rose-400'}`;
+      subEl.textContent = subtitle;
+      modal.classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // 9. RADAR ACADEMY INTERACTIVE COACH LOGIC
+    // =========================================================================
+    function setupAcademyStep(step) {
+      match.academyStep = step;
+      // Clear non-player planes & missiles
+      planes = planes.filter((p) => p.isPlayer && p.alive);
+      missiles = [];
+      bullets = [];
+
+      if (!playerPlane || !playerPlane.alive) return;
+      // Top off ammo for training
+      playerPlane.irAmmo = Math.max(playerPlane.irAmmo, 4);
+      playerPlane.sarhAmmo = Math.max(playerPlane.sarhAmmo, 2);
+      playerPlane.sarhCap = Math.max(playerPlane.sarhCap, 2);
+      playerPlane.cmAmmo = Math.max(playerPlane.cmAmmo, 24);
+
+      const banner = document.getElementById('academy-banner');
+      banner.classList.remove('hidden');
+
+      if (step === 1) {
+        banner.innerHTML = `<b class="text-amber-300">LESSON 1/4 — RADAR STT LOCK:</b> Point nose toward the Orange Drone ahead and press <b class="text-emerald-300">[R]</b> to acquire a Single-Target Track (STT) Radar Lock! (Try <b class="text-emerald-300">[V]</b> to inspect radar modes.)`;
+        const d = createPlane({
+          defId: 'sabre',
+          team: 'red',
+          isDrone: true,
+          callsign: 'DRONE-1',
+          x: clamp(playerPlane.x + 1600, 2000, WORLD_W - 2000),
+          y: BASE_Y - 950,
+          angle: 0,
+          airborne: true
+        });
+        d.throttle = 72;
+      } else if (step === 2) {
+        banner.innerHTML = `<b class="text-amber-300">LESSON 2/4 — SARH RADAR MISSILE (FOX-1):</b> Keep <b class="text-emerald-300">STT Radar Lock [R]</b> on the Drone, press <b class="text-rose-300">[Q]</b> to select <b>SARH AIM-7</b>, and fire with <b class="text-rose-300">[X]</b> (or direct-fire <b class="text-rose-300">[E]</b>). Keep target inside your radar cone until impact!`;
+        playerPlane.activeWeapon = 'SARH';
+        const d = createPlane({
+          defId: 'phantom',
+          team: 'red',
+          isDrone: true,
+          callsign: 'DRONE-BVR',
+          x: clamp(playerPlane.x + (playerPlane.x < WORLD_W / 2 ? 2600 : -2600), 2000, WORLD_W - 2000),
+          y: BASE_Y - 1050,
+          angle: playerPlane.x < WORLD_W / 2 ? Math.PI : 0,
+          airborne: true
+        });
+        d.throttle = 75;
+      } else if (step === 3) {
+        banner.innerHTML = `<b class="text-amber-300">LESSON 3/4 — IR HEATSEEKER (FOX-2):</b> Press <b class="text-amber-300">[Q]</b> to select <b>IR AIM-9</b>. Fly behind the afterburning Drone's tailpipe, listen for the high-pitched warble lock tone, and fire with <b class="text-rose-300">[X]</b>!`;
+        playerPlane.activeWeapon = 'IR';
+        const dir = Math.cos(playerPlane.angle) >= 0 ? 1 : -1;
+        const d = createPlane({
+          defId: 'mig21',
+          team: 'red',
+          isDrone: true,
+          callsign: 'DRONE-IR',
+          x: clamp(playerPlane.x + dir * 1050, 2000, WORLD_W - 2000),
+          y: clamp(playerPlane.y - 60, 700, BASE_Y - 600),
+          angle: dir === 1 ? 0 : Math.PI,
+          airborne: true
+        });
+        d.throttle = 108; // Hot WEP plume!
+      } else if (step === 4) {
+        banner.innerHTML = `<b class="text-amber-300">LESSON 4/4 — MISSILE EVASION &amp; FLARES:</b> An Aggressor Drone is locking you &amp; firing! Watch your top-left <b>RWR Scope</b>, turn hard &amp; press <b class="text-sky-300">[F]</b> to pop Flares/Chaff to defeat the missile, then splash the drone!`;
+        const dir = Math.cos(playerPlane.angle) >= 0 ? 1 : -1;
+        const d = createPlane({
+          defId: 'mig21',
+          team: 'red',
+          isDrone: false,
+          callsign: 'AGGRESSOR',
+          x: clamp(playerPlane.x + dir * 1850, 1800, WORLD_W - 1800),
+          y: BASE_Y - 1000,
+          angle: dir === 1 ? Math.PI : 0,
+          airborne: true
+        });
+        d.gunAmmo = 0; // Missiles only for clean evasion practice
+        d.irAmmo = 2;
+        d.sarhAmmo = 1;
+      }
+    }
+
+    function handleAcademyKill(victim, killer, weaponLabel) {
+      if (victim.team !== 'red') return;
+      if (match.academyStep === 2) {
+        if (weaponLabel === 'AIM-7B SARH') {
+          pushEventToast('EXCELLENT BVR FOX-1 SPLASH!', 'text-emerald-300 border-emerald-400');
+          setTimeout(() => { if (gameState === 'PLAYING' && selectedMode === 'academy') setupAcademyStep(3); }, 1200);
+        } else {
+          pushEventToast('USE SARH AIM-7 [Q + X] FOR THIS LESSON!', 'text-amber-300 border-amber-400');
+          setTimeout(() => { if (gameState === 'PLAYING' && selectedMode === 'academy') setupAcademyStep(2); }, 1000);
+        }
+      } else if (match.academyStep === 3) {
+        if (weaponLabel === 'AIM-9P IR') {
+          pushEventToast('GREAT FOX-2 HEATSEEKER KILL!', 'text-amber-300 border-amber-400');
+          setTimeout(() => { if (gameState === 'PLAYING' && selectedMode === 'academy') setupAcademyStep(4); }, 1200);
+        } else {
+          pushEventToast('USE IR AIM-9 [Q + X] FOR THIS LESSON!', 'text-amber-300 border-amber-400');
+          setTimeout(() => { if (gameState === 'PLAYING' && selectedMode === 'academy') setupAcademyStep(3); }, 1000);
+        }
+      } else if (match.academyStep === 4) {
+        endMatch(true, 'Congratulations! You mastered Multi-Mode Radar, SARH FOX-1, IR FOX-2 & Countermeasures!');
+      }
+    }
+
+    // =========================================================================
+    // 10. SCENARIO / MISSION SETUP & SPAWN MANAGERS
+    // =========================================================================
+    function resetEntities() {
+      planes = [];
+      pilots = [];
+      bullets = [];
+      missiles = [];
+      countermeasures = [];
+      particles = [];
+      playerPlane = null;
+      playerPilot = null;
+      match.blueScore = 0;
+      match.redScore = 0;
+      match.wave = 1;
+      match.waveCooldown = 0;
+      match.playerLives = 3;
+      match.respawnTimer = 0;
+      match.alertTimer = 0;
+    }
+
+    function startMenuBackgroundBattle() {
+      gameState = 'MENU';
+      resetEntities();
+      document.getElementById('menu-overlay').classList.remove('hidden');
+      document.getElementById('flight-hud').classList.add('hidden');
+      document.getElementById('gameover-modal').classList.add('hidden');
+
+      const ids = ['sabre', 'mig21', 'phantom', 'tomcat'];
+      for (let i = 0; i < 4; i++) {
+        createPlane({
+          defId: ids[i % 4],
+          team: 'blue',
+          callsign: `BLUE-${i + 1}`,
+          x: WORLD_W / 2 - 1900 + i * 280,
+          y: BASE_Y - 1250 + (i % 2) * 280,
+          angle: 0,
+          airborne: true
+        });
+        createPlane({
+          defId: ids[(i + 1) % 4],
+          team: 'red',
+          callsign: `RED-${i + 1}`,
+          x: WORLD_W / 2 + 1900 - i * 280,
+          y: BASE_Y - 1220 + ((i + 1) % 2) * 280,
+          angle: Math.PI,
+          airborne: true
+        });
+      }
+      cam.x = WORLD_W / 2;
+      cam.y = BASE_Y - 1050;
+    }
+
+    function startMission() {
+      audio.init();
+      audio.beep(880, 0.09, 0.06, 'square');
+      resetEntities();
+      gameState = 'PLAYING';
+
+      document.getElementById('menu-overlay').classList.add('hidden');
+      document.getElementById('gameover-modal').classList.add('hidden');
+      document.getElementById('flight-hud').classList.remove('hidden');
+      document.getElementById('academy-banner').classList.add('hidden');
+
+      if (isTouchDevice) {
+        document.getElementById('touch-ui').classList.remove('hidden');
+      }
+
+      if (selectedMode === 'dogfight') {
+        playerPlane = createPlane({
+          defId: selectedPlaneId,
+          team: 'blue',
+          isPlayer: true,
+          callsign: 'VIPER-1',
+          x: 2400,
+          y: BASE_Y - 900,
+          angle: -0.06,
+          airborne: true
+        });
+        const wingIds = ['sabre', 'phantom', 'tomcat'];
+        for (let i = 0; i < 3; i++) {
+          createPlane({
+            defId: wingIds[i],
+            team: 'blue',
+            callsign: `BLUE-${i + 2}`,
+            x: 1850 + i * 240,
+            y: BASE_Y - 1180 + i * 160,
+            angle: 0,
+            airborne: true
+          });
+        }
+        const redIds = ['mig21', 'phantom', 'tomcat', 'sabre'];
+        for (let i = 0; i < 4; i++) {
+          createPlane({
+            defId: redIds[i],
+            team: 'red',
+            callsign: `BANDIT-${i + 1}`,
+            x: WORLD_W - 1850 - i * 240,
+            y: BASE_Y - 1200 + (i % 3) * 170,
+            angle: Math.PI,
+            airborne: true
+          });
+        }
+        pushEventToast('SCRAMBLE! 20KM AIRSPACE — FIRST TO 15 SPLASHES WINS!', 'text-amber-300 border-amber-400');
+      } else if (selectedMode === 'duel') {
+        playerPlane = createPlane({
+          defId: selectedPlaneId,
+          team: 'blue',
+          isPlayer: true,
+          callsign: 'VIPER-1',
+          x: WORLD_W / 2 - 3200,
+          y: BASE_Y - 1150,
+          angle: 0,
+          airborne: true
+        });
+        createPlane({
+          defId: 'tomcat',
+          team: 'red',
+          callsign: 'CRIMSON-1',
+          x: WORLD_W / 2 + 3200,
+          y: BASE_Y - 1150,
+          angle: Math.PI,
+          airborne: true
+        });
+        pushEventToast('1v1 ACE DUEL — 8KM BVR MERGE INBOUND! (FIRST TO 3)', 'text-rose-300 border-rose-400');
+      } else if (selectedMode === 'survival') {
+        playerPlane = createPlane({
+          defId: selectedPlaneId,
+          team: 'blue',
+          isPlayer: true,
+          callsign: 'DEFENDER-1',
+          x: 2200,
+          y: BASE_Y - 920,
+          angle: -0.06,
+          airborne: true
+        });
+        createPlane({
+          defId: 'tomcat',
+          team: 'blue',
+          callsign: 'WINGMAN-2',
+          x: 1900,
+          y: BASE_Y - 1100,
+          angle: 0,
+          airborne: true
+        });
+        spawnSurvivalWave(1);
+      } else if (selectedMode === 'academy') {
+        playerPlane = createPlane({
+          defId: selectedPlaneId,
+          team: 'blue',
+          isPlayer: true,
+          callsign: 'CADET-1',
+          x: 2800,
+          y: BASE_Y - 980,
+          angle: 0,
+          airborne: true
+        });
+        setupAcademyStep(1);
+      }
+
+      if (playerPlane) {
+        cam.x = playerPlane.x;
+        cam.y = playerPlane.y;
+      }
+    }
+
+    function spawnSurvivalWave(waveNum) {
+      match.wave = waveNum;
+      const count = Math.min(6, 1 + waveNum);
+      const pool = waveNum === 1 ? ['sabre', 'mig21'] : ['mig21', 'phantom', 'tomcat', 'sabre'];
+      const anchorX = Math.min(WORLD_W - 1600, Math.max(7600, (playerPlane ? playerPlane.x : 2200) + 5200));
+      for (let i = 0; i < count; i++) {
+        createPlane({
+          defId: pool[(waveNum + i) % pool.length],
+          team: 'red',
+          callsign: `WAVE${waveNum}-${i + 1}`,
+          x: anchorX + (i % 2) * 280,
+          y: BASE_Y - 1500 + i * 185,
+          angle: Math.PI,
+          airborne: true
+        });
+      }
+      pushEventToast(`WAVE ${waveNum} INBOUND (${count} INTERCEPTORS)!`, 'text-emerald-300 border-emerald-400');
+    }
+
+    function maintainSquadronSpawns(dt) {
+      if (gameState === 'MENU') {
+        // Keep 4v4 AI squadron dogfight alive continuously behind menu
+        const blueAlive = planes.filter((p) => p.team === 'blue' && p.alive && !p.abandoned).length;
+        const redAlive = planes.filter((p) => p.team === 'red' && p.alive && !p.abandoned).length;
+        const ids = ['sabre', 'mig21', 'phantom', 'tomcat'];
+        if (blueAlive < 4) {
+          createPlane({
+            defId: ids[Math.floor(Math.random() * 4)],
+            team: 'blue',
+            callsign: 'BLUE-AI',
+            x: 2400,
+            y: BASE_Y - 1350 + Math.random() * 550,
+            angle: 0,
+            airborne: true
+          });
+        }
+        if (redAlive < 4) {
+          createPlane({
+            defId: ids[Math.floor(Math.random() * 4)],
+            team: 'red',
+            callsign: 'RED-AI',
+            x: WORLD_W - 2400,
+            y: BASE_Y - 1350 + Math.random() * 550,
+            angle: Math.PI,
+            airborne: true
+          });
+        }
+        return;
+      }
+
+      if (gameState !== 'PLAYING') return;
+
+      // Respawn player if shot down without active parachute pilot
+      const playerPilotActive = playerPilot && playerPilot.alive;
+      const playerJetActive = playerPlane && playerPlane.alive && !playerPlane.abandoned;
+
+      if (!playerJetActive && !playerPilotActive) {
+        match.respawnTimer -= dt;
+        if (match.respawnTimer <= 0) {
+          const startAirborne = selectedMode === 'duel' || selectedMode === 'academy';
+          playerPlane = createPlane({
+            defId: selectedPlaneId,
+            team: 'blue',
+            isPlayer: true,
+            callsign: 'VIPER-1',
+            x: startAirborne ? (selectedMode === 'duel' ? WORLD_W / 2 - 3200 : 2800) : BASES.blue.x1 + 95,
+            y: startAirborne ? BASE_Y - 1050 : BASES.blue.y - 11,
+            angle: 0,
+            airborne: startAirborne
+          });
+          if (!startAirborne) {
+            playerPlane.throttle = 100;
+            pushEventToast('NEW JET ON RUNWAY — THROTTLE UP & PULL UP!', 'text-sky-300 border-sky-400');
+          }
+          if (selectedMode === 'academy') {
+            setupAcademyStep(match.academyStep);
+          }
+        }
+      }
+
+      if (selectedMode === 'dogfight') {
+        const blueActive = planes.filter((p) => p.team === 'blue' && p.alive && !p.abandoned).length + (playerPilotActive ? 1 : 0);
+        const redActive = planes.filter((p) => p.team === 'red' && p.alive && !p.abandoned).length;
+        const ids = ['sabre', 'mig21', 'phantom', 'tomcat'];
+        if (blueActive < 4) {
+          createPlane({
+            defId: ids[Math.floor(Math.random() * 4)],
+            team: 'blue',
+            callsign: 'BLUE-WING',
+            x: BASES.blue.x2 + 380,
+            y: BASE_Y - 1050 + Math.random() * 320,
+            angle: -0.1,
+            airborne: true
+          });
+        }
+        if (redActive < 4) {
+          createPlane({
+            defId: ids[Math.floor(Math.random() * 4)],
+            team: 'red',
+            callsign: 'BANDIT',
+            x: BASES.red.x1 - 380,
+            y: BASE_Y - 1050 + Math.random() * 320,
+            angle: Math.PI + 0.1,
+            airborne: true
+          });
+        }
+      } else if (selectedMode === 'duel') {
+        const redActive = planes.filter((p) => p.team === 'red' && p.alive && !p.abandoned).length;
+        if (redActive < 1) {
+          createPlane({
+            defId: 'tomcat',
+            team: 'red',
+            callsign: 'CRIMSON-1',
+            x: WORLD_W / 2 + 3200,
+            y: BASE_Y - 1150,
+            angle: Math.PI,
+            airborne: true
+          });
+        }
+      } else if (selectedMode === 'survival') {
+        const redActive = planes.filter((p) => p.team === 'red' && p.alive && !p.abandoned).length;
+        if (redActive === 0) {
+          match.waveCooldown += dt;
+          if (match.waveCooldown >= 2.6) {
+            match.waveCooldown = 0;
+            // Respawn wingman if lost between waves
+            const wingAlive = planes.some((p) => p.team === 'blue' && !p.isPlayer && p.alive && !p.abandoned);
+            if (!wingAlive) {
+              createPlane({
+                defId: 'tomcat',
+                team: 'blue',
+                callsign: 'WINGMAN-2',
+                x: 1400,
+                y: BASE_Y - 1050,
+                angle: 0,
+                airborne: true
+              });
+            }
+            spawnSurvivalWave(match.wave + 1);
+          }
+        }
+      } else if (selectedMode === 'academy') {
+        if (match.academyStep === 1 && playerPlane && playerPlane.radarTarget && playerPlane.radarTarget.alive) {
+          match.academyDoneTimer += dt;
+          if (match.academyDoneTimer > 0.65) {
+            match.academyDoneTimer = 0;
+            audio.playRepairChime();
+            pushEventToast('RADAR STT LOCK CONFIRMED!', 'text-emerald-300 border-emerald-400');
+            setupAcademyStep(2);
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 11. AI TACTICAL DOGFIGHT, BVR & MISSILE DEFENSE CONTROLLER
+    // =========================================================================
+    function updatePlaneAI(p, dt) {
+      if (p.isDrone) {
+        // Gentle predictable racetrack orbit across the wide theater
+        let desiredAngle = Math.cos(p.angle) >= 0 ? 0 : Math.PI;
+        if (p.x > WORLD_W - 2000) desiredAngle = Math.PI;
+        else if (p.x < 2000) desiredAngle = 0;
+        if (p.y > BASE_Y - 680) desiredAngle = Math.cos(p.angle) >= 0 ? -0.22 : Math.PI + 0.22;
+        else if (p.y < BASE_Y - 1750) desiredAngle = Math.cos(p.angle) >= 0 ? 0.22 : Math.PI - 0.22;
+
+        const diff = wrapAngle(desiredAngle - p.angle);
+        p.angle += clamp(diff * 2.5, -p.def.turnRate * 0.55, p.def.turnRate * 0.55) * dt;
+        return;
+      }
+
+      // If taking off from runway
+      if (p.onGround) {
+        p.throttle = 105;
+        if (p.speed > 185) {
+          const climbAng = p.team === 'blue' ? -0.25 : Math.PI + 0.25;
+          const diff = wrapAngle(climbAng - p.angle);
+          p.angle += clamp(diff * 3.0, -2.0, 2.0) * dt;
+        }
+        return;
+      }
+
+      const ai = p.ai;
+      ai.thinkTimer -= dt;
+
+      // Check incoming missiles targeting this AI
+      const inbound = missiles.find((m) => m.target === p && m.team !== p.team);
+      if (inbound) {
+        const md = Math.hypot(inbound.x - p.x, inbound.y - p.y);
+        if (md < 1150) {
+          ai.flareReaction -= dt;
+          if (ai.flareReaction <= 0 && p.cmAmmo > 0) {
+            ai.flareReaction = 0.55 + Math.random() * 0.45;
+            deployCountermeasures(p);
+          }
+          // Break turn perpendicular to missile
+          const mAng = Math.atan2(p.y - inbound.y, p.x - inbound.x);
+          const evadeAng = mAng + (p.y > BASE_Y - 650 ? -1.1 : 1.1);
+          const diff = wrapAngle(evadeAng - p.angle);
+          p.throttle = 110;
+          p.angle += clamp(diff * 4.0, -p.def.turnRate, p.def.turnRate) * dt;
+          return;
+        }
+      }
+
+      // Periodically acquire nearest enemy target & attempt radar STT lock
+      if (ai.thinkTimer <= 0 || !ai.target || !ai.target.alive || ai.target.abandoned) {
+        ai.thinkTimer = 0.35 + Math.random() * 0.3;
+        let best = null;
+        let bestDist = Infinity;
+        for (const other of planes) {
+          if (other.team === p.team || !other.alive || other.abandoned) continue;
+          const d = Math.hypot(other.x - p.x, other.y - p.y);
+          if (d < bestDist) {
+            bestDist = d;
+            best = other;
+          }
+        }
+        ai.target = best;
+
+        // Try radar STT lock if target in cone
+        if (ai.target) {
+          const det = evaluateRadarDetection(p, ai.target);
+          if (det.detected) p.radarTarget = ai.target;
+        }
+      }
+
+      // Terrain & boundary avoidance overrides
+      const lookAheadX = p.x + Math.cos(p.angle) * 320;
+      const lookAheadY = p.y + Math.sin(p.angle) * 320;
+      const surfAhead = getSurfaceY(lookAheadX);
+
+      let desiredAngle = p.angle;
+      p.throttle = 92;
+
+      if (lookAheadY > surfAhead - 170 || p.y > surfAhead - 130) {
+        // Pull up sharply away from ground/lake!
+        const upDiff = wrapAngle(-Math.PI / 2 - p.angle);
+        p.angle += clamp(upDiff * 4.5, -p.def.turnRate, p.def.turnRate) * dt;
+        p.throttle = 110;
+        return;
+      }
+
+      if (p.x < 520) {
+        desiredAngle = -0.12;
+      } else if (p.x > WORLD_W - 520) {
+        desiredAngle = Math.PI + 0.12;
+      } else if (ai.target && ai.target.alive) {
+        const t = ai.target;
+        const dx = t.x - p.x;
+        const dy = t.y - p.y;
+        const dist = Math.hypot(dx, dy);
+        const leadTime = Math.min(0.85, dist / 950);
+        const aimX = t.x + t.vx * leadTime;
+        const aimY = t.y + t.vy * leadTime;
+        desiredAngle = Math.atan2(aimY - p.y, aimX - p.x);
+
+        p.throttle = dist > 1100 ? 106 : (dist < 380 ? 68 : 92);
+
+        const aimErr = Math.abs(wrapAngle(desiredAngle - p.angle));
+
+        // Fire Cannon
+        if (dist < 760 && aimErr < 0.14 && p.gunAmmo > 0) {
+          fireCannon(p);
+        }
+
+        // Fire SARH BVR missile if locked
+        if (p.sarhAmmo > 0 && p.radarTarget === t && dist > 950 && dist < 6800 && aimErr < 0.35 && p.mslCooldown <= 0) {
+          if (Math.random() < 0.045) {
+            fireMissile(p, 'SARH');
+          }
+        }
+
+        // Fire IR Heatseeker if within rear/all-aspect cone
+        if (p.irAmmo > 0 && dist > 360 && dist < 1650 && aimErr < 0.24 && p.mslCooldown <= 0) {
+          if (Math.random() < 0.055) {
+            p.activeWeapon = 'IR';
+            updateIRSeeker(p);
+            if (p.irLockedTarget === t) {
+              fireMissile(p, 'IR');
+            }
+          }
+        }
+      } else {
+        // Patrol center altitude
+        desiredAngle = p.x < WORLD_W / 2 ? -0.05 : Math.PI + 0.05;
+      }
+
+      const turnDiff = wrapAngle(desiredAngle - p.angle);
+      const maxTurn = p.def.turnRate * (0.45 + 0.55 * p.comp.tail) * (0.55 + 0.45 * p.comp.wings);
+      p.angle = wrapAngle(p.angle + clamp(turnDiff * 3.4, -maxTurn, maxTurn) * dt);
+    }
+
+    // =========================================================================
+    // 12. FLIGHT AERODYNAMICS, SUBSYSTEM PHYSICS, RUNWAY REPAIR & PARACHUTES
+    // =========================================================================
+    function updatePlanes(dt) {
+      for (const p of planes) {
+        if (!p.alive) continue;
+
+        if (p.spawnGrace > 0) p.spawnGrace = Math.max(0, p.spawnGrace - dt);
+        if (p.gunCooldown > 0) p.gunCooldown -= dt;
+        if (p.mslCooldown > 0) p.mslCooldown -= dt;
+        if (p.cmCooldown > 0) p.cmCooldown -= dt;
+
+        const prevAngle = p.angle;
+
+        // 1. Controls (Player vs Abandoned vs AI)
+        if (p.abandoned) {
+          p.throttle = Math.max(0, p.throttle - 30 * dt);
+          p.angle += 0.55 * p.upright * dt; // Gentle nose-drop spiral
+        } else if (p.isPlayer && gameState === 'PLAYING') {
+          const thrUp = keys['ArrowUp'] || keys['KeyW'] || touchState.up;
+          const thrDown = keys['ArrowDown'] || keys['KeyS'] || touchState.down;
+          const pitchCCW = keys['ArrowLeft'] || keys['KeyA'] || touchState.ccw;
+          const pitchCW = keys['ArrowRight'] || keys['KeyD'] || touchState.cw;
+
+          const maxThrAllowed = p.comp.engine < 0.35 ? 68 : (p.comp.engine < 0.7 ? 94 : 110);
+          if (thrUp) {
+            p.throttle = Math.min(maxThrAllowed, p.throttle + 68 * dt);
+          } else if (thrDown) {
+            p.throttle = Math.max(0, p.throttle - 78 * dt);
+          } else if (p.throttle > 100) {
+            // WEP springs back to 100% MIL power when released
+            p.throttle = Math.max(100, p.throttle - 45 * dt);
+          }
+
+          const ctrlAuth = clamp(p.speed / 155, 0.25, 1.12) * (0.45 + 0.55 * p.comp.tail) * (0.55 + 0.45 * p.comp.wings);
+          const turnRate = p.def.turnRate * ctrlAuth;
+
+          if (pitchCCW || pitchCW) {
+            if (pitchCCW) p.angle -= turnRate * dt;
+            if (pitchCW) p.angle += turnRate * dt;
+          } else if (steerMode === 'MOUSE' && !p.onGround) {
+            const worldMX = cam.x - screenW / 2 + mouseState.clientX;
+            const worldMY = cam.y - screenH / 2 + mouseState.clientY;
+            const targetAng = Math.atan2(worldMY - p.y, worldMX - p.x);
+            const diff = wrapAngle(targetAng - p.angle);
+            p.angle += clamp(diff * 5.0, -turnRate, turnRate) * dt;
+          }
+
+          if (keys['Space'] || touchState.gun || (steerMode === 'MOUSE' && mouseState.down)) {
+            fireCannon(p);
+          }
+        } else {
+          updatePlaneAI(p, dt);
+        }
+
+        p.angle = wrapAngle(p.angle);
+
+        // Hysteresis upright cockpit auto-flip when flying left vs right
+        const cosA = Math.cos(p.angle);
+        if (cosA > 0.1) p.upright = 1;
+        else if (cosA < -0.1) p.upright = -1;
+
+        // 2. Aerodynamics & Runway Ground Roll
+        const base = BASES[p.team] || BASES.blue;
+        const onFriendlyRunwayX = p.x >= base.x1 - 24 && p.x <= base.x2 + 24;
+
+        if (p.onGround) {
+          p.y = base.y - 11;
+          p.vy = 0;
+          const engPower = (p.throttle / 100) * p.def.accel * (0.4 + 0.6 * p.comp.engine);
+          const dirSign = Math.cos(p.angle) >= 0 ? 1 : -1;
+
+          // Keep nose near horizontal on runway unless pitching up for takeoff
+          const levelAng = dirSign === 1 ? 0 : Math.PI;
+          const relPitch = wrapAngle(p.angle - levelAng);
+          const noseUp = dirSign === 1 ? (relPitch < -0.06 && relPitch > -0.75) : (relPitch > 0.06 && relPitch < 0.75);
+
+          if (!noseUp) {
+            p.angle = levelAng;
+          }
+
+          // Accelerate or brake on tarmac
+          if (p.throttle > 12) {
+            p.speed = Math.min(p.def.maxSpeed * 0.85, p.speed + (engPower - p.speed * 0.22) * dt);
+          } else {
+            p.speed = Math.max(0, p.speed - 145 * dt);
+          }
+
+          p.vx = Math.cos(p.angle) * p.speed;
+          p.vy = Math.sin(p.angle) * p.speed;
+          p.x += p.vx * dt;
+          p.gLoad = 1.0;
+          p.stalling = false;
+
+          // Liftoff check!
+          if (p.speed > 165 && noseUp) {
+            p.onGround = false;
+            p.y -= 5;
+            p.vy = -65;
+          } else if (!onFriendlyRunwayX) {
+            p.onGround = false;
+          }
+
+          // Runway Repair & Rearm Service!
+          if (onFriendlyRunwayX && p.speed < 135 && !p.abandoned) {
+            const needsService =
+              p.hp < p.hpMax ||
+              p.comp.radar < 1 || p.comp.wings < 1 || p.comp.engine < 1 || p.comp.tail < 1 ||
+              p.gunAmmo < p.def.gunMax || p.irAmmo < p.def.irMax || p.sarhAmmo < p.sarhCap || p.cmAmmo < p.def.cmMax;
+
+            if (needsService) {
+              p.repairTimer += dt;
+              if (p.repairTimer >= 0.85) {
+                p.repairTimer = 0;
+                p.hp = p.hpMax;
+                p.comp.radar = 1.0;
+                p.comp.wings = 1.0;
+                p.comp.engine = 1.0;
+                p.comp.tail = 1.0;
+                p.gunAmmo = p.def.gunMax;
+                p.irAmmo = p.def.irMax;
+                p.sarhAmmo = p.sarhCap;
+                p.cmAmmo = p.def.cmMax;
+                if (p.isPlayer) {
+                  audio.playRepairChime();
+                  pushEventToast('AIRFRAME REPAIRED & WEAPONS RELOADED!', 'text-emerald-300 border-emerald-400');
+                }
+              }
+            }
+          }
+        } else {
+          // In-Flight 2D Jet Physics
+          const targetTopSpeed = p.throttle > 100
+            ? p.def.maxSpeed + (p.def.wepSpeed - p.def.maxSpeed) * ((p.throttle - 100) / 10)
+            : p.def.maxSpeed * (0.28 + 0.72 * (p.throttle / 100));
+
+          const effectiveMax = targetTopSpeed * (0.45 + 0.55 * p.comp.engine);
+          const thrust = (p.throttle / 100) * p.def.accel * (0.45 + 0.55 * p.comp.engine);
+
+          // Gravity assists dives and taxes climbs realistically
+          const climbTax = Math.sin(p.angle) * 145;
+          const drag = (p.speed * p.speed) / Math.max(180, effectiveMax * 1.45);
+          p.speed = clamp(p.speed + (thrust + climbTax - drag * 0.55) * dt, 65, p.def.wepSpeed * 1.18);
+
+          const stallSpeed = 148 * (1.28 - 0.28 * p.comp.wings);
+          p.stalling = p.speed < stallSpeed || p.y < 105;
+
+          const liftFactor = clamp((p.speed - 75) / (stallSpeed * 0.95), 0, 1) * (0.45 + 0.55 * p.comp.wings);
+          const uncompensatedGravity = (1 - liftFactor) * 265;
+
+          // High-altitude thin air ceiling gently pushes nose down near y = 85
+          if (p.y < 110) {
+            const pushDown = (110 - p.y) * 0.03 * dt;
+            p.angle = wrapAngle(p.angle + (Math.cos(p.angle) >= 0 ? pushDown : -pushDown));
+          }
+
+          // Airspace horizontal border turnaround (keeps dogfight inside 0..WORLD_W)
+          if (p.x < 95 && Math.cos(p.angle) < 0) {
+            const turnIn = wrapAngle(0 - p.angle);
+            p.angle = wrapAngle(p.angle + clamp(turnIn * 5, -4.2, 4.2) * dt);
+          } else if (p.x > WORLD_W - 95 && Math.cos(p.angle) > 0) {
+            const turnIn = wrapAngle(Math.PI - p.angle);
+            p.angle = wrapAngle(p.angle + clamp(turnIn * 5, -4.2, 4.2) * dt);
+          }
+
+          const desiredVx = Math.cos(p.angle) * p.speed;
+          const desiredVy = Math.sin(p.angle) * p.speed + uncompensatedGravity;
+          const blend = clamp(6.5 * liftFactor * dt, 0.08, 0.85);
+          p.vx += (desiredVx - p.vx) * blend;
+          p.vy += (desiredVy - p.vy) * blend;
+          if (p.stalling) p.vy += 180 * dt;
+
+          p.x = clamp(p.x + p.vx * dt, 20, WORLD_W - 20);
+          p.y += p.vy * dt;
+
+          // Compute G-Load from pitch rate * airspeed
+          const omega = wrapAngle(p.angle - prevAngle) / Math.max(dt, 0.001);
+          const centripetalG = (omega * p.speed) / 95;
+          p.gLoad = clamp(1.0 - centripetalG * p.upright, -3.5, 9.8);
+
+          // Check Runway Touchdown vs Terrain/Water Crash!
+          if (onFriendlyRunwayX && p.y >= base.y - 13 && p.vy >= -10) {
+            const levelDiff = Math.min(Math.abs(wrapAngle(p.angle)), Math.abs(wrapAngle(p.angle - Math.PI)));
+            if (p.vy < 165 && levelDiff < 0.48 && !p.abandoned) {
+              // Smooth touchdown!
+              p.onGround = true;
+              p.y = base.y - 11;
+              p.vy = 0;
+              p.angle = Math.cos(p.angle) >= 0 ? 0 : Math.PI;
+              if (p.isPlayer) {
+                pushEventToast('TOUCHDOWN! THROTTLE DOWN TO BRAKE & REARM', 'text-sky-300 border-sky-400');
+              }
+            } else {
+              destroyPlane(p, null, 'HARD LANDING');
+              continue;
+            }
+          } else {
+            const surfY = getSurfaceY(p.x);
+            if (p.y >= surfY - 8) {
+              destroyPlane(p, null, isWaterAt(p.x) ? 'DITCHED' : 'TERRAIN');
+              continue;
+            }
+          }
+        }
+
+        // 3. Engine WEP Plume & Damage Smoke Particles
+        p.smokeTimer -= dt;
+        if (p.smokeTimer <= 0) {
+          if (p.hp < p.hpMax * 0.55 || p.comp.engine < 0.65 || p.abandoned) {
+            p.smokeTimer = 0.045;
+            const tailX = p.x - Math.cos(p.angle) * 20;
+            const tailY = p.y - Math.sin(p.angle) * 20;
+            particles.push({
+              x: tailX,
+              y: tailY,
+              vx: (Math.random() - 0.5) * 24,
+              vy: -15 - Math.random() * 20,
+              size: 5 + Math.random() * 4,
+              color: p.hp < p.hpMax * 0.28 ? '#ef4444' : '#334155',
+              life: 0.55,
+              maxLife: 0.55
+            });
+          } else if (p.throttle > 100 && !p.onGround) {
+            p.smokeTimer = 0.035;
+            const tailX = p.x - Math.cos(p.angle) * 24;
+            const tailY = p.y - Math.sin(p.angle) * 24;
+            particles.push({
+              x: tailX,
+              y: tailY,
+              vx: -Math.cos(p.angle) * 65 + (Math.random() - 0.5) * 16,
+              vy: -Math.sin(p.angle) * 65 + (Math.random() - 0.5) * 16,
+              size: 4,
+              color: Math.random() < 0.5 ? '#fde047' : '#fb923c',
+              life: 0.14,
+              maxLife: 0.14
+            });
+          }
+        }
+
+        // 4. Maintain Radar Lock Validity & ACM Auto-Lock
+        const rMode = getRadarMode(p);
+        if (rMode === 'OFF') {
+          p.radarTarget = null;
+        } else if (rMode === 'ACM' && !p.radarTarget) {
+          // ACM automatically locks any enemy inside narrow ±16° dogfight cone!
+          for (const enemy of planes) {
+            if (enemy.team === p.team || !enemy.alive) continue;
+            const det = evaluateRadarDetection(p, enemy);
+            if (det.detected) {
+              p.radarTarget = enemy;
+              if (p.isPlayer) audio.beep(1240, 0.07, 0.045, 'square');
+              break;
+            }
+          }
+        } else if (p.radarTarget) {
+          const det = evaluateRadarDetection(p, p.radarTarget);
+          if (!det.detected) {
+            p.radarTarget = null;
+            if (p.isPlayer) audio.beep(310, 0.08, 0.035, 'sawtooth');
+          }
+        }
+
+        // 5. Update Player IR Seeker & RWR Contacts
+        if (p.isPlayer) {
+          updateIRSeeker(p);
+          updatePlayerRWR(p);
+        }
+      }
+    }
+
+    // Update RWR Threats for Player
+    function updatePlayerRWR(p) {
+      p.rwrContacts = [];
+      p.rwrState = 0;
+      if (!p.alive || p.abandoned) return;
+
+      // Enemy fighter radars scanning or locking player
+      for (const enemy of planes) {
+        if (enemy.team === p.team || !enemy.alive || enemy.abandoned) continue;
+        const emode = getRadarMode(enemy);
+        if (emode === 'OFF') continue;
+
+        const dx = p.x - enemy.x;
+        const dy = p.y - enemy.y;
+        const distM = Math.hypot(dx, dy) * PX_TO_M;
+        if (distM > enemy.def.maxRadarM * 1.15) continue;
+        if (!hasLineOfSight(enemy.x, enemy.y, p.x, p.y)) continue;
+
+        const angToPlayer = Math.atan2(dy, dx);
+        const cone = emode === 'ACM' ? 0.3 : 1.05;
+        if (Math.abs(wrapAngle(angToPlayer - enemy.angle)) <= cone) {
+          const isLock = enemy.radarTarget === p;
+          const bearingWorld = Math.atan2(enemy.y - p.y, enemy.x - p.x);
+          const relBearing = wrapAngle(bearingWorld - p.angle);
+          p.rwrContacts.push({
+            relBearing,
+            distNorm: clamp(distM / 12000, 0.22, 0.92),
+            code: enemy.def.code,
+            status: isLock ? 'LOCK' : 'SCAN'
+          });
+          p.rwrState = Math.max(p.rwrState, isLock ? 2 : 1);
+        }
+      }
+
+      // Active enemy missiles inbound on player
+      for (const m of missiles) {
+        if (m.team === p.team) continue;
+        const distPx = Math.hypot(m.x - p.x, m.y - p.y);
+        if (m.target === p && !m.lostLock && (m.type === 'SARH' || distPx < 950)) {
+          const bearingWorld = Math.atan2(m.y - p.y, m.x - p.x);
+          const relBearing = wrapAngle(bearingWorld - p.angle);
+          p.rwrContacts.push({
+            relBearing,
+            distNorm: clamp((distPx * PX_TO_M) / 5000, 0.18, 0.9),
+            code: 'M',
+            status: 'MSL'
+          });
+          p.rwrState = 3;
+        }
+      }
+    }
+
+    // Update Parachuting / Sprinting Pilots (Classic Bit Planes Barn Recovery!)
+    function updatePilots(dt) {
+      for (let i = pilots.length - 1; i >= 0; i--) {
+        const pl = pilots[i];
+        if (!pl.alive) {
+          pilots.splice(i, 1);
+          continue;
+        }
+
+        const base = BASES[pl.team] || BASES.blue;
+
+        if (!pl.onGround) {
+          pl.chuteTimer -= dt;
+          if (pl.chuteTimer <= 0 && pl.vy > -30) {
+            pl.chuteOpen = true;
+          }
+
+          if (pl.chuteOpen) {
+            // Steerable parachute sway
+            let steer = 0;
+            if (pl.isPlayer && gameState === 'PLAYING') {
+              if (keys['ArrowLeft'] || keys['KeyA'] || touchState.ccw) steer = -1;
+              if (keys['ArrowRight'] || keys['KeyD'] || touchState.cw) steer = 1;
+            } else {
+              steer = base.hangarX > pl.x ? 1 : -1;
+            }
+            pl.vx += (steer * 85 - pl.vx) * 3.0 * dt;
+            pl.vy += (76 - pl.vy) * 4.0 * dt;
+          } else {
+            pl.vy += 380 * dt;
+          }
+
+          pl.x = clamp(pl.x + pl.vx * dt, 30, WORLD_W - 30);
+          pl.y += pl.vy * dt;
+
+          const surfY = getSurfaceY(pl.x);
+          if (pl.y >= surfY - 6) {
+            pl.y = surfY - 6;
+            pl.onGround = true;
+            pl.chuteOpen = false;
+            pl.vx = 0;
+            pl.vy = 0;
+            if (pl.isPlayer) {
+              pushEventToast('SAFELY ON GROUND! SPRINTING TO BARN ([ENTER] QUICK FERRY)', 'text-emerald-300 border-emerald-400');
+            }
+          }
+        } else {
+          // Sprint or swim steadily back to team Hangar Barn!
+          const dir = base.hangarX > pl.x ? 1 : -1;
+          const onWater = isWaterAt(pl.x);
+          const moveSpd = onWater ? 135 : 230;
+          pl.x += dir * moveSpd * dt;
+          pl.y = getSurfaceY(pl.x) - 6;
+          pl.animPhase += dt * 14;
+
+          // Quick ferry if player presses Enter while safely on ground
+          if (pl.isPlayer && keys['Enter']) {
+            pl.x = base.hangarX;
+          }
+
+          if (Math.abs(pl.x - base.hangarX) < 28) {
+            // Reached the Barn! Spawn a fresh fighter on the runway!
+            pl.alive = false;
+            const newJet = createPlane({
+              defId: pl.isPlayer ? selectedPlaneId : pl.planeDefId,
+              team: pl.team,
+              isPlayer: pl.isPlayer,
+              callsign: pl.isPlayer ? 'VIPER-1' : 'WINGMAN',
+              x: pl.team === 'blue' ? base.x1 + 85 : base.x2 - 85,
+              y: base.y - 11,
+              angle: base.dir === 1 ? 0 : Math.PI,
+              airborne: false
+            });
+            newJet.throttle = 100;
+            if (pl.isPlayer) {
+              playerPlane = newJet;
+              playerPilot = null;
+              audio.playRepairChime();
+              pushEventToast('ENTERED HANGAR BARN — FRESH JET ROLLED OUT!', 'text-amber-300 border-amber-400');
+            }
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 13. PROJECTILES, PROPORTIONAL-NAVIGATION MISSILES & COUNTERMEASURES
+    // =========================================================================
+    function updateProjectilesAndMissiles(dt) {
+      // 1. Cannon Bullets
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.life -= dt;
+        b.vy += 45 * dt; // Slight ballistic drop
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+
+        if (b.life <= 0 || b.x < 0 || b.x > WORLD_W || b.y >= getSurfaceY(b.x)) {
+          if (b.y >= getSurfaceY(b.x)) {
+            particles.push({
+              x: b.x,
+              y: getSurfaceY(b.x) - 2,
+              vx: (Math.random() - 0.5) * 40,
+              vy: -30 - Math.random() * 40,
+              size: 3,
+              color: isWaterAt(b.x) ? '#bae6fd' : '#eab308',
+              life: 0.2,
+              maxLife: 0.2
+            });
+          }
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        // Check aircraft hits
+        let hit = false;
+        for (const p of planes) {
+          if (!p.alive || p.team === b.team) continue;
+          if (Math.hypot(p.x - b.x, p.y - b.y) < 20) {
+            applyDamage(p, b.dmg, b.owner, b.x, b.y, 'CANNON');
+            hit = true;
+            break;
+          }
+        }
+        if (hit) bullets.splice(i, 1);
+      }
+
+      // 2. Countermeasures (Flares & Chaff)
+      for (let i = countermeasures.length - 1; i >= 0; i--) {
+        const cm = countermeasures[i];
+        cm.life -= dt;
+        if (cm.life <= 0) {
+          cm.alive = false;
+          countermeasures.splice(i, 1);
+          continue;
+        }
+        if (cm.type === 'flare') {
+          cm.vx *= 1 - 1.1 * dt;
+          cm.vy += 125 * dt;
+          cm.x += cm.vx * dt;
+          cm.y += cm.vy * dt;
+          if (cm.y >= getSurfaceY(cm.x)) {
+            cm.life = 0;
+            cm.alive = false;
+          } else if (Math.random() < 0.45) {
+            particles.push({
+              x: cm.x,
+              y: cm.y,
+              vx: (Math.random() - 0.5) * 14,
+              vy: -12,
+              size: 3,
+              color: '#f8fafc',
+              life: 0.28,
+              maxLife: 0.28
+            });
+          }
+        } else {
+          // Chaff drifts slowly & expands
+          cm.x += cm.vx * dt;
+          cm.y += cm.vy * dt;
+          cm.radius = Math.min(54, cm.radius + 10 * dt);
+        }
+      }
+
+      // 3. Guided Missiles (AIM-9P IR & AIM-7B SARH)
+      for (let i = missiles.length - 1; i >= 0; i--) {
+        const m = missiles[i];
+        m.life -= dt;
+        if (m.life <= 0 || m.x < 0 || m.x > WORLD_W || m.y >= getSurfaceY(m.x)) {
+          spawnExplosion(m.x, Math.min(m.y, getSurfaceY(m.x) - 3), false);
+          missiles.splice(i, 1);
+          continue;
+        }
+
+        // Rocket boost acceleration
+        if (m.life > 1.5) {
+          m.speed = Math.min(m.maxSpeed, m.speed + m.accel * dt);
+        } else {
+          m.speed = Math.max(380, m.speed - 95 * dt);
+        }
+
+        // Seeker & Guidance Logic
+        if (!m.lostLock && m.target) {
+          if (m.type === 'IR') {
+            // Check if IR seeker gets seduced by nearby hot flares or Sun!
+            if (!m.target.isSun && m.target.type !== 'flare') {
+              for (const cm of countermeasures) {
+                if (cm.type !== 'flare' || cm.life <= 0) continue;
+                const dFlare = Math.hypot(cm.x - m.x, cm.y - m.y);
+                if (dFlare < 520) {
+                  const angFlare = Math.atan2(cm.y - m.y, cm.x - m.x);
+                  if (Math.abs(wrapAngle(angFlare - m.angle)) < 0.42) {
+                    const throttlePenalty = m.target.throttle > 100 ? 0.35 : 0.85;
+                    if (Math.random() < 3.2 * throttlePenalty * dt) {
+                      m.target = cm; // Decoyed by flare!
+                      if (cm.owner && cm.owner.isPlayer) {
+                        pushEventToast('IR MISSILE DECOYED BY FLARE!', 'text-sky-300 border-sky-400');
+                      }
+                      break;
+                    }
+                  }
+                }
+              }
+
+              // Check if missile nose sweeps straight across the bright Sun!
+              const sunAng = Math.atan2(SUN_POS.y - m.y, SUN_POS.x - m.x);
+              if (Math.abs(wrapAngle(sunAng - m.angle)) < 0.11 && hasLineOfSight(m.x, m.y, SUN_POS.x, SUN_POS.y)) {
+                m.target = { isSun: true, x: SUN_POS.x, y: SUN_POS.y, vx: 0, vy: 0, alive: true };
+              }
+            }
+
+            // Verify target still within IR seeker gimbal (±42°) & LOS
+            if (!m.target.alive) {
+              m.lostLock = true;
+            } else {
+              const losAng = Math.atan2(m.target.y - m.y, m.target.x - m.x);
+              if (Math.abs(wrapAngle(losAng - m.angle)) > 0.75 || !hasLineOfSight(m.x, m.y, m.target.x, m.target.y)) {
+                m.lostLock = true;
+              }
+            }
+          } else if (m.type === 'SARH') {
+            // SARH requires continuous shooter STT radar lock!
+            const shooterValid =
+              m.shooter &&
+              m.shooter.alive &&
+              !m.shooter.abandoned &&
+              m.shooter.radarTarget === m.target &&
+              m.target.alive &&
+              hasLineOfSight(m.shooter.x, m.shooter.y, m.target.x, m.target.y);
+
+            if (!shooterValid) {
+              m.lostLock = true;
+            } else {
+              // Check chaff cloud seduction along target area if shooter is NOT in PD mode
+              const smode = getRadarMode(m.shooter);
+              if (smode !== 'PD') {
+                for (const cm of countermeasures) {
+                  if (cm.type !== 'chaff' || cm.life <= 0) continue;
+                  if (Math.hypot(cm.x - m.target.x, cm.y - m.target.y) < cm.radius * 2.1) {
+                    if (Math.random() < 2.2 * dt) {
+                      m.target = cm;
+                      m.shooter.radarTarget = null;
+                      if (cm.owner && cm.owner.isPlayer) {
+                        pushEventToast('SARH MISSILE SPOOFED BY CHAFF!', 'text-sky-300 border-sky-400');
+                      }
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // Proportional Navigation Steering toward intercept point
+          if (!m.lostLock && m.target && m.target.alive) {
+            const dx = m.target.x - m.x;
+            const dy = m.target.y - m.y;
+            const dist = Math.max(1, Math.hypot(dx, dy));
+            const tIntercept = Math.min(1.4, dist / m.speed);
+            const leadX = m.target.x + (m.target.vx || 0) * tIntercept;
+            const leadY = m.target.y + (m.target.vy || 0) * tIntercept;
+            const desired = Math.atan2(leadY - m.y, leadX - m.x);
+            const diff = wrapAngle(desired - m.angle);
+            m.angle = wrapAngle(m.angle + clamp(diff * 6.5, -m.turnRate, m.turnRate) * dt);
+          }
+        }
+
+        m.vx = Math.cos(m.angle) * m.speed;
+        m.vy = Math.sin(m.angle) * m.speed;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+
+        // Dense white rocket smoke trail
+        m.smokeAcc += dt;
+        if (m.smokeAcc >= 0.022 && m.life > 1.2) {
+          m.smokeAcc = 0;
+          particles.push({
+            x: m.x - Math.cos(m.angle) * 10,
+            y: m.y - Math.sin(m.angle) * 10,
+            vx: (Math.random() - 0.5) * 12,
+            vy: (Math.random() - 0.5) * 12,
+            size: m.type === 'SARH' ? 5 : 4,
+            color: m.type === 'SARH' ? '#e2e8f0' : '#f8fafc',
+            life: 0.65,
+            maxLife: 0.65
+          });
+        }
+
+        // Proximity Fuse Detonation on Enemy Aircraft!
+        let detonated = false;
+        for (const p of planes) {
+          if (!p.alive || p.team === m.team) continue;
+          const d = Math.hypot(p.x - m.x, p.y - m.y);
+          if (d < 34) {
+            const label = m.type === 'SARH' ? 'AIM-7B SARH' : 'AIM-9P IR';
+            const dmg = m.type === 'SARH' ? 115 : 96;
+            spawnExplosion(m.x, m.y, true);
+            applyDamage(p, dmg, m.shooter, m.x, m.y, label);
+            detonated = true;
+            break;
+          }
+        }
+        if (detonated) {
+          missiles.splice(i, 1);
+        }
+      }
+
+      // 4. Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+      }
+    }
+
+    // =========================================================================
+    // 14. PIXEL WORLD, TERRAIN, BARNS & TACTICAL HUD RETICLES RENDERER
+    // =========================================================================
+    function updateCamera(dt) {
+      if (gameState === 'MENU') {
+        // Follow an active dogfighting plane smoothly across the battlefield
+        const focus = planes.find((p) => p.alive && !p.abandoned) || { x: WORLD_W / 2, y: BASE_Y - 1050, vx: 0, vy: 0 };
+        cam.targetX = focus.x + focus.vx * 0.35;
+        cam.targetY = focus.y + focus.vy * 0.2;
+      } else if (playerPilot && playerPilot.alive) {
+        cam.targetX = playerPilot.x;
+        cam.targetY = playerPilot.y - 60;
+      } else if (playerPlane && playerPlane.alive && !playerPlane.abandoned) {
+        cam.targetX = playerPlane.x + Math.cos(playerPlane.angle) * 135;
+        cam.targetY = playerPlane.y + Math.sin(playerPlane.angle) * 75;
+      }
+
+      const halfW = screenW / 2;
+      const halfH = screenH / 2;
+      cam.targetX = clamp(cam.targetX, halfW, Math.max(halfW, WORLD_W - halfW));
+      cam.targetY = clamp(cam.targetY, halfH, Math.max(halfH, WORLD_H - halfH));
+
+      cam.x += (cam.targetX - cam.x) * Math.min(1, 6.5 * dt);
+      cam.y += (cam.targetY - cam.y) * Math.min(1, 6.5 * dt);
+
+      if (cam.shake > 0) {
+        cam.shake = Math.max(0, cam.shake - 28 * dt);
+      }
+    }
+
+    function renderWorld(dt) {
+      // 1. Crisp Retro Banded Sky Gradient
+      const skyGrad = skyCtx.createLinearGradient(0, 0, 0, screenH);
+      skyGrad.addColorStop(0, '#0c4a8a');
+      skyGrad.addColorStop(0.52, '#1d6fb8');
+      skyGrad.addColorStop(0.88, '#58a6e8');
+      skyGrad.addColorStop(1, '#93c5fd');
+      skyCtx.fillStyle = skyGrad;
+      skyCtx.fillRect(0, 0, screenW, screenH);
+
+      const shakeX = cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0;
+      const shakeY = cam.shake > 0 ? (Math.random() - 0.5) * cam.shake * 2 : 0;
+      const viewX = Math.round(cam.x - screenW / 2 + shakeX);
+      const viewY = Math.round(cam.y - screenH / 2 + shakeY);
+
+      skyCtx.save();
+      skyCtx.translate(-viewX, -viewY);
+
+      // 2. Radiant Pixel Sun (IR Seeker Heat Hazard!)
+      const sx = SUN_POS.x;
+      const sy = SUN_POS.y;
+      if (sx > viewX - 240 && sx < viewX + screenW + 240 && sy > viewY - 240 && sy < viewY + screenH + 240) {
+        skyCtx.fillStyle = 'rgba(254, 240, 138, 0.16)';
+        skyCtx.fillRect(sx - 96, sy - 96, 192, 192);
+        skyCtx.fillStyle = 'rgba(253, 224, 71, 0.34)';
+        skyCtx.fillRect(sx - 64, sy - 64, 128, 128);
+        skyCtx.fillStyle = '#fde047';
+        skyCtx.fillRect(sx - 40, sy - 40, 80, 80);
+        skyCtx.fillStyle = '#ffffff';
+        skyCtx.fillRect(sx - 26, sy - 26, 52, 52);
+      }
+
+      // 3. Drifting Pixel Clouds & Distant Parallax Mountain Horizon
+      const parOffsetY = (viewY - (BASE_Y - 900)) * 0.55;
+      skyCtx.fillStyle = 'rgba(30, 58, 95, 0.36)';
+      skyCtx.beginPath();
+      skyCtx.moveTo(viewX - 24, WORLD_H);
+      for (let sxScreen = -24; sxScreen <= screenW + 48; sxScreen += 24) {
+        const wx = viewX + sxScreen;
+        const featX = wx - viewX * 0.65;
+        const mh = BASE_Y - 340 - Math.abs(Math.sin(featX * 0.001)) * 440 - Math.sin(featX * 0.0029) * 130 + parOffsetY;
+        skyCtx.lineTo(wx, Math.round(mh / 6) * 6);
+      }
+      skyCtx.lineTo(viewX + screenW + 48, WORLD_H);
+      skyCtx.closePath();
+      skyCtx.fill();
+
+      for (const cl of CLOUDS) {
+        cl.x += cl.speed * dt;
+        if (cl.x - cl.w > WORLD_W) cl.x = -cl.w;
+        if (cl.x + cl.w < viewX - 150 || cl.x - cl.w > viewX + screenW + 150) continue;
+
+        skyCtx.fillStyle = cl.layer === 0 ? 'rgba(226, 232, 240, 0.65)' : 'rgba(255, 255, 255, 0.85)';
+        skyCtx.fillRect(Math.round(cl.x), cl.y, cl.w, cl.h);
+        skyCtx.fillRect(Math.round(cl.x + cl.w * 0.18), cl.y - 14, Math.round(cl.w * 0.62), 16);
+        skyCtx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+        skyCtx.fillRect(Math.round(cl.x), cl.y + cl.h - 6, cl.w, 6);
+      }
+
+      // 4. Water Bodies (Coastal Seas & Central Great Strait) with Pixel Ripples
+      skyCtx.fillStyle = '#0284c7';
+      skyCtx.fillRect(viewX - 32, WATER_Y, screenW + 64, WORLD_H - WATER_Y);
+
+      // Animated pixel water foam & shimmer
+      skyCtx.fillStyle = '#7dd3fc';
+      const waveShift = Math.floor(match.timeSec * 24) % 48;
+      for (let wx = Math.max(0, viewX - 48); wx < Math.min(WORLD_W, viewX + screenW + 48); wx += 48) {
+        const rx = wx + waveShift;
+        if (isWaterAt(rx)) {
+          skyCtx.fillRect(rx, WATER_Y, 22, 4);
+          skyCtx.fillStyle = '#38bdf8';
+          skyCtx.fillRect(rx + 12, WATER_Y + 14, 16, 3);
+          skyCtx.fillStyle = '#7dd3fc';
+        }
+      }
+
+      // 5. Layered Pixel Terrain Polygon
+      const startX = Math.max(0, Math.floor(viewX / 8) * 8 - 16);
+      const endX = Math.min(WORLD_W, Math.ceil((viewX + screenW) / 8) * 8 + 16);
+
+      // Deep earth rock body
+      skyCtx.fillStyle = '#3f2e21';
+      skyCtx.beginPath();
+      skyCtx.moveTo(startX, WORLD_H);
+      for (let x = startX; x <= endX; x += 8) {
+        skyCtx.lineTo(x, terrainHeights[x]);
+      }
+      skyCtx.lineTo(endX, WORLD_H);
+      skyCtx.closePath();
+      skyCtx.fill();
+
+      // Mid-soil band & bright green Bit Planes grass crust
+      for (let x = startX; x < endX; x += 8) {
+        const ty = terrainHeights[x];
+        skyCtx.fillStyle = '#654321';
+        skyCtx.fillRect(x, ty + 8, 9, 18);
+        skyCtx.fillStyle = ty > WATER_Y + 4 ? '#94a3b8' : '#22c55e';
+        skyCtx.fillRect(x, ty, 9, 9);
+        if (ty <= WATER_Y + 4) {
+          skyCtx.fillStyle = '#4ade80';
+          skyCtx.fillRect(x, ty, 9, 3);
+        }
+      }
+
+      // 6. Blue & Red Airbases (Paved Runways, Hangar Barns, Spinning Radars, Windsocks)
+      drawAirbase(BASES.blue);
+      drawAirbase(BASES.red);
+
+      // 7. Countermeasures (Chaff Clouds & Burning Flares)
+      for (const cm of countermeasures) {
+        if (cm.type === 'chaff') {
+          const alpha = clamp(cm.life / cm.maxLife, 0.15, 0.7);
+          skyCtx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.45})`;
+          for (let k = 0; k < 7; k++) {
+            const ox = Math.sin(k * 2.1 + match.timeSec * 3) * cm.radius * 0.7;
+            const oy = Math.cos(k * 1.7 + match.timeSec * 2) * cm.radius * 0.5;
+            skyCtx.fillRect(Math.round(cm.x + ox), Math.round(cm.y + oy), 4, 4);
+          }
+        } else {
+          skyCtx.fillStyle = '#fde047';
+          skyCtx.fillRect(Math.round(cm.x - 5), Math.round(cm.y - 5), 10, 10);
+          skyCtx.fillStyle = '#ffffff';
+          skyCtx.fillRect(Math.round(cm.x - 3), Math.round(cm.y - 3), 6, 6);
+        }
+      }
+
+      // 8. Particles (Smoke, Flak, Explosions)
+      for (const pt of particles) {
+        const a = clamp(pt.life / pt.maxLife, 0, 1);
+        skyCtx.globalAlpha = a;
+        skyCtx.fillStyle = pt.color;
+        const s = Math.max(2, Math.round(pt.size * (0.6 + 0.4 * a)));
+        skyCtx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
+      }
+      skyCtx.globalAlpha = 1;
+
+      // 9. Cannon Tracer Rounds
+      for (const b of bullets) {
+        skyCtx.strokeStyle = b.team === 'blue' ? '#fde047' : '#fb7185';
+        skyCtx.lineWidth = 3;
+        skyCtx.beginPath();
+        skyCtx.moveTo(b.x, b.y);
+        skyCtx.lineTo(b.x - b.vx * 0.022, b.y - b.vy * 0.022);
+        skyCtx.stroke();
+      }
+
+      // 10. Missiles in Flight
+      for (const m of missiles) {
+        skyCtx.save();
+        skyCtx.translate(Math.round(m.x), Math.round(m.y));
+        skyCtx.rotate(m.angle);
+        // Missile body
+        skyCtx.fillStyle = '#f8fafc';
+        skyCtx.fillRect(-9, -2, 18, 4);
+        // Nose cone color (Amber IR / Emerald SARH)
+        skyCtx.fillStyle = m.type === 'SARH' ? '#34d399' : '#f59e0b';
+        skyCtx.fillRect(5, -2, 5, 4);
+        // Rocket motor flame
+        if (m.life > 1.2) {
+          skyCtx.fillStyle = '#fde047';
+          skyCtx.fillRect(-15, -2, 6, 4);
+        }
+        skyCtx.restore();
+      }
+
+      // 11. Ejected Pilots & Red-and-White Pixel Parachutes
+      for (const pl of pilots) {
+        const px = Math.round(pl.x);
+        const py = Math.round(pl.y);
+        if (pl.chuteOpen) {
+          // Risers
+          skyCtx.strokeStyle = '#e2e8f0';
+          skyCtx.lineWidth = 1.5;
+          skyCtx.beginPath();
+          skyCtx.moveTo(px - 14, py - 22);
+          skyCtx.lineTo(px, py - 4);
+          skyCtx.moveTo(px + 14, py - 22);
+          skyCtx.lineTo(px, py - 4);
+          skyCtx.stroke();
+          // Classic Red & White Striped Canopy
+          const colors = ['#ef4444', '#ffffff', '#ef4444', '#ffffff', '#ef4444'];
+          for (let c = 0; c < 5; c++) {
+            skyCtx.fillStyle = colors[c];
+            skyCtx.fillRect(px - 15 + c * 6, py - 30, 6, 9);
+          }
+        }
+        // Pixel Pilot Helmet & Flight Suit
+        skyCtx.fillStyle = pl.team === 'blue' ? '#38bdf8' : '#f43f5e';
+        skyCtx.fillRect(px - 3, py - 6, 6, 7);
+        skyCtx.fillStyle = '#ffffff';
+        skyCtx.fillRect(px - 2, py - 10, 5, 4);
+        // Little sprinting legs when on ground
+        const legSwing = pl.onGround ? Math.round(Math.sin(pl.animPhase) * 3) : 0;
+        skyCtx.fillStyle = '#1e293b';
+        skyCtx.fillRect(px - 2 + legSwing, py + 1, 2, 4);
+        skyCtx.fillRect(px + 1 - legSwing, py + 1, 2, 4);
+      }
+
+      // 12. Pixel Fighter Aircraft
+      for (const p of planes) {
+        if (!p.alive) continue;
+        const spriteKey = p.isDrone ? 'drone' : p.team;
+        const sprite = SPRITE_CACHE[p.def.id][spriteKey];
+
+        skyCtx.save();
+        skyCtx.translate(Math.round(p.x), Math.round(p.y));
+        skyCtx.rotate(p.angle);
+        skyCtx.scale(1, p.upright);
+
+        // Afterburner flame cone
+        if (p.throttle > 95 && !p.abandoned) {
+          const flLen = p.throttle > 100 ? 18 + Math.floor(Math.random() * 10) : 9;
+          skyCtx.fillStyle = p.throttle > 100 ? '#f97316' : '#facc15';
+          skyCtx.fillRect(-36 - flLen + 6, -4, flLen, 8);
+          skyCtx.fillStyle = '#fef08a';
+          skyCtx.fillRect(-36 - Math.floor(flLen * 0.55) + 6, -2, Math.floor(flLen * 0.55), 4);
+        }
+
+        // Landing gear wheels when near or on runway
+        if (p.onGround || (p.y > BASES[p.team].y - 95 && Math.abs(p.x - (BASES[p.team].x1 + BASES[p.team].x2) * 0.5) < 520)) {
+          skyCtx.fillStyle = '#cbd5e1';
+          skyCtx.fillRect(-12, 8, 3, 6);
+          skyCtx.fillRect(10, 8, 3, 6);
+          skyCtx.fillStyle = '#0f172a';
+          skyCtx.fillRect(-13, 12, 5, 4);
+          skyCtx.fillRect(9, 12, 5, 4);
+        }
+
+        // Draw crisp 3x Pixel Fighter Sprite
+        const w = sprite.width * 3;
+        const h = sprite.height * 3;
+        skyCtx.drawImage(sprite, -Math.round(w * 0.46), -Math.round(h * 0.52), w, h);
+        skyCtx.restore();
+
+        // Subtle IFF Tag for Wingmen & Enemies in Flight
+        if (gameState === 'PLAYING' && !p.isPlayer && !p.abandoned) {
+          const distM = Math.hypot(p.x - cam.x, p.y - cam.y) * PX_TO_M;
+          if (distM < 2400) {
+            skyCtx.font = 'bold 10px "JetBrains Mono", monospace';
+            skyCtx.textAlign = 'center';
+            skyCtx.fillStyle = p.team === 'blue' ? '#7dd3fc' : (p.isDrone ? '#fdba74' : '#fda4af');
+            skyCtx.fillText(p.callsign, Math.round(p.x), Math.round(p.y - 24));
+          }
+        }
+      }
+
+      // 13. World-Space Tactical HUD Reticles (Nose IR Ring, STT Diamond, EEGS Lead Pipper, Mouse Aim)
+      if (gameState === 'PLAYING' && playerPlane && playerPlane.alive && !playerPlane.abandoned) {
+        drawWorldAvionicsReticles(playerPlane, viewX, viewY);
+      }
+
+      skyCtx.restore();
+
+      // 14. Offscreen Target Edge Indicators (Arrows at screen edge for enemies & friendly Barn)
+      if (gameState === 'PLAYING') {
+        drawOffscreenIndicators(viewX, viewY);
+      }
+    }
+
+    function drawAirbase(base) {
+      const isBlue = base.team === 'blue';
+      // Paved Asphalt Runway
+      skyCtx.fillStyle = '#334155';
+      skyCtx.fillRect(base.x1, base.y - 4, base.x2 - base.x1, 12);
+      skyCtx.fillStyle = '#1e293b';
+      skyCtx.fillRect(base.x1, base.y + 4, base.x2 - base.x1, 5);
+      // White Runway Centerline Dashes & Threshold Bars
+      skyCtx.fillStyle = '#f8fafc';
+      for (let rx = base.x1 + 24; rx < base.x2 - 24; rx += 46) {
+        skyCtx.fillRect(rx, base.y - 2, 24, 3);
+      }
+      skyCtx.fillRect(base.x1 + 6, base.y - 3, 8, 5);
+      skyCtx.fillRect(base.x2 - 14, base.y - 3, 8, 5);
+
+      // Classic Wooden Pixel Hangar Barn!
+      const bx = base.hangarX;
+      const by = base.y;
+      skyCtx.fillStyle = isBlue ? '#1d4ed8' : '#b91c1c';
+      skyCtx.fillRect(bx - 38, by - 44, 76, 44);
+      // Pitched Barn Roof
+      skyCtx.fillStyle = isBlue ? '#1e3a8a' : '#7f1d1d';
+      skyCtx.beginPath();
+      skyCtx.moveTo(bx - 44, by - 44);
+      skyCtx.lineTo(bx, by - 68);
+      skyCtx.lineTo(bx + 44, by - 44);
+      skyCtx.closePath();
+      skyCtx.fill();
+      // White Barn Trim & Open Hangar Door
+      skyCtx.strokeStyle = '#f8fafc';
+      skyCtx.lineWidth = 3;
+      skyCtx.strokeRect(bx - 38, by - 44, 76, 44);
+      skyCtx.fillStyle = '#0f172a';
+      skyCtx.fillRect(bx - 20, by - 30, 40, 30);
+      // Star / Emblem on Barn Gable
+      skyCtx.fillStyle = '#fde047';
+      skyCtx.fillRect(bx - 5, by - 58, 10, 10);
+
+      // Spinning Airbase Radar Tower
+      const rx = base.radarX;
+      skyCtx.strokeStyle = '#94a3b8';
+      skyCtx.lineWidth = 3;
+      skyCtx.beginPath();
+      skyCtx.moveTo(rx - 12, by);
+      skyCtx.lineTo(rx, by - 48);
+      skyCtx.lineTo(rx + 12, by);
+      skyCtx.stroke();
+      const dishW = Math.max(4, Math.round(Math.abs(Math.cos(match.timeSec * 3.2)) * 22));
+      skyCtx.fillStyle = '#e2e8f0';
+      skyCtx.fillRect(rx - dishW / 2, by - 58, dishW, 9);
+
+      // Fluttering Windsock
+      const sx = base.sockX;
+      skyCtx.fillStyle = '#cbd5e1';
+      skyCtx.fillRect(sx, by - 32, 3, 32);
+      const flutter = Math.round(Math.sin(match.timeSec * 9) * 3);
+      skyCtx.fillStyle = '#f97316';
+      skyCtx.fillRect(sx + 3, by - 31, 9, 6);
+      skyCtx.fillStyle = '#ffffff';
+      skyCtx.fillRect(sx + 12, by - 30 + flutter * 0.4, 7, 5);
+      skyCtx.fillStyle = '#f97316';
+      skyCtx.fillRect(sx + 19, by - 29 + flutter, 6, 4);
+    }
+
+    function drawWorldAvionicsReticles(p, viewX, viewY) {
+      // Mouse-Aim Virtual Cursor Circle
+      if (steerMode === 'MOUSE' && !p.onGround) {
+        const mx = viewX + mouseState.clientX;
+        const my = viewY + mouseState.clientY;
+        skyCtx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+        skyCtx.lineWidth = 2;
+        skyCtx.beginPath();
+        skyCtx.arc(mx, my, 14, 0, Math.PI * 2);
+        skyCtx.stroke();
+      }
+
+      // Nose Boresight Cross & IR Seeker Uncaged Ring
+      const noseX = p.x + Math.cos(p.angle) * 210;
+      const noseY = p.y + Math.sin(p.angle) * 210;
+      skyCtx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      skyCtx.lineWidth = 1.5;
+      skyCtx.beginPath();
+      skyCtx.moveTo(noseX - 6, noseY);
+      skyCtx.lineTo(noseX + 6, noseY);
+      skyCtx.moveTo(noseX, noseY - 6);
+      skyCtx.lineTo(noseX, noseY + 6);
+      skyCtx.stroke();
+
+      if (p.activeWeapon === 'IR' && p.irAmmo > 0 && !p.onGround) {
+        skyCtx.strokeStyle = p.irState === 2 ? '#ef4444' : 'rgba(251, 191, 36, 0.65)';
+        skyCtx.lineWidth = p.irState === 2 ? 2.5 : 1.5;
+        skyCtx.beginPath();
+        skyCtx.arc(noseX, noseY, 44, 0, Math.PI * 2);
+        skyCtx.stroke();
+
+        // Locked IR Heat Diamond on Target!
+        if (p.irLockedTarget) {
+          const tx = p.irLockedTarget.x;
+          const ty = p.irLockedTarget.y;
+          skyCtx.strokeStyle = '#ef4444';
+          skyCtx.lineWidth = 2.5;
+          skyCtx.save();
+          skyCtx.translate(tx, ty);
+          skyCtx.rotate(Math.PI / 4 + match.timeSec * 3);
+          skyCtx.strokeRect(-15, -15, 30, 30);
+          skyCtx.restore();
+        }
+      }
+
+      // ACM Dogfight Radar Cone Lines
+      if (getRadarMode(p) === 'ACM' && !p.onGround) {
+        skyCtx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+        skyCtx.setLineDash([6, 6]);
+        skyCtx.beginPath();
+        skyCtx.moveTo(p.x, p.y);
+        skyCtx.lineTo(p.x + Math.cos(p.angle - 0.27) * 520, p.y + Math.sin(p.angle - 0.27) * 520);
+        skyCtx.moveTo(p.x, p.y);
+        skyCtx.lineTo(p.x + Math.cos(p.angle + 0.27) * 520, p.y + Math.sin(p.angle + 0.27) * 520);
+        skyCtx.stroke();
+        skyCtx.setLineDash([]);
+      }
+
+      // Radar STT Target Lock Box & Lead-Computing Cannon Pipper
+      if (p.radarTarget && p.radarTarget.alive) {
+        const t = p.radarTarget;
+        const distPx = Math.hypot(t.x - p.x, t.y - p.y);
+        const distM = distPx * PX_TO_M;
+
+        skyCtx.strokeStyle = '#34d399';
+        skyCtx.lineWidth = 2;
+        skyCtx.strokeRect(t.x - 22, t.y - 22, 44, 44);
+
+        skyCtx.font = 'bold 11px "JetBrains Mono", monospace';
+        skyCtx.fillStyle = '#6ee7b7';
+        skyCtx.textAlign = 'center';
+        skyCtx.fillText(`STT ${(distM / 1000).toFixed(1)}km`, t.x, t.y + 35);
+
+        // EEGS Gun Lead Pipper inside 1.5km
+        if (distM < 1500) {
+          const tof = distPx / 980;
+          const leadX = t.x + (t.vx - p.vx * 0.35) * tof;
+          const leadY = t.y + (t.vy - p.vy * 0.35) * tof + 0.5 * 45 * tof * tof;
+
+          skyCtx.strokeStyle = '#fde047';
+          skyCtx.lineWidth = 1.5;
+          skyCtx.beginPath();
+          skyCtx.moveTo(t.x, t.y);
+          skyCtx.lineTo(leadX, leadY);
+          skyCtx.stroke();
+
+          skyCtx.beginPath();
+          skyCtx.arc(leadX, leadY, 9, 0, Math.PI * 2);
+          skyCtx.stroke();
+        }
+      }
+    }
+
+    function drawOffscreenIndicators(viewX, viewY) {
+      const cx = viewX + screenW / 2;
+      const cy = viewY + screenH / 2;
+      const pad = 34;
+
+      for (const p of planes) {
+        if (!p.alive || p.abandoned || p.isPlayer) continue;
+        if (p.x >= viewX + 10 && p.x <= viewX + screenW - 10 && p.y >= viewY + 10 && p.y <= viewY + screenH - 10) {
+          continue;
+        }
+        const ang = Math.atan2(p.y - cy, p.x - cx);
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        const tx = Math.abs(cos) > 0.001 ? ((cos > 0 ? screenW / 2 - pad : -screenW / 2 + pad) / cos) : Infinity;
+        const ty = Math.abs(sin) > 0.001 ? ((sin > 0 ? screenH / 2 - pad : -screenH / 2 + pad) / sin) : Infinity;
+        const k = Math.min(Math.abs(tx), Math.abs(ty));
+        const sx = screenW / 2 + cos * k;
+        const sy = screenH / 2 + sin * k;
+
+        skyCtx.save();
+        skyCtx.translate(sx, sy);
+        skyCtx.rotate(ang);
+        skyCtx.fillStyle = p.team === 'blue' ? '#38bdf8' : (p === (playerPlane && playerPlane.radarTarget) ? '#4ade80' : '#fb7185');
+        skyCtx.beginPath();
+        skyCtx.moveTo(10, 0);
+        skyCtx.lineTo(-7, -6);
+        skyCtx.lineTo(-4, 0);
+        skyCtx.lineTo(-7, 6);
+        skyCtx.closePath();
+        skyCtx.fill();
+        skyCtx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 15. CRT RADAR SCOPE, RWR SCOPE & AVIONICS HUD RENDERERS
+    // =========================================================================
+    function renderRadarAndRWR(dt) {
+      if (gameState !== 'PLAYING') return;
+
+      const rw = radarCanvas.width;
+      const rh = radarCanvas.height;
+      radarCtx.fillStyle = '#031107';
+      radarCtx.fillRect(0, 0, rw, rh);
+
+      const p = playerPlane && playerPlane.alive && !playerPlane.abandoned ? playerPlane : null;
+      const mode = p ? getRadarMode(p) : 'OFF';
+      const maxRangeM = RADAR_RANGES[radarRangeIdx];
+
+      document.getElementById('radar-mode-txt').textContent = mode;
+
+      const ox = rw / 2;
+      const oy = rh - 14;
+      const maxR = rh - 26;
+
+      // Range rings
+      radarCtx.strokeStyle = 'rgba(16, 185, 129, 0.25)';
+      radarCtx.lineWidth = 1;
+      [0.33, 0.66, 1.0].forEach((f) => {
+        radarCtx.beginPath();
+        radarCtx.arc(ox, oy, maxR * f, -Math.PI + 0.35, -0.35);
+        radarCtx.stroke();
+      });
+
+      if (!p || mode === 'OFF') {
+        radarCtx.fillStyle = '#34d399';
+        radarCtx.font = '16px "VT323", monospace';
+        radarCtx.textAlign = 'center';
+        radarCtx.fillText(p && p.comp.radar < 0.22 ? 'RADAR DAMAGED' : 'RADAR STANDBY [OFF]', ox, rh / 2);
+        document.getElementById('radar-stt-strip').firstElementChild.textContent =
+          p && p.comp.radar < 0.22 ? 'RADOME OFFLINE' : 'EMCON SILENT [PRESS V]';
+        document.getElementById('radar-clutter-flag').textContent = '';
+      } else {
+        const coneHalf = mode === 'ACM' ? (16 * Math.PI / 180) : (mode === 'PD' ? (52 * Math.PI / 180) : (60 * Math.PI / 180));
+
+        // Cone boundary lines (up on scope = aircraft nose!)
+        radarCtx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
+        radarCtx.beginPath();
+        radarCtx.moveTo(ox, oy);
+        radarCtx.lineTo(ox + Math.sin(-coneHalf) * maxR, oy - Math.cos(-coneHalf) * maxR);
+        radarCtx.moveTo(ox, oy);
+        radarCtx.lineTo(ox + Math.sin(coneHalf) * maxR, oy - Math.cos(coneHalf) * maxR);
+        radarCtx.stroke();
+
+        // Oscillating Phosphor Sweep Bar
+        match.radarSweepPhase += dt * (mode === 'ACM' ? 7.5 : 3.2);
+        const sweepAz = Math.sin(match.radarSweepPhase) * coneHalf;
+        radarCtx.strokeStyle = 'rgba(110, 231, 183, 0.85)';
+        radarCtx.lineWidth = 1.5;
+        radarCtx.beginPath();
+        radarCtx.moveTo(ox, oy);
+        radarCtx.lineTo(ox + Math.sin(sweepAz) * maxR, oy - Math.cos(sweepAz) * maxR);
+        radarCtx.stroke();
+
+        // Ground Clutter Speckle if in SRC mode & nose pitched downward or low altitude
+        const noseLookingDown = Math.sin(p.angle) > 0.16 || p.y > BASE_Y - 360;
+        let clutterActive = false;
+        if (mode === 'SRC' && noseLookingDown) {
+          clutterActive = true;
+          radarCtx.fillStyle = 'rgba(16, 185, 129, 0.35)';
+          for (let k = 0; k < 28; k++) {
+            const az = (Math.random() * 2 - 1) * coneHalf;
+            const rr = (0.35 + Math.random() * 0.62) * maxR;
+            radarCtx.fillRect(ox + Math.sin(az) * rr, oy - Math.cos(az) * rr, 2, 2);
+          }
+        }
+
+        // Chaff Returns on Non-PD Radar
+        if (mode !== 'PD') {
+          radarCtx.fillStyle = '#6ee7b7';
+          for (const cm of countermeasures) {
+            if (cm.type !== 'chaff') continue;
+            const dx = cm.x - p.x;
+            const dy = cm.y - p.y;
+            const distM = Math.hypot(dx, dy) * PX_TO_M;
+            if (distM > maxRangeM) continue;
+            const relAz = wrapAngle(Math.atan2(dy, dx) - p.angle);
+            if (Math.abs(relAz) <= coneHalf) {
+              const rr = (distM / maxRangeM) * maxR;
+              radarCtx.fillRect(ox + Math.sin(relAz) * rr - 2, oy - Math.cos(relAz) * rr - 2, 4, 4);
+            }
+          }
+        }
+
+        // Aircraft Radar Contacts
+        for (const other of planes) {
+          if (other === p || !other.alive) continue;
+          const dx = other.x - p.x;
+          const dy = other.y - p.y;
+          const distM = Math.hypot(dx, dy) * PX_TO_M;
+          if (distM > maxRangeM) continue;
+
+          if (other.team === p.team) {
+            // Friendly IFF blip inside cone
+            const relAz = wrapAngle(Math.atan2(dy, dx) - p.angle);
+            if (Math.abs(relAz) <= coneHalf && hasLineOfSight(p.x, p.y, other.x, other.y)) {
+              const rr = (distM / maxRangeM) * maxR;
+              const bx = ox + Math.sin(relAz) * rr;
+              const by = oy - Math.cos(relAz) * rr;
+              radarCtx.strokeStyle = '#38bdf8';
+              radarCtx.beginPath();
+              radarCtx.arc(bx, by, 3, 0, Math.PI * 2);
+              radarCtx.stroke();
+            }
+            continue;
+          }
+
+          const det = evaluateRadarDetection(p, other);
+          if (!det.detected) continue;
+
+          const relAz = wrapAngle(det.losAngle - p.angle);
+          const rr = (det.distM / maxRangeM) * maxR;
+          const bx = ox + Math.sin(relAz) * rr;
+          const by = oy - Math.cos(relAz) * rr;
+
+          radarCtx.fillStyle = '#4ade80';
+          radarCtx.fillRect(bx - 4, by - 2, 8, 4);
+
+          if (p.radarTarget === other) {
+            radarCtx.strokeStyle = '#fde047';
+            radarCtx.lineWidth = 1.5;
+            radarCtx.strokeRect(bx - 7, by - 7, 14, 14);
+          }
+        }
+
+        // STT Digital Readout Strip
+        const sttSpan = document.getElementById('radar-stt-strip').firstElementChild;
+        const flagSpan = document.getElementById('radar-clutter-flag');
+        flagSpan.textContent = mode === 'PD' ? 'PD-FLT' : (clutterActive ? 'CLUTTER' : '');
+
+        if (p.radarTarget && p.radarTarget.alive) {
+          const t = p.radarTarget;
+          const dx = t.x - p.x;
+          const dy = t.y - p.y;
+          const distPx = Math.max(1, Math.hypot(dx, dy));
+          const distKm = ((distPx * PX_TO_M) / 1000).toFixed(1);
+          const closure = Math.round(-((t.vx - p.vx) * (dx / distPx) + (t.vy - p.vy) * (dy / distPx)) * 2.1);
+          sttSpan.textContent = `STT ${t.def.code} ${distKm}km Vc:${closure >= 0 ? '+' : ''}${closure}`;
+        } else {
+          sttSpan.textContent = mode === 'ACM' ? 'ACM AUTO-SCAN...' : 'NO LOCK [PRESS R]';
+        }
+      }
+
+      // Render Circular Azimuthal RWR Scope (Top-Left)
+      const w = rwrCanvas.width;
+      const h = rwrCanvas.height;
+      const rcx = w / 2;
+      const rcy = h / 2;
+      rwrCtx.fillStyle = '#031107';
+      rwrCtx.fillRect(0, 0, w, h);
+
+      rwrCtx.strokeStyle = 'rgba(16, 185, 129, 0.3)';
+      rwrCtx.lineWidth = 1;
+      rwrCtx.beginPath();
+      rwrCtx.arc(rcx, rcy, 18, 0, Math.PI * 2);
+      rwrCtx.arc(rcx, rcy, 38, 0, Math.PI * 2);
+      rwrCtx.stroke();
+
+      // Center aircraft cross (12 o'clock = straight ahead of nose)
+      rwrCtx.strokeStyle = '#34d399';
+      rwrCtx.beginPath();
+      rwrCtx.moveTo(rcx - 5, rcy);
+      rwrCtx.lineTo(rcx + 5, rcy);
+      rwrCtx.moveTo(rcx, rcy - 6);
+      rwrCtx.lineTo(rcx, rcy + 4);
+      rwrCtx.stroke();
+
+      const tag = document.getElementById('rwr-status-tag');
+      if (!p || p.rwrState === 0) {
+        tag.textContent = 'CLEAR';
+        tag.className = 'text-emerald-300';
+      } else {
+        if (p.rwrState === 3) {
+          tag.textContent = 'LAUNCH!';
+          tag.className = 'text-rose-400 blink-alert';
+        } else if (p.rwrState === 2) {
+          tag.textContent = 'LOCK';
+          tag.className = 'text-amber-300 blink-alert';
+        } else {
+          tag.textContent = 'SCAN';
+          tag.className = 'text-emerald-300';
+        }
+
+        for (const c of p.rwrContacts) {
+          const rad = c.distNorm * 38;
+          const tx = rcx + Math.sin(c.relBearing) * rad;
+          const ty = rcy - Math.cos(c.relBearing) * rad;
+
+          if (c.status === 'MSL') {
+            rwrCtx.strokeStyle = '#fb7185';
+            rwrCtx.setLineDash([3, 2]);
+            rwrCtx.beginPath();
+            rwrCtx.moveTo(rcx, rcy);
+            rwrCtx.lineTo(tx, ty);
+            rwrCtx.stroke();
+            rwrCtx.setLineDash([]);
+            rwrCtx.fillStyle = '#fb7185';
+          } else if (c.status === 'LOCK') {
+            rwrCtx.strokeStyle = '#facc15';
+            rwrCtx.beginPath();
+            rwrCtx.moveTo(rcx, rcy);
+            rwrCtx.lineTo(tx, ty);
+            rwrCtx.stroke();
+            rwrCtx.fillStyle = '#fde047';
+          } else {
+            rwrCtx.fillStyle = '#4ade80';
+          }
+
+          rwrCtx.font = 'bold 9px "JetBrains Mono", monospace';
+          rwrCtx.textAlign = 'center';
+          rwrCtx.textBaseline = 'middle';
+          rwrCtx.fillText(c.code, tx, ty);
+        }
+      }
+    }
+
+    function updateFlightHUD(dt) {
+      if (gameState !== 'PLAYING') return;
+
+      const p = playerPlane;
+      const activeJet = p && p.alive && !p.abandoned;
+
+      // Telemetry Panel
+      const thrEl = document.getElementById('hud-thr');
+      if (activeJet) {
+        const thr = Math.round(p.throttle);
+        thrEl.textContent = thr > 100 ? `WEP ${thr}%` : `${thr}%`;
+        thrEl.className = thr > 100 ? 'font-extrabold text-orange-400' : 'font-extrabold text-white';
+
+        const iasKmh = Math.round(p.speed * 2.1);
+        document.getElementById('hud-ias').textContent = `${iasKmh} km/h`;
+
+        const altM = Math.max(0, Math.round((BASES.blue.y - 11 - p.y) * PX_TO_M));
+        document.getElementById('hud-alt').textContent = `${altM} m`;
+
+        const gEl = document.getElementById('hud-g');
+        gEl.textContent = `${p.gLoad.toFixed(1)} G`;
+        gEl.className = Math.abs(p.gLoad) > 6.5 ? 'font-bold text-rose-400' : 'font-bold text-emerald-300';
+
+        document.getElementById('hud-gun').textContent = p.gunAmmo;
+        document.getElementById('hud-ir').textContent = p.irAmmo;
+        document.getElementById('hud-sarh').textContent = p.sarhAmmo;
+        document.getElementById('hud-cm').textContent = p.cmAmmo;
+
+        const rowIr = document.getElementById('row-ir');
+        const rowSarh = document.getElementById('row-sarh');
+        const pill = document.getElementById('hud-weapon-pill');
+
+        if (p.activeWeapon === 'IR') {
+          rowIr.className = 'flex justify-between gap-2 px-1 rounded bg-amber-500/25 border border-amber-400/60';
+          rowSarh.className = 'flex justify-between gap-2 px-1 rounded';
+          rowIr.firstElementChild.textContent = '►IR AIM-9';
+          rowSarh.firstElementChild.textContent = 'SARH AIM-7';
+          pill.textContent = p.irSunGlare
+            ? 'IR SEEKER: SUN GLARE HAZARD! [Q swap • X fire]'
+            : (p.irState === 2 ? 'AIM-9P IR: SOLID HEAT LOCK! [PRESS X TO FIRE]' : 'ACTIVE: AIM-9P IR HEATSEEKER [Q swap • X fire]');
+          pill.className = p.irState === 2
+            ? 'bg-rose-950/90 border border-rose-400 px-3 py-0.5 rounded text-[11px] font-bold text-rose-200'
+            : 'bg-slate-950/80 border border-amber-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-amber-300';
+        } else {
+          rowIr.className = 'flex justify-between gap-2 px-1 rounded';
+          rowSarh.className = 'flex justify-between gap-2 px-1 rounded bg-emerald-500/25 border border-emerald-400/60';
+          rowIr.firstElementChild.textContent = 'IR AIM-9';
+          rowSarh.firstElementChild.textContent = '►SARH AIM-7';
+          pill.textContent = p.radarTarget
+            ? 'AIM-7B SARH: STT RADAR LOCKED — READY! [PRESS X]'
+            : 'ACTIVE: AIM-7B SARH [LOCK TARGET WITH R FIRST]';
+          pill.className = 'bg-slate-950/80 border border-emerald-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-emerald-300';
+        }
+
+        // Paper-Doll Damage SVG
+        const colorFor = (val) => (val >= 0.75 ? '#4ade80' : val >= 0.45 ? '#facc15' : val >= 0.22 ? '#fb923c' : '#ef4444');
+        document.getElementById('doll-radar').setAttribute('fill', colorFor(p.comp.radar));
+        document.getElementById('doll-wings').setAttribute('fill', colorFor(p.comp.wings));
+        document.getElementById('doll-engine').setAttribute('fill', colorFor(p.comp.engine));
+        document.getElementById('doll-tail').setAttribute('fill', colorFor(p.comp.tail));
+        document.getElementById('doll-name').textContent = p.def.name;
+        const hpPct = Math.max(0, Math.round((p.hp / p.hpMax) * 100));
+        document.getElementById('doll-hp').textContent = `${hpPct}%`;
+
+        const noteEl = document.getElementById('doll-note');
+        if (p.comp.radar < 0.22) {
+          noteEl.textContent = 'RADAR OFFLINE!';
+          noteEl.className = 'text-rose-400 font-bold';
+        } else if (p.comp.engine < 0.6) {
+          noteEl.textContent = 'ENGINE THRUST LOSS';
+          noteEl.className = 'text-amber-300';
+        } else if (p.comp.wings < 0.6) {
+          noteEl.textContent = 'WING LIFT REDUCED';
+          noteEl.className = 'text-amber-300';
+        } else if (hpPct < 100) {
+          noteEl.textContent = 'LAND TO REPAIR';
+          noteEl.className = 'text-sky-300';
+        } else {
+          noteEl.textContent = 'ALL SYSTEMS OK';
+          noteEl.className = 'text-emerald-300';
+        }
+      } else if (playerPilot && playerPilot.alive) {
+        thrEl.textContent = 'CHUTE';
+        document.getElementById('doll-note').textContent = playerPilot.onGround ? 'SPRINTING TO BARN!' : 'PARACHUTING...';
+        document.getElementById('doll-note').className = 'text-amber-300 font-bold';
+      }
+
+      // Scoreboard Labels
+      const leftEl = document.getElementById('hud-score-left');
+      const modeEl = document.getElementById('hud-mode-label');
+      const rightEl = document.getElementById('hud-score-right');
+
+      if (selectedMode === 'dogfight') {
+        leftEl.textContent = `BLUE: ${match.blueScore}/15`;
+        modeEl.textContent = '4v4 SQUADRON';
+        rightEl.textContent = `RED: ${match.redScore}/15`;
+      } else if (selectedMode === 'duel') {
+        leftEl.textContent = `YOU: ${match.blueScore}/3`;
+        modeEl.textContent = '1v1 ACE DUEL';
+        rightEl.textContent = `ACE: ${match.redScore}/3`;
+      } else if (selectedMode === 'survival') {
+        leftEl.textContent = `KILLS: ${match.blueScore}`;
+        modeEl.textContent = `WAVE ${match.wave}`;
+        rightEl.textContent = `JETS: ${match.playerLives}`;
+      } else {
+        leftEl.textContent = `STEP ${match.academyStep}/4`;
+        modeEl.textContent = 'RADAR ACADEMY';
+        rightEl.textContent = 'TRAINING';
+      }
+
+      // Dynamic Critical Alert Banner (Inbound Missile > Stall > Runway Service)
+      const alertEl = document.getElementById('hud-alert-banner');
+      const inboundMsl = activeJet && missiles.some((m) => m.team !== p.team && m.target === p && !m.lostLock);
+
+      if (inboundMsl) {
+        alertEl.textContent = '⚠ MISSILE INBOUND! BREAK & POP FLARES/CHAFF [F]! ⚠';
+        alertEl.className = 'font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center bg-rose-950/95 border-rose-400 text-rose-200 blink-alert';
+      } else if (activeJet && p.stalling && !p.onGround) {
+        alertEl.textContent = 'STALL WARNING — LOWER NOSE & INCREASE THRUST!';
+        alertEl.className = 'font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center bg-amber-950/95 border-amber-400 text-amber-200 blink-alert';
+      } else if (activeJet && p.onGround) {
+        alertEl.textContent = 'ON BLUE RUNWAY — HOLD ↑ + ←/→ TO TAKE OFF';
+        alertEl.className = 'font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center bg-sky-950/90 border-sky-400 text-sky-200';
+      } else if (playerPilot && playerPilot.alive && playerPilot.onGround) {
+        alertEl.textContent = 'RUNNING TO HANGAR BARN — PRESS [ENTER] FOR QUICK FERRY!';
+        alertEl.className = 'font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center bg-emerald-950/90 border-emerald-400 text-emerald-200';
+      } else {
+        alertEl.classList.add('hidden');
+      }
+
+      // Update Continuous Web Audio Synthesizer
+      audio.updateContinuous(
+        activeJet && !isPausedForHelp,
+        activeJet ? p.throttle : 0,
+        activeJet ? p.def.isJet : true,
+        activeJet ? p.irState : 0,
+        activeJet ? p.rwrState : 0,
+        dt,
+        match.timeSec
+      );
+    }
+
+    // =========================================================================
+    // 16. KEYBOARD, MOUSE & TOUCH INPUT BINDINGS
+    // =========================================================================
+    function toggleHelpModal(forceOpen = null) {
+      const modal = document.getElementById('help-modal');
+      const willOpen = forceOpen !== null ? forceOpen : modal.classList.contains('hidden');
+      if (willOpen) {
+        modal.classList.remove('hidden');
+        isPausedForHelp = true;
+      } else {
+        modal.classList.add('hidden');
+        isPausedForHelp = false;
+      }
+    }
+
+    function toggleAudioLabel() {
+      audio.init();
+      const muted = audio.toggleMute();
+      document.getElementById('menu-sfx-label').textContent = muted ? 'OFF' : 'ON';
+      document.getElementById('btn-hud-sfx').textContent = muted ? 'SFX:OFF' : 'SFX';
+    }
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        if (gameState === 'PLAYING') e.preventDefault();
+      }
+
+      if (e.code === 'KeyH') {
+        toggleHelpModal();
+        return;
+      }
+      if (e.code === 'Escape') {
+        if (isPausedForHelp) {
+          toggleHelpModal(false);
+        } else if (gameState === 'PLAYING' || gameState === 'GAMEOVER') {
+          audio.updateContinuous(false, 0, true, 0, 0, 0.016, match.timeSec);
+          startMenuBackgroundBattle();
+        }
+        return;
+      }
+
+      if (gameState !== 'PLAYING' || isPausedForHelp) return;
+
+      if (e.code === 'KeyM') toggleSteerMode();
+      else if (e.code === 'KeyR') lockOrCycleRadarTarget(playerPlane);
+      else if (e.code === 'KeyV') cyclePlayerRadarMode();
+      else if (e.code === 'Slash' || e.code === 'BracketLeft' || e.code === 'BracketRight') cycleRadarRange();
+      else if (e.code === 'KeyQ') swapPlayerWeapon();
+      else if (e.code === 'KeyX') fireMissile(playerPlane, null);
+      else if (e.code === 'KeyZ') fireMissile(playerPlane, 'IR');
+      else if (e.code === 'KeyE') fireMissile(playerPlane, 'SARH');
+      else if (e.code === 'KeyF') deployCountermeasures(playerPlane);
+      else if (e.code === 'KeyC') ejectPilot(playerPlane);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      mouseState.clientX = e.clientX;
+      mouseState.clientY = e.clientY;
+    });
+    skyCanvas.addEventListener('mousedown', (e) => {
+      if (e.button === 0) mouseState.down = true;
+    });
+    window.addEventListener('mouseup', () => {
+      mouseState.down = false;
+    });
+
+    // Menu & HUD Button Listeners
+    document.getElementById('btn-menu-audio').addEventListener('click', toggleAudioLabel);
+    document.getElementById('btn-hud-sfx').addEventListener('click', toggleAudioLabel);
+    document.getElementById('btn-menu-mouse').addEventListener('click', toggleSteerMode);
+    document.getElementById('btn-hud-steer').addEventListener('click', toggleSteerMode);
+    document.getElementById('btn-menu-help').addEventListener('click', () => toggleHelpModal(true));
+    document.getElementById('btn-hud-help').addEventListener('click', () => toggleHelpModal(true));
+    document.getElementById('btn-close-help').addEventListener('click', () => toggleHelpModal(false));
+    document.getElementById('btn-help-ok').addEventListener('click', () => toggleHelpModal(false));
+
+    document.getElementById('btn-hud-menu').addEventListener('click', () => {
+      audio.updateContinuous(false, 0, true, 0, 0, 0.016, match.timeSec);
+      startMenuBackgroundBattle();
+    });
+
+    document.getElementById('btn-launch').addEventListener('click', startMission);
+    document.getElementById('btn-rematch').addEventListener('click', startMission);
+    document.getElementById('btn-gameover-menu').addEventListener('click', startMenuBackgroundBattle);
+
+    document.getElementById('btn-radar-mode').addEventListener('click', cyclePlayerRadarMode);
+    document.getElementById('btn-radar-range').addEventListener('click', cycleRadarRange);
+    document.getElementById('btn-radar-lock').addEventListener('click', () => lockOrCycleRadarTarget(playerPlane));
+
+    // Mode Selection Pills
+    document.querySelectorAll('#mode-grid .mode-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#mode-grid .mode-pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedMode = btn.dataset.mode;
+        audio.init();
+        audio.beep(720, 0.05, 0.04, 'square');
+      });
+    });
+
+    // Responsive Touch Pad Bindings
+    function bindHoldButton(id, prop) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const start = (ev) => {
+        ev.preventDefault();
+        isTouchDevice = true;
+        touchState[prop] = true;
+      };
+      const end = (ev) => {
+        ev.preventDefault();
+        touchState[prop] = false;
+      };
+      el.addEventListener('touchstart', start, { passive: false });
+      el.addEventListener('touchend', end, { passive: false });
+      el.addEventListener('touchcancel', end, { passive: false });
+      el.addEventListener('mousedown', start);
+      el.addEventListener('mouseup', end);
+      el.addEventListener('mouseleave', end);
+    }
+
+    bindHoldButton('t-up', 'up');
+    bindHoldButton('t-down', 'down');
+    bindHoldButton('t-ccw', 'ccw');
+    bindHoldButton('t-cw', 'cw');
+    bindHoldButton('t-gun', 'gun');
+
+    const bindTapButton = (id, fn) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        fn();
+      });
+    };
+    bindTapButton('t-lock', () => lockOrCycleRadarTarget(playerPlane));
+    bindTapButton('t-swap', swapPlayerWeapon);
+    bindTapButton('t-flare', () => deployCountermeasures(playerPlane));
+    bindTapButton('t-eject', () => ejectPilot(playerPlane));
+    bindTapButton('t-msl', () => fireMissile(playerPlane, null));
+
+    window.addEventListener('touchstart', () => {
+      isTouchDevice = true;
+      if (gameState === 'PLAYING') {
+        document.getElementById('touch-ui').classList.remove('hidden');
+      }
+    }, { once: true, passive: true });
+
+    // =========================================================================
+    // 17. MAIN ANIMATION LOOP
+    // =========================================================================
+    let lastTimestamp = performance.now();
+
+    function gameLoop(now) {
+      const rawDt = (now - lastTimestamp) / 1000;
+      lastTimestamp = now;
+      const dt = clamp(rawDt || 0.016, 0.001, 0.05);
+
+      if (!isPausedForHelp) {
+        match.timeSec += dt;
+        maintainSquadronSpawns(dt);
+        updatePlanes(dt);
+        updatePilots(dt);
+        updateProjectilesAndMissiles(dt);
+        updateCamera(dt);
+        renderWorld(dt);
+      } else {
+        audio.updateContinuous(false, 0, true, 0, 0, dt, match.timeSec);
+        renderWorld(0);
+      }
+
+      renderRadarAndRWR(isPausedForHelp ? 0 : dt);
+      updateFlightHUD(isPausedForHelp ? 0 : dt);
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Boot Hangar Cards, Live Background Dogfight & Main Loop
+    let initialized = false;
+    function initGame() {
+      if (initialized) return;
+      initialized = true;
+      try {
+        resizeCanvases();
+        renderPlaneCards();
+        startMenuBackgroundBattle();
+        lastTimestamp = performance.now();
+        requestAnimationFrame(gameLoop);
+      } catch (err) {
+        console.error('BIT THUNDER startup error:', err);
+      }
+    }
+
+    window.onload = initGame;
+    if (document.readyState === 'complete') {
+      initGame();
+    }
+  </script>
+</body>
+</html>
