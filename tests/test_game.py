@@ -341,6 +341,28 @@ console.log(JSON.stringify({ maxAsym, srcRes, pdRes, losClear: hasLineOfSight(68
         self.assertEqual(result["srcRes"]["reason"], "CLUTTER")
         self.assertTrue(result["pdRes"]["detected"])
 
+    def test_destroyed_planes_are_pruned_from_pool(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, resetEntities } = await mod('src/state.js');
+const { createPlane } = await mod('src/entities.js');
+const { destroyPlane } = await mod('src/combat.js');
+const { updatePlanes } = await mod('src/physics.js');
+
+resetEntities();
+state.gameState = 'PLAYING';
+state.selectedMode = 'dogfight';
+const p1 = createPlane({ defId: 'sabre', team: 'blue', isPlayer: true, x: 3000, y: 2000, airborne: true });
+const p2 = createPlane({ defId: 'mig21', team: 'red', x: 5000, y: 2000, airborne: true });
+const beforeCount = state.planes.length;
+destroyPlane(p2, p1, 'CANNON');
+updatePlanes(0.016);
+console.log(JSON.stringify({ beforeCount, afterCount: state.planes.length, remainingIds: state.planes.map((p) => p.id) }));
+"""
+        )
+        self.assertEqual(result["beforeCount"], 2)
+        self.assertEqual(result["afterCount"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -273,6 +273,16 @@ export function updatePlanes(dt) {
       updatePlayerRWR(p);
     }
   }
+
+  pruneDestroyedPlanes();
+}
+
+export function pruneDestroyedPlanes() {
+  for (let i = state.planes.length - 1; i >= 0; i--) {
+    if (!state.planes[i].alive) {
+      state.planes.splice(i, 1);
+    }
+  }
 }
 
 export function updatePilots(dt) {
@@ -602,4 +612,6 @@ export function updateProjectilesAndMissiles(dt) {
     pt.x += pt.vx * dt;
     pt.y += pt.vy * dt;
   }
+
+  pruneDestroyedPlanes();
 }
