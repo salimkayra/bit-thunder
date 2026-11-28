@@ -584,9 +584,10 @@ export function updateSeaProjectiles(dt) {
       if (t.target && t.target.alive) {
         const dir = t.target.x >= t.x ? 1 : -1;
         const desiredVx = dir * t.speed;
-        t.vx += (desiredVx - t.vx) * Math.min(1, (t.isHyper ? 4.5 : 1.8) * dt);
+        const turnGain = t.isHyper ? 4.5 : (t.isSubTorp ? 3.2 : 1.8);
+        t.vx += (desiredVx - t.vx) * Math.min(1, turnGain * dt);
         const desiredY = t.target.isSubmarine ? Math.max(SEA_SURFACE_Y + 14, t.target.y) : (SEA_SURFACE_Y + 14);
-        t.vy += ((desiredY - t.y) * 1.6 - t.vy) * Math.min(1, 3.0 * dt);
+        t.vy += ((desiredY - t.y) * 1.8 - t.vy) * Math.min(1, 3.4 * dt);
       }
     } else if (t.target && t.target.alive) {
       const dir = t.target.x >= t.x ? 1 : -1;

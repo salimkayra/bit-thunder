@@ -560,17 +560,20 @@ export function fireShipTorpedo(s) {
   for (let k = 0; k < count; k++) {
     const depthOffset = 22 + k * 14;
     const launchY = s.isSubmarine ? Math.max(SEA_SURFACE_Y + 18, s.y + 4) : (SEA_SURFACE_Y + depthOffset);
+    const subBoost = Boolean(s.isSubmarine);
+    const torpSpeed = isOp ? 620 : (subBoost ? 430 : 245);
     state.torpedoes.push({
       id: state.nextEntityId++,
       team: s.team,
       shooter: s,
       target: (s.radarTarget && s.radarTarget.entityType === 'ship' && s.radarTarget.alive) ? s.radarTarget : null,
+      isSubTorp: subBoost,
       x: s.x + targetDir * (s.hullW * 0.35 + k * 12),
       y: launchY,
-      vx: targetDir * (isOp ? 430 : 235),
+      vx: targetDir * (torpSpeed - 10),
       vy: 0,
-      speed: isOp ? 460 : 245,
-      dmg: isOp ? 300 : 145,
+      speed: torpSpeed,
+      dmg: isOp ? 300 : (subBoost ? 175 : 145),
       isHyper: isOp,
       life: isOp ? 24.0 : 22.0,
       alive: true,
@@ -625,15 +628,15 @@ export function fireSubmarineTVMissile(s) {
     target: s.radarTarget && s.radarTarget.alive ? s.radarTarget : null,
     x: s.x + s.facing * 16,
     y: SEA_SURFACE_Y - 26,
-    vx: Math.cos(initAng) * 420,
-    vy: Math.sin(initAng) * 420,
+    vx: Math.cos(initAng) * 760,
+    vy: Math.sin(initAng) * 760,
     angle: initAng,
-    speed: 480,
-    maxSpeed: 640,
-    accel: 240,
-    turnRate: 3.4,
-    dmg: isOp ? 360 : 225,
-    splash: isOp ? 150 : 95,
+    speed: 780,
+    maxSpeed: 1080,
+    accel: 560,
+    turnRate: 4.8,
+    dmg: isOp ? 360 : 235,
+    splash: isOp ? 150 : 105,
     life: 16.0,
     lostLock: false,
     smokeAcc: 0

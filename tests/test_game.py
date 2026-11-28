@@ -1725,6 +1725,8 @@ updateShips(0.016);
 const surfaceVis = sub.visibilityRatio;
 const tvSurfaceLaunch = fireSubmarineTVMissile(sub);
 const tvMsl = state.activeGuidedMissile;
+const tvSpeed = tvMsl.speed;
+const tvMaxSpeed = tvMsl.maxSpeed;
 const tvAngBefore = tvMsl.angle;
 state.keys['ArrowDown'] = true;
 updateProjectilesAndMissiles(0.1);
@@ -1739,6 +1741,9 @@ updateShips(0.016);
 const subVis = sub.visibilityRatio;
 const tvBlockedSubmerged = !fireSubmarineTVMissile(sub);
 const torpWorksSubmerged = fireShipTorpedo(sub);
+const subTorpSpeed = state.torpedoes[state.torpedoes.length - 1].speed;
+fireShipTorpedo(ddg);
+const ddgTorpSpeed = state.torpedoes[state.torpedoes.length - 1].speed;
 
 // Enemy destroyer at 3000m (> 2km) CANNOT detect submerged sub!
 const detAt3km = evaluateShipRadarDetection(ddg, sub);
@@ -1749,10 +1754,14 @@ const detAt1_5km = evaluateShipRadarDetection(ddg, sub);
 console.log(JSON.stringify({
   surfaceVis,
   tvSurfaceLaunch,
+  tvSpeed,
+  tvMaxSpeed,
   tvSteeredByPlayer,
   subVis,
   tvBlockedSubmerged,
   torpWorksSubmerged,
+  subTorpSpeed,
+  ddgTorpSpeed,
   detAt3kmDetected: detAt3km.detected,
   detAt3kmReason: detAt3km.reason,
   detAt1_5kmDetected: detAt1_5km.detected,
@@ -1763,10 +1772,14 @@ console.log(JSON.stringify({
         )
         self.assertEqual(result["surfaceVis"], 1.0)
         self.assertTrue(result["tvSurfaceLaunch"])
+        self.assertGreaterEqual(result["tvSpeed"], 780)
+        self.assertGreaterEqual(result["tvMaxSpeed"], 1080)
         self.assertTrue(result["tvSteeredByPlayer"])
         self.assertAlmostEqual(result["subVis"], 0.25, places=2)
         self.assertTrue(result["tvBlockedSubmerged"])
         self.assertTrue(result["torpWorksSubmerged"])
+        self.assertGreaterEqual(result["subTorpSpeed"], 430)
+        self.assertGreater(result["subTorpSpeed"], result["ddgTorpSpeed"])
         self.assertFalse(result["detAt3kmDetected"])
         self.assertEqual(result["detAt3kmReason"], "SUBMERGED_DEEP_SONAR_2KM")
         self.assertTrue(result["detAt1_5kmDetected"])
