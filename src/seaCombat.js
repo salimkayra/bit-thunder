@@ -2,7 +2,7 @@
 import { WORLD_W, WORLD_H, clamp } from './constants.js';
 import { SEA_SURFACE_Y, CARRIER_BLUE, SEA_FFA_CALLSIGNS, getShipDef } from './seaConstants.js';
 import { audio } from './audio.js';
-import { state, resetEntities, pushEventToast, recordKillstreakKill, syncKillstreakAffordability, SEA_TOKEN_COSTS } from './state.js';
+import { state, resetEntities, pushEventToast, recordKillstreakKill, syncKillstreakAffordability, SEA_TOKEN_COSTS, getStrikeDifficultyConfig } from './state.js';
 import { createPlane } from './entities.js';
 import { createShip } from './seaEntities.js';
 import { spawnExplosion, endMatch } from './combat.js';
@@ -261,7 +261,7 @@ export function activateSeaTokenVehicle(tier = null) {
     else if (ks.tokens >= SEA_TOKEN_COSTS.seaplane) chosen = 'seaplane';
   }
   if (!chosen || SEA_TOKEN_COSTS[chosen] === undefined) {
-    pushEventToast(`TOKENS: ${ks.tokens} TKN (+5/KILL) • 10=SEAPLANE • 20=INDEPENDENCE X • 30=SEA HAWK [K]`, 'text-slate-300 border-slate-500');
+    pushEventToast(`TOKENS: ${ks.tokens} TKN (+5/KILL) • 10=SEAPLANE • 20=INDEPENDENCE X • 25=SEA HAWK [K]`, 'text-slate-300 border-slate-500');
     return false;
   }
 
@@ -486,18 +486,21 @@ export function spawnSeaFFAShip(slotIdx = 0) {
 
 export function spawnSeaBomberWave(waveNum) {
   state.match.wave = waveNum;
-  const count = Math.min(6, 2 + waveNum);
-  const pool = waveNum === 1 ? ['viper', 'arleigh'] : ['arleigh', 'kraken', 'viper', 'titan'];
+  const diff = getStrikeDifficultyConfig();
+  const count = clamp(2 + waveNum + diff.extraTargets, 2, 8);
+  const pool = waveNum === 1 && diff.id === 'EASY' ? ['viper', 'arleigh'] : ['arleigh', 'kraken', 'viper', 'titan'];
   for (let i = 0; i < count; i++) {
-    createShip({
+    const s = createShip({
       defId: pool[(waveNum + i) % pool.length],
       team: 'red',
       callsign: `FLEET${waveNum}-${i + 1}`,
-      x: clamp(5600 + i * 1650 + (Math.random() - 0.5) * 400, 4200, WORLD_W - 900),
+      x: clamp(5600 + i * 1450 + (Math.random() - 0.5) * 350, 4200, WORLD_W - 900),
       facing: -1
     });
+    s.hp = Math.round(s.hp * diff.enemyHpMult);
+    s.hpMax = s.hp;
   }
-  pushEventToast(`ENEMY TASK FORCE WAVE ${waveNum} (${count} WARSHIPS) SPOTTED!`, 'text-rose-300 border-rose-400');
+  pushEventToast(`ENEMY TASK FORCE WAVE ${waveNum} [${diff.label}] (${count} WARSHIPS) SPOTTED!`, 'text-rose-300 border-rose-400');
 }
 
 export function startSeaMenuBattle() {
@@ -549,6 +552,8 @@ export function startSeaMission() {
   }
 
   if (state.selectedMode === 'sea_bomber') {
+    const diff = getStrikeDifficultyConfig();
+    state.match.playerLives = diff.playerLives;
     state.playerPlane = createPlane({
       defId: state.selectedBomberId,
       team: 'blue',
@@ -560,7 +565,7 @@ export function startSeaMission() {
       airborne: true
     });
     spawnSeaBomberWave(1);
-    pushEventToast('CARRIER STRIKE! BOMB ENEMY FLEET — LAND ON BLUE CARRIER TO REARM!', 'text-amber-300 border-amber-400');
+    pushEventToast(`CARRIER STRIKE [${diff.label}]! BOMB ENEMY FLEET — LAND ON BLUE CARRIER TO REARM!`, 'text-amber-300 border-amber-400');
   } else if (state.selectedMode === 'sea_token_war') {
     state.playerShip = createShip({
       defId: state.selectedShipId,
@@ -595,7 +600,7 @@ export function startSeaMission() {
         facing: -1
       });
     }
-    pushEventToast('🪙 8v8 SEA TOKEN WAR! +5 TOKENS/KILL • [K] MENU: 10=SEAPLANE • 20=INDEPENDENCE X • 30=SEA HAWK!', 'text-amber-300 border-amber-400');
+    pushEventToast('🪙 8v8 SEA TOKEN WAR! +5 TOKENS/KILL • [K] MENU: 10=SEAPLANE • 20=INDEPENDENCE X • 25=SEA HAWK!', 'text-amber-300 border-amber-400');
   } else if (state.selectedMode === 'sea_dogfight') {
     state.playerShip = createShip({
       defId: state.selectedShipId,

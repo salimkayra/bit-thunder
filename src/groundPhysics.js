@@ -2,7 +2,7 @@
 import { WORLD_W, wrapAngle, clamp } from './constants.js';
 import { GROUND_WORLD_W, getGroundTerrainY, getGroundSlope } from './groundConstants.js';
 import { audio } from './audio.js';
-import { state } from './state.js';
+import { state, getStrikeDifficultyConfig } from './state.js';
 import { solvePredictiveBallisticAim } from './ballistics.js';
 import {
   TANK_SHELL_GRAVITY,
@@ -77,7 +77,8 @@ export function spawnArtilleryExplosion(x, y, splashRadius = 200) {
 
 function fireGroundSAM(site, targetPlane) {
   if (!site || !site.alive || !targetPlane || !targetPlane.alive) return;
-  site.samCooldown = 5.5 + Math.random() * 2.8;
+  const diff = getStrikeDifficultyConfig();
+  site.samCooldown = (5.5 + Math.random() * 2.8) * diff.samCdMult;
   const ang = Math.atan2(targetPlane.y - (site.y - 26), targetPlane.x - site.x);
   state.missiles.push({
     id: state.nextEntityId++,
@@ -90,10 +91,10 @@ function fireGroundSAM(site, targetPlane) {
     vx: Math.cos(ang) * 230,
     vy: Math.sin(ang) * 230,
     angle: ang,
-    speed: 420,
-    maxSpeed: 740,
+    speed: Math.round(420 * (0.9 + 0.1 * diff.aaRateMult)),
+    maxSpeed: Math.round(740 * (0.9 + 0.1 * diff.aaRateMult)),
     accel: 340,
-    turnRate: 2.65,
+    turnRate: 2.65 * (0.85 + 0.15 * diff.aaRateMult),
     life: 9.0,
     lostLock: false,
     smokeAcc: 0
@@ -105,12 +106,13 @@ function fireGroundSAM(site, targetPlane) {
 
 function fireGroundAAA(site, targetPlane) {
   if (!site || !site.alive || !targetPlane || !targetPlane.alive) return;
-  site.aaCooldown = 0.22 + Math.random() * 0.14;
+  const diff = getStrikeDifficultyConfig();
+  site.aaCooldown = (0.22 + Math.random() * 0.14) / Math.max(0.5, diff.aaRateMult);
   const dist = Math.hypot(targetPlane.x - site.x, targetPlane.y - (site.y - 20));
   const leadT = Math.min(0.9, dist / 980);
   const lx = targetPlane.x + targetPlane.vx * leadT;
   const ly = targetPlane.y + targetPlane.vy * leadT;
-  const ang = Math.atan2(ly - (site.y - 22), lx - site.x) + (Math.random() - 0.5) * 0.14;
+  const ang = Math.atan2(ly - (site.y - 22), lx - site.x) + (Math.random() - 0.5) * (0.14 / Math.max(0.6, diff.aaRateMult));
   state.bullets.push({
     team: site.team,
     owner: site,
@@ -119,7 +121,7 @@ function fireGroundAAA(site, targetPlane) {
     vx: Math.cos(ang) * 960,
     vy: Math.sin(ang) * 960,
     life: 1.8,
-    dmg: 8,
+    dmg: Math.max(4, Math.round(8 * diff.aaDmgMult)),
     isHyper: false
   });
   if (state.gameState === 'PLAYING' && Math.hypot(site.x - state.cam.x, site.y - state.cam.y) < 1600) {

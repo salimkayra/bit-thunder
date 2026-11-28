@@ -596,7 +596,14 @@ export function updateProjectilesAndMissiles(dt) {
       continue;
     }
 
-    if (m.life > 1.5) {
+    if (m.type === 'TV_MSL') {
+      // Smoothly accelerate OR brake TV-guided missile toward its active speed gear (PRECISION / CRUISE / HYPER)!
+      if (m.speed < m.maxSpeed) {
+        m.speed = Math.min(m.maxSpeed, m.speed + m.accel * dt);
+      } else if (m.speed > m.maxSpeed) {
+        m.speed = Math.max(m.maxSpeed, m.speed - 950 * dt);
+      }
+    } else if (m.life > 1.5) {
       m.speed = Math.min(m.maxSpeed, m.speed + m.accel * dt);
     } else {
       m.speed = Math.max(380, m.speed - 95 * dt);

@@ -709,7 +709,12 @@ export function renderSeaWorld(dt) {
     skyCtx.font = 'bold 12px "JetBrains Mono", monospace';
     skyCtx.fillStyle = '#4ade80';
     skyCtx.textAlign = 'center';
-    skyCtx.fillText('📺 TV-GUIDED MISSILE CAM — STEER WITH ↑↓←→ / WASD', cx, cy - 98);
+    const tvSpdTag = state.activeGuidedMissile.speedMode || 'CRUISE';
+    skyCtx.fillText(
+      `📺 TV-GUIDED CAM • SPEED: ${tvSpdTag} (${Math.round(state.activeGuidedMissile.speed)}) • [Q / SPC / 1-3] SPEED • ↑↓←→ STEER`,
+      cx,
+      cy - 98
+    );
     skyCtx.restore();
   }
 

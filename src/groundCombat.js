@@ -8,7 +8,7 @@ import {
   TANK_FFA_CALLSIGNS
 } from './groundConstants.js';
 import { audio } from './audio.js';
-import { state, resetEntities, pushEventToast, recordKillstreakKill, syncKillstreakAffordability, TOKEN_COSTS, TOKENS_PER_KILL } from './state.js';
+import { state, resetEntities, pushEventToast, recordKillstreakKill, syncKillstreakAffordability, TOKEN_COSTS, TOKENS_PER_KILL, getStrikeDifficultyConfig } from './state.js';
 import { getTankDef } from './groundConstants.js';
 import { createPlane } from './entities.js';
 import { createTank, createGroundTarget } from './groundEntities.js';
@@ -503,7 +503,8 @@ export function handleGroundAcademyKill(victim, killer, weaponLabel) {
 // =========================================================================
 export function spawnConvoyWave(waveNum) {
   state.match.wave = waveNum;
-  const truckCount = Math.min(7, 4 + waveNum);
+  const diff = getStrikeDifficultyConfig();
+  const truckCount = clamp(4 + waveNum + Math.max(0, diff.extraTargets), 4, 8);
   const startX = 6400;
   for (let i = 0; i < truckCount; i++) {
     createGroundTarget({
@@ -511,10 +512,10 @@ export function spawnConvoyWave(waveNum) {
       team: 'red',
       callsign: `SUPPLY-${i + 1}`,
       x: startX + i * 320,
-      hp: 110,
+      hp: Math.round(110 * diff.enemyHpMult),
       width: 56,
       height: 26,
-      moveSpeed: 54,
+      moveSpeed: Math.round(54 * (0.85 + 0.15 * diff.aaRateMult)),
       facing: 1,
       isPrimaryObjective: true
     });
@@ -525,7 +526,7 @@ export function spawnConvoyWave(waveNum) {
     team: 'red',
     callsign: 'ESCORT-AA1',
     x: startX - 240,
-    hp: 120,
+    hp: Math.round(120 * diff.enemyHpMult),
     width: 54,
     height: 28,
     moveSpeed: 54,
@@ -538,7 +539,7 @@ export function spawnConvoyWave(waveNum) {
     team: 'red',
     callsign: 'ESCORT-AA2',
     x: startX + truckCount * 320,
-    hp: 120,
+    hp: Math.round(120 * diff.enemyHpMult),
     width: 54,
     height: 28,
     moveSpeed: 54,
@@ -547,8 +548,8 @@ export function spawnConvoyWave(waveNum) {
     hasAA: true
   });
 
-  // Airborne Fighter Escorts attacking the player bomber!
-  const escortCount = Math.min(3, 1 + Math.floor((waveNum + 1) / 2));
+  // Airborne Fighter Escorts attacking the player bomber (scales with mission difficulty!)
+  const escortCount = clamp(1 + Math.floor((waveNum + 1) / 2) + diff.extraEscorts, 1, 5);
   for (let e = 0; e < escortCount; e++) {
     const f = createPlane({
       defId: e % 2 === 0 ? 'sabre' : 'mig21',
@@ -559,28 +560,37 @@ export function spawnConvoyWave(waveNum) {
       angle: Math.PI,
       airborne: true
     });
-    f.sarhAmmo = 0;
-    f.irAmmo = 2;
+    f.hp = Math.round(f.hp * diff.enemyHpMult);
+    f.hpMax = f.hp;
+    f.sarhAmmo = diff.id === 'ACE' ? 1 : 0;
+    f.irAmmo = diff.id === 'EASY' ? 1 : 2;
   }
 
-  pushEventToast(`CONVOY WAVE ${waveNum}: ${truckCount} SUPPLY TRUCKS + FIGHTER ESCORTS!`, 'text-amber-300 border-amber-400');
+  pushEventToast(`CONVOY WAVE ${waveNum} [${diff.label}]: ${truckCount} SUPPLY TRUCKS + ${escortCount} FIGHTER ESCORTS!`, 'text-amber-300 border-amber-400');
 }
 
 export function spawnEnemyBaseTargets() {
+  const diff = getStrikeDifficultyConfig();
   const bx = GROUND_RED_BASE.x1;
-  // 5 Primary Base Bombing Structures
-  createGroundTarget({ kind: 'bunker', team: 'red', callsign: 'WEST BUNKER', x: bx + 220, hp: 180, width: 78, height: 34, isPrimaryObjective: true });
-  createGroundTarget({ kind: 'depot', team: 'red', callsign: 'FUEL DEPOT', x: bx + 540, hp: 160, width: 84, height: 38, isPrimaryObjective: true });
-  createGroundTarget({ kind: 'hq', team: 'red', callsign: 'COMMAND HQ', x: bx + 920, hp: 240, width: 96, height: 48, isPrimaryObjective: true });
-  createGroundTarget({ kind: 'radar_site', team: 'red', callsign: 'AIRBASE RADAR', x: bx + 1280, hp: 160, width: 70, height: 46, isPrimaryObjective: true });
-  createGroundTarget({ kind: 'bunker', team: 'red', callsign: 'EAST HANGAR', x: bx + 1620, hp: 190, width: 88, height: 40, isPrimaryObjective: true });
+  // 5 Primary Base Bombing Structures (HP scales with difficulty)
+  createGroundTarget({ kind: 'bunker', team: 'red', callsign: 'WEST BUNKER', x: bx + 220, hp: Math.round(180 * diff.enemyHpMult), width: 78, height: 34, isPrimaryObjective: true });
+  createGroundTarget({ kind: 'depot', team: 'red', callsign: 'FUEL DEPOT', x: bx + 540, hp: Math.round(160 * diff.enemyHpMult), width: 84, height: 38, isPrimaryObjective: true });
+  createGroundTarget({ kind: 'hq', team: 'red', callsign: 'COMMAND HQ', x: bx + 920, hp: Math.round(240 * diff.enemyHpMult), width: 96, height: 48, isPrimaryObjective: true });
+  createGroundTarget({ kind: 'radar_site', team: 'red', callsign: 'AIRBASE RADAR', x: bx + 1280, hp: Math.round(160 * diff.enemyHpMult), width: 70, height: 46, isPrimaryObjective: true });
+  createGroundTarget({ kind: 'bunker', team: 'red', callsign: 'EAST HANGAR', x: bx + 1620, hp: Math.round(190 * diff.enemyHpMult), width: 88, height: 40, isPrimaryObjective: true });
 
   // Anti-Air Defense Net: SAM Missile Launchers + Anti-Air Flak Guns!
-  createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: 'AAA-WEST', x: bx - 140, hp: 110, width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
-  createGroundTarget({ kind: 'sam_site', team: 'red', callsign: 'SAM-ALPHA', x: bx + 380, hp: 130, width: 56, height: 30, isPrimaryObjective: false, hasSAM: true });
-  createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: 'AAA-CENTER', x: bx + 740, hp: 110, width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
-  createGroundTarget({ kind: 'sam_site', team: 'red', callsign: 'SAM-BRAVO', x: bx + 1120, hp: 130, width: 56, height: 30, isPrimaryObjective: false, hasSAM: true });
-  createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: 'AAA-EAST', x: bx + 1460, hp: 110, width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
+  createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: 'AAA-WEST', x: bx - 140, hp: Math.round(110 * diff.enemyHpMult), width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
+  createGroundTarget({ kind: 'sam_site', team: 'red', callsign: 'SAM-ALPHA', x: bx + 380, hp: Math.round(130 * diff.enemyHpMult), width: 56, height: 30, isPrimaryObjective: false, hasSAM: true });
+  createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: 'AAA-CENTER', x: bx + 740, hp: Math.round(110 * diff.enemyHpMult), width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
+  createGroundTarget({ kind: 'sam_site', team: 'red', callsign: 'SAM-BRAVO', x: bx + 1120, hp: Math.round(130 * diff.enemyHpMult), width: 56, height: 30, isPrimaryObjective: false, hasSAM: true });
+  createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: 'AAA-EAST', x: bx + 1460, hp: Math.round(110 * diff.enemyHpMult), width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
+  if (diff.id === 'HARD' || diff.id === 'ACE') {
+    createGroundTarget({ kind: 'sam_site', team: 'red', callsign: 'SAM-CHARLIE', x: bx + 1780, hp: Math.round(145 * diff.enemyHpMult), width: 56, height: 30, isPrimaryObjective: false, hasSAM: true });
+  }
+  if (diff.id === 'ACE') {
+    createPlane({ defId: 'mig21', team: 'red', callsign: 'BASE-CAP-1', x: bx + 900, y: GROUND_BASE_Y - 1200, angle: Math.PI, airborne: true });
+  }
 }
 
 export function spawnDefendAirWave(waveNum) {
@@ -657,6 +667,8 @@ export function startGroundMission() {
   }
 
   if (state.selectedMode === 'ground_convoy') {
+    const diff = getStrikeDifficultyConfig();
+    state.match.playerLives = diff.playerLives;
     state.playerPlane = createPlane({
       defId: state.selectedBomberId,
       team: 'blue',
@@ -668,8 +680,10 @@ export function startGroundMission() {
       airborne: true
     });
     spawnConvoyWave(1);
-    pushEventToast('CONVOY STRIKE! BOMB RED SUPPLY TRUCKS — WATCH FOR ESCORTS & POP FLARES [F]!', 'text-amber-300 border-amber-400');
+    pushEventToast(`CONVOY STRIKE [${diff.label}]! BOMB RED SUPPLY TRUCKS — WATCH FOR ESCORTS & POP FLARES [F]!`, 'text-amber-300 border-amber-400');
   } else if (state.selectedMode === 'ground_base') {
+    const diff = getStrikeDifficultyConfig();
+    state.match.playerLives = diff.playerLives;
     state.playerPlane = createPlane({
       defId: state.selectedBomberId,
       team: 'blue',
@@ -681,7 +695,7 @@ export function startGroundMission() {
       airborne: true
     });
     spawnEnemyBaseTargets();
-    pushEventToast('BASE BOMBING! DESTROY 5 RED BASE STRUCTURES — DODGE SAM MISSILES & AAA GUNS [F]!', 'text-rose-300 border-rose-400');
+    pushEventToast(`BASE BOMBING [${diff.label}]! DESTROY 5 RED BASE STRUCTURES — DODGE SAM MISSILES & AAA GUNS [F]!`, 'text-rose-300 border-rose-400');
   } else if (state.selectedMode === 'ground_dogfight') {
     state.playerTank = createTank({ defId: state.selectedTankId, team: 'blue', isPlayer: true, callsign: 'ARMOR-1', x: 3400, facing: 1 });
     const blueIds = ['abrams', 'leopard', 'bradley'];

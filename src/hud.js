@@ -5,7 +5,7 @@ import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS, getGroundTerrainY } from '.
 import { HELI_DEFS } from './heliConstants.js';
 import { audio } from './audio.js';
 import { SPRITE_CACHE, SHIP_SPRITE_CACHE, TANK_SPRITE_CACHE, HELI_SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
-import { state } from './state.js';
+import { state, getStrikeDifficultyConfig } from './state.js';
 import { getRadarMode, A10_WARTHOG_DEF } from './entities.js';
 import { evaluateRadarDetection, getRadarConeHalfRad } from './avionics.js';
 import { renderShipRadarAndRWR, updateShipHUD } from './seaRenderer.js';
@@ -25,7 +25,7 @@ export const AIR_MODES = [
 
 export const SEA_MODES = [
   { id: 'sea_bomber', title: '✈ CARRIER BOMBER', color: 'text-orange-300', desc: 'Bomb enemy warships & dodge SAM/CIWS. Land on your Blue Carrier to reload — [C] eject preserved!' },
-  { id: 'sea_token_war', title: '🪙 8v8 SEA TOKEN WAR', color: 'text-yellow-300', desc: '8v8 Fleet War! +5 Tokens/Kill • Press [K] to swap ships or spend: 10=Seaplane • 20=Independence X • 30=Sea Hawk!' },
+  { id: 'sea_token_war', title: '🪙 8v8 SEA TOKEN WAR', color: 'text-yellow-300', desc: '8v8 Fleet War! +5 Tokens/Kill • Press [K] to swap ships or spend: 10=Seaplane • 20=Independence X • 25=Sea Hawk!' },
   { id: 'sea_dogfight', title: '4v4 FLEET BATTLE', color: 'text-amber-300', desc: 'Blue Armada vs Red Armada ship PvP with shells, ASM missiles, torpedoes & Emergency C-RAM [T].' },
   { id: 'sea_ffa', title: 'NAVAL FREE-FOR-ALL', color: 'text-purple-300', desc: '8-warship every-captain-for-himself mayhem with infinite lives!' },
   { id: 'sea_overpowered', title: '⚡ SEA OVERPOWERED', color: 'text-yellow-300', desc: 'ONLY YOU are OP: 5x rail-HE, 4x ASM swarm, 4x hyper torpedoes & ∞ lives!' },
@@ -161,13 +161,28 @@ export function updateMenuTextForTheater() {
     }
   }
 
-  // Artillery & Submarine toggles + Combined Category Picker visibility
+  // Bomber/Strike Difficulty, Artillery & Submarine toggles + Combined Category Picker visibility
+  const btnDiff = document.getElementById('btn-toggle-difficulty');
+  const lblDiff = document.getElementById('lbl-difficulty-toggle');
   const btnArty = document.getElementById('btn-toggle-artillery');
   const lblArty = document.getElementById('lbl-artillery-toggle');
   const btnSub = document.getElementById('btn-toggle-submarines');
   const lblSub = document.getElementById('lbl-submarines-toggle');
   const catBar = document.getElementById('combined-cat-bar');
   const btnCatSea = document.getElementById('btn-cat-sea');
+
+  if (btnDiff) {
+    const showDiff =
+      state.selectedMode === 'sea_bomber' ||
+      state.selectedMode === 'ground_convoy' ||
+      state.selectedMode === 'ground_base' ||
+      state.selectedMode === 'heli_strike';
+    const diffCfg = getStrikeDifficultyConfig();
+    if (showDiff) btnDiff.classList.remove('hidden');
+    else btnDiff.classList.add('hidden');
+    btnDiff.className = `${showDiff ? '' : 'hidden '}btn-retro text-[10px] font-bold px-2.5 py-1 rounded ${diffCfg.btnClass}`;
+    if (lblDiff) lblDiff.textContent = diffCfg.label;
+  }
 
   if (btnArty) {
     if (state.theater === 'GROUND' || state.theater === 'COMBINED') btnArty.classList.remove('hidden');
@@ -993,15 +1008,15 @@ export function updateFlightHUD(dt) {
     rightEl.textContent = `CONVOY: ${convoyLeft}/5`;
   } else if (state.selectedMode === 'sea_bomber') {
     leftEl.textContent = `SUNK: ${state.match.blueScore}`;
-    modeEl.textContent = `FLEET WAVE ${state.match.wave}`;
+    modeEl.textContent = `WAVE ${state.match.wave} • ${state.strikeDifficulty}`;
     rightEl.textContent = `BOMBERS: ${state.match.playerLives}`;
   } else if (state.selectedMode === 'ground_convoy') {
     leftEl.textContent = `TRUCKS: ${state.match.blueScore}`;
-    modeEl.textContent = `CONVOY WAVE ${state.match.wave}`;
+    modeEl.textContent = `CONVOY W${state.match.wave} • ${state.strikeDifficulty}`;
     rightEl.textContent = `JETS: ${state.match.playerLives}`;
   } else if (state.selectedMode === 'ground_base') {
     leftEl.textContent = `TARGETS: ${state.match.blueScore}/5`;
-    modeEl.textContent = 'BASE BOMBING';
+    modeEl.textContent = `BASE • ${state.strikeDifficulty}`;
     rightEl.textContent = `JETS: ${state.match.playerLives}`;
   } else if (state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') {
     leftEl.textContent = `BLUE: ${state.match.blueScore}/30`;

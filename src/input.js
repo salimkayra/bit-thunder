@@ -1,6 +1,6 @@
 // Keyboard, mouse, touch, and menu/HUD input bindings.
 import { audio } from './audio.js';
-import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS } from './state.js';
+import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty } from './state.js';
 import { BOMBER_DEFS, SHIP_DEFS, SUBMARINE_DEFS } from './seaConstants.js';
 import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
 import { HELI_DEFS } from './heliConstants.js';
@@ -14,7 +14,8 @@ import {
   lockOrCycleShipTarget,
   fireShipSecondary,
   deployShipCountermeasures,
-  dropBomberBomb
+  dropBomberBomb,
+  cycleTVMissileSpeed
 } from './seaEntities.js';
 import {
   cycleTankRadarMode,
@@ -506,6 +507,19 @@ export function handleKeyDown(e) {
 
   if (state.gameState !== 'PLAYING' || state.isPausedForHelp) return;
 
+  // Live TV-Guided Missile Speed Selector ([Q], [Space], [1]=Slow Precision, [2]=Cruise, [3]=Supersonic!)
+  if (state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
+    if (code === 'KeyQ' || code === 'Space') {
+      cycleTVMissileSpeed(state.activeGuidedMissile);
+      return;
+    }
+    if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3') {
+      const idx = code === 'Digit1' ? 0 : (code === 'Digit2' ? 1 : 2);
+      cycleTVMissileSpeed(state.activeGuidedMissile, idx);
+      return;
+    }
+  }
+
   if (code === 'KeyM') {
     toggleSteerMode();
   } else if (code === 'Slash' || code === 'BracketLeft' || code === 'BracketRight') {
@@ -606,7 +620,16 @@ export function bindInputs() {
   if (btnHeli) btnHeli.addEventListener('click', () => { audio.init(); audio.beep(640, 0.08, 0.05, 'triangle'); setTheater('HELI'); });
   if (btnCombined) btnCombined.addEventListener('click', () => { audio.init(); audio.beep(880, 0.08, 0.05, 'square'); setTheater('COMBINED'); });
 
-  // Artillery & Submarine Toggles + Combined Category Tabs
+  // Bomber/Strike Difficulty, Artillery & Submarine Toggles + Combined Category Tabs
+  const btnDiff = document.getElementById('btn-toggle-difficulty');
+  if (btnDiff) {
+    btnDiff.addEventListener('click', () => {
+      setStrikeDifficulty();
+      audio.init();
+      audio.beep(760, 0.05, 0.04, 'square');
+      updateMenuTextForTheater();
+    });
+  }
   const btnArty = document.getElementById('btn-toggle-artillery');
   if (btnArty) {
     btnArty.addEventListener('click', () => {
@@ -885,7 +908,15 @@ export function bindInputs() {
     });
   };
   bindTapButton('t-lock', () => (isHeliModeActive() ? lockOrCycleHeliTarget(state.playerHeli) : (isShipModeActive() ? lockOrCycleShipTarget(state.playerShip) : (isTankModeActive() ? lockOrCycleTankTarget(state.playerTank) : lockOrCycleRadarTarget(state.playerPlane)))));
-  bindTapButton('t-swap', () => (isHeliModeActive() ? swapHeliWeapon() : (isShipModeActive() ? swapShipWeapon() : swapPlayerWeapon())));
+  bindTapButton('t-swap', () => {
+    if (state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
+      cycleTVMissileSpeed(state.activeGuidedMissile);
+      return;
+    }
+    if (isHeliModeActive()) swapHeliWeapon();
+    else if (isShipModeActive()) swapShipWeapon();
+    else swapPlayerWeapon();
+  });
   bindTapButton('t-flare', () => (isHeliModeActive() ? deployHeliFlares(state.playerHeli) : (isShipModeActive() ? deployShipCountermeasures(state.playerShip) : (isTankModeActive() ? deployTankFlares(state.playerTank) : deployCountermeasures(state.playerPlane)))));
   bindTapButton('t-eject', () => ejectPilot(state.playerPlane));
   bindTapButton('t-msl', () => (isHeliModeActive() ? fireHeliMissile(state.playerHeli, null) : (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : (isTankModeActive() ? fireTankATGM(state.playerTank) : fireMissile(state.playerPlane, null)))));

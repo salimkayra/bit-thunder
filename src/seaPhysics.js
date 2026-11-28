@@ -2,7 +2,7 @@
 import { WORLD_W, wrapAngle, clamp } from './constants.js';
 import { SEA_SURFACE_Y, SEA_FLOOR_Y, SUBMERGED_VISIBILITY_RATIO } from './seaConstants.js';
 import { audio } from './audio.js';
-import { state, pushEventToast } from './state.js';
+import { state, pushEventToast, getStrikeDifficultyConfig } from './state.js';
 import {
   SHELL_GRAVITY,
   BOMB_GRAVITY,
@@ -23,7 +23,8 @@ import { spawnArtilleryExplosion } from './groundPhysics.js';
 
 function fireNavalSAM(ship, targetPlane) {
   if (!ship || !ship.alive || !targetPlane || !targetPlane.alive) return;
-  ship.samCooldown = 6.8 + Math.random() * 3.2;
+  const diff = state.selectedMode === 'sea_bomber' ? getStrikeDifficultyConfig() : { samCdMult: 1.0, aaRateMult: 1.0 };
+  ship.samCooldown = (6.8 + Math.random() * 3.2) * diff.samCdMult;
   const ang = Math.atan2(targetPlane.y - (ship.y - 34), targetPlane.x - ship.x);
   state.missiles.push({
     id: state.nextEntityId++,
@@ -36,10 +37,10 @@ function fireNavalSAM(ship, targetPlane) {
     vx: Math.cos(ang) * 230,
     vy: Math.sin(ang) * 230,
     angle: ang,
-    speed: 410,
-    maxSpeed: 690,
+    speed: Math.round(410 * (0.9 + 0.1 * diff.aaRateMult)),
+    maxSpeed: Math.round(690 * (0.9 + 0.1 * diff.aaRateMult)),
     accel: 320,
-    turnRate: 2.35,
+    turnRate: 2.35 * (0.85 + 0.15 * diff.aaRateMult),
     life: 8.5,
     lostLock: false,
     smokeAcc: 0
@@ -165,18 +166,19 @@ export function updateShipAI(s, dt) {
       const leadY = bomber.y + bomber.vy * leadT;
       s.aimAngle = Math.atan2(leadY - (s.y - 28), leadX - s.x);
 
-      // Forgiving AA CIWS bursts when bomber dives low inside 1150px
+      const diff = getStrikeDifficultyConfig();
+      // AA CIWS bursts scaled by mission difficulty
       if (dist < 1150 && bomber.y < SEA_SURFACE_Y - 30) {
-        if (Math.random() < 0.22) {
-          fireShipGatling(s, s.aimAngle + (Math.random() - 0.5) * 0.16);
+        if (Math.random() < 0.22 * diff.aaRateMult) {
+          fireShipGatling(s, s.aimAngle + (Math.random() - 0.5) * (0.16 / Math.max(0.6, diff.aaRateMult)));
         }
       }
-      // Occasional AA Flak explosive bursts at medium altitude/range
-      if (dist < 2100 && dist > 550 && s.shellCooldown <= 0 && Math.random() < 0.022) {
+      // AA Flak explosive bursts scaled by mission difficulty
+      if (dist < 2100 && dist > 550 && s.shellCooldown <= 0 && Math.random() < 0.022 * diff.aaRateMult) {
         fireShipCannon(s);
       }
       // Surface-to-Air Missile (SAM) when bomber is radar-locked (stealth planes cannot be radar-locked!)
-      if (!bomber.stealthActive && s.radarTarget === bomber && dist > 1100 && dist < 3900 && s.samCooldown <= 0 && Math.random() < 0.015) {
+      if (!bomber.stealthActive && s.radarTarget === bomber && dist > 1100 && dist < 3900 && s.samCooldown <= 0 && Math.random() < 0.015 * diff.aaRateMult) {
         fireNavalSAM(s, bomber);
       }
     }

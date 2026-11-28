@@ -4,7 +4,7 @@ import { GROUND_BASE_Y, GROUND_BLUE_BASE, getGroundTerrainY, groundTerrainHeight
 import { HELI_DEFS, HELI_FFA_CALLSIGNS, getHeliDef } from './heliConstants.js';
 import { HELI_SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { audio } from './audio.js';
-import { state, resetEntities, pushEventToast, recordKillstreakKill } from './state.js';
+import { state, resetEntities, pushEventToast, recordKillstreakKill, getStrikeDifficultyConfig } from './state.js';
 import { spawnExplosion, endMatch } from './combat.js';
 import { createTank, createGroundTarget } from './groundEntities.js';
 import { registerHeliStreakFactory } from './groundCombat.js';
@@ -662,14 +662,20 @@ export function updateHelicopters(dt) {
 // =========================================================================
 function spawnHeliStrikeWave(waveNum) {
   state.match.wave = waveNum;
-  const tankCount = Math.min(6, 3 + waveNum);
+  const diff = getStrikeDifficultyConfig();
+  const tankCount = clamp(3 + waveNum + diff.extraTargets, 2, 8);
   const pool = ['bradley', 't90m', 'abrams', 'leopard'];
   for (let i = 0; i < tankCount; i++) {
-    createTank({ defId: pool[(waveNum + i) % pool.length], team: 'red', callsign: `ARMOR-${waveNum}-${i + 1}`, x: 6400 + i * 750, facing: -1 });
+    const tk = createTank({ defId: pool[(waveNum + i) % pool.length], team: 'red', callsign: `ARMOR-${waveNum}-${i + 1}`, x: 6400 + i * 680, facing: -1 });
+    tk.hp = Math.round(tk.hp * diff.enemyHpMult);
+    tk.hpMax = tk.hp;
   }
-  createGroundTarget({ kind: 'sam_site', team: 'red', callsign: `SAM-${waveNum}`, x: 8600, hp: 130, width: 56, height: 30, isPrimaryObjective: false, hasSAM: true });
-  createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: `AAA-${waveNum}`, x: 7400, hp: 110, width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
-  pushEventToast(`HELI GROUND STRIKE WAVE ${waveNum}: ${tankCount} ENEMY TANKS + SAM/AAA!`, 'text-amber-300 border-amber-400');
+  createGroundTarget({ kind: 'sam_site', team: 'red', callsign: `SAM-${waveNum}`, x: 8600, hp: Math.round(130 * diff.enemyHpMult), width: 56, height: 30, isPrimaryObjective: false, hasSAM: true });
+  createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: `AAA-${waveNum}`, x: 7400, hp: Math.round(110 * diff.enemyHpMult), width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
+  if (diff.id === 'HARD' || diff.id === 'ACE') {
+    createGroundTarget({ kind: 'sam_site', team: 'red', callsign: `SAM-${waveNum}B`, x: 9800, hp: Math.round(145 * diff.enemyHpMult), width: 56, height: 30, isPrimaryObjective: false, hasSAM: true });
+  }
+  pushEventToast(`HELI GROUND STRIKE WAVE ${waveNum} [${diff.label}]: ${tankCount} ENEMY TANKS + SAM/AAA!`, 'text-amber-300 border-amber-400');
 }
 
 function spawnHeliFFACombatant(slotIdx = 0) {
@@ -740,6 +746,8 @@ export function startHeliMission() {
     for (let i = 0; i < 6; i++) createHelicopter({ defId: redPool[i], team: 'red', callsign: `HOSTILE-H${i + 1}`, x: 6800 + i * 950, y: GROUND_BASE_Y - 580, facing: -1 });
     pushEventToast('⚡ ONLY YOU ARE OP! 5x CHAIN GUN + 4x SWARM + 6x ARMOR! ⚡', 'text-yellow-300 border-yellow-400');
   } else if (state.selectedMode === 'heli_strike') {
+    const diff = getStrikeDifficultyConfig();
+    state.match.playerLives = diff.playerLives;
     state.playerHeli = createHelicopter({ defId: state.selectedHeliId, team: 'blue', isPlayer: true, callsign: 'GUNSHIP-1', x: 2400, y: GROUND_BASE_Y - 540, facing: 1 });
     spawnHeliStrikeWave(1);
   } else if (state.selectedMode === 'heli_academy') {

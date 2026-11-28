@@ -25,6 +25,7 @@ export const state = {
   selectedCombinedCat: 'plane', // 'plane' | 'heli' | 'ground' | 'sea'
   artilleryEnabled: true,
   submarinesEnabled: true,
+  strikeDifficulty: 'NORMAL', // 'EASY' | 'NORMAL' | 'HARD' | 'ACE' for Bomber & Strike missions!
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
@@ -110,8 +111,75 @@ export const TOKEN_COSTS = {
 export const SEA_TOKEN_COSTS = {
   seaplane: 10,
   independence_x: 20,
-  seahawk_plane: 30
+  seahawk_plane: 25
 };
+
+export const STRIKE_DIFFICULTY_ORDER = ['EASY', 'NORMAL', 'HARD', 'ACE'];
+export const STRIKE_DIFFICULTIES = {
+  EASY: {
+    id: 'EASY',
+    label: 'EASY',
+    btnClass: 'bg-emerald-600 text-white',
+    enemyHpMult: 0.72,
+    aaRateMult: 0.55,
+    samCdMult: 1.55,
+    aaDmgMult: 0.6,
+    extraEscorts: 0,
+    extraTargets: -1,
+    playerLives: 5
+  },
+  NORMAL: {
+    id: 'NORMAL',
+    label: 'NORMAL',
+    btnClass: 'bg-sky-600 text-white',
+    enemyHpMult: 1.0,
+    aaRateMult: 1.0,
+    samCdMult: 1.0,
+    aaDmgMult: 1.0,
+    extraEscorts: 0,
+    extraTargets: 0,
+    playerLives: 3
+  },
+  HARD: {
+    id: 'HARD',
+    label: 'HARD',
+    btnClass: 'bg-amber-500 text-slate-950',
+    enemyHpMult: 1.25,
+    aaRateMult: 1.45,
+    samCdMult: 0.7,
+    aaDmgMult: 1.35,
+    extraEscorts: 1,
+    extraTargets: 1,
+    playerLives: 3
+  },
+  ACE: {
+    id: 'ACE',
+    label: 'ACE',
+    btnClass: 'bg-rose-600 text-white',
+    enemyHpMult: 1.5,
+    aaRateMult: 1.85,
+    samCdMult: 0.48,
+    aaDmgMult: 1.7,
+    extraEscorts: 2,
+    extraTargets: 2,
+    playerLives: 2
+  }
+};
+
+export function getStrikeDifficultyConfig(diffId = state.strikeDifficulty) {
+  const key = String(diffId || 'NORMAL').toUpperCase();
+  return STRIKE_DIFFICULTIES[key] || STRIKE_DIFFICULTIES.NORMAL;
+}
+
+export function setStrikeDifficulty(diffId = null) {
+  if (diffId && STRIKE_DIFFICULTIES[String(diffId).toUpperCase()]) {
+    state.strikeDifficulty = String(diffId).toUpperCase();
+  } else {
+    const idx = STRIKE_DIFFICULTY_ORDER.indexOf(state.strikeDifficulty || 'NORMAL');
+    state.strikeDifficulty = STRIKE_DIFFICULTY_ORDER[(idx + 1) % STRIKE_DIFFICULTY_ORDER.length];
+  }
+  return getStrikeDifficultyConfig();
+}
 
 export function detectMobileDevice() {
   if (typeof window === 'undefined' && typeof navigator === 'undefined') return false;
@@ -231,7 +299,7 @@ export function recordKillstreakKill(killer) {
 
   if (state.selectedMode === 'sea_token_war') {
     if (prevTokens < SEA_TOKEN_COSTS.seahawk_plane && ks.tokens >= SEA_TOKEN_COSTS.seahawk_plane) {
-      pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — SEA HAWK PLANE (30) READY! PRESS [K] MENU`, 'text-cyan-300 border-cyan-400');
+      pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — SEA HAWK PLANE (${SEA_TOKEN_COSTS.seahawk_plane}) READY! PRESS [K] MENU`, 'text-cyan-300 border-cyan-400');
     } else if (prevTokens < SEA_TOKEN_COSTS.independence_x && ks.tokens >= SEA_TOKEN_COSTS.independence_x) {
       pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — INDEPENDENCE X (20) READY! PRESS [K] MENU`, 'text-emerald-300 border-emerald-400');
     } else if (prevTokens < SEA_TOKEN_COSTS.seaplane && ks.tokens >= SEA_TOKEN_COSTS.seaplane) {

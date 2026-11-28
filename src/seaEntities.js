@@ -9,6 +9,31 @@ export const BOMB_GRAVITY = 290;
 export const CRAM_AMMO_MAX = 20;
 export const CRAM_COST_PER_INTERCEPT = 4;
 
+export const TV_MISSILE_SPEED_MODES = [
+  { id: 'PRECISION', label: 'PRECISION (SLOW)', speed: 460, maxSpeed: 540, turnRate: 6.4 },
+  { id: 'CRUISE',    label: 'CRUISE (MED)',     speed: 780, maxSpeed: 1080, turnRate: 4.8 },
+  { id: 'HYPER',     label: 'SUPERSONIC (FAST)', speed: 1180, maxSpeed: 1480, turnRate: 3.8 }
+];
+
+export function cycleTVMissileSpeed(m = state.activeGuidedMissile, explicitIdx = null) {
+  if (!m || m.type !== 'TV_MSL' || m.life <= 0) return null;
+  const curIdx = Number.isInteger(m.speedModeIdx) ? m.speedModeIdx : 1;
+  const nextIdx = (explicitIdx !== null && explicitIdx >= 0 && explicitIdx < TV_MISSILE_SPEED_MODES.length)
+    ? explicitIdx
+    : (curIdx + 1) % TV_MISSILE_SPEED_MODES.length;
+  const mode = TV_MISSILE_SPEED_MODES[nextIdx];
+  m.speedModeIdx = nextIdx;
+  m.speedMode = mode.id;
+  m.speed = mode.speed;
+  m.maxSpeed = mode.maxSpeed;
+  m.turnRate = mode.turnRate;
+  if (state.gameState === 'PLAYING') {
+    audio.beep(nextIdx === 0 ? 520 : (nextIdx === 1 ? 820 : 1240), 0.06, 0.045, 'square');
+    pushEventToast(`📺 TV-GUIDED SPEED: ${mode.label} (${mode.maxSpeed} MAX) — [Q / SPC / 1-3]`, 'text-emerald-300 border-emerald-400');
+  }
+  return mode;
+}
+
 export function createShip({
   defId = 'arleigh',
   team = 'blue',
@@ -622,23 +647,26 @@ export function fireSubmarineTVMissile(s) {
   s.asmCooldown = 1.0;
 
   const initAng = s.facing === 1 ? -0.45 : wrapAngle(Math.PI + 0.45);
+  const initMode = TV_MISSILE_SPEED_MODES[1]; // CRUISE (MED) default — switchable to PRECISION or SUPERSONIC mid-flight!
   const m = {
     id: state.nextEntityId++,
     type: 'TV_MSL',
     isHyper: isOp,
     isPlayerGuided: Boolean(s.isPlayer),
+    speedModeIdx: 1,
+    speedMode: initMode.id,
     team: s.team,
     shooter: s,
     target: s.radarTarget && s.radarTarget.alive ? s.radarTarget : null,
     x: s.x + s.facing * 16,
     y: SEA_SURFACE_Y - 26,
-    vx: Math.cos(initAng) * 760,
-    vy: Math.sin(initAng) * 760,
+    vx: Math.cos(initAng) * initMode.speed,
+    vy: Math.sin(initAng) * initMode.speed,
     angle: initAng,
-    speed: 780,
-    maxSpeed: 1080,
+    speed: initMode.speed,
+    maxSpeed: initMode.maxSpeed,
     accel: 560,
-    turnRate: 4.8,
+    turnRate: initMode.turnRate,
     dmg: isOp ? 360 : 235,
     splash: isOp ? 150 : 105,
     life: 16.0,
@@ -649,7 +677,7 @@ export function fireSubmarineTVMissile(s) {
   if (s.isPlayer) {
     state.activeGuidedMissile = m;
     audio.playMissileLaunch(true);
-    pushEventToast(`📺 TV-GUIDED MISSILE LAUNCHED! STEER WITH ↑↓←→ / WASD (${s.tvMissileAmmo} LEFT)`, 'text-emerald-300 border-emerald-400');
+    pushEventToast(`📺 TV-GUIDED MISSILE LAUNCHED (${initMode.label}) — ↑↓←→ STEER • [Q/SPC/1-3] CHANGE SPEED! (${s.tvMissileAmmo} LEFT)`, 'text-emerald-300 border-emerald-400');
   }
   return true;
 }
