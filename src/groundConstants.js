@@ -1,9 +1,9 @@
-// Ground theater constants, rough multi-ridge terrain heightmap (up to 30 km for >20 km artillery), 4 tanks, AA vehicles, and Artillery vehicles.
+// Ground theater constants, artillery-friendly flatter terrain heightmap (up to 30 km for >20 km artillery), 4 tanks, AA vehicles, and Artillery vehicles.
 import { WORLD_W, BASE_Y, clamp } from './constants.js';
 
 export const GROUND_WORLD_W = 24000; // 24,000 px * 1.25 m/px = 30.0 km wide for >20 km artillery & MQ-9 Reaper spotting!
 export const GROUND_BASE_Y = BASE_Y;
-export const GROUND_RED_BASE_Y = BASE_Y - 60;
+export const GROUND_RED_BASE_Y = BASE_Y - 24;
 
 export const GROUND_BLUE_BASE = {
   team: 'blue',
@@ -38,7 +38,7 @@ export const TANK_PALETTES = {
   cyan:    { O: '#083344', B: '#06b6d4', L: '#cffafe', D: '#0e7490', T: '#334155', W: '#94a3b8', Y: '#fb7185', R: '#22d3ee' }
 };
 
-// Rough multi-ridge battlefield terrain heightmap (0..16000 main battlefield + 16000..24000 deep >20km artillery sector)
+// Gently rolling, artillery-friendly battlefield terrain heightmap (flatter steppe plains + >20km deep artillery sector)
 export const groundTerrainHeights = new Float32Array(GROUND_WORLD_W + 1);
 
 export function buildGroundTerrainProfile() {
@@ -49,22 +49,22 @@ export function buildGroundTerrainProfile() {
     } else if (x < 13500) {
       const t = (x - 1500) / (13500 - 1500);
       const env = Math.sin(t * Math.PI);
-      const majorRidges = -Math.pow(Math.sin(t * Math.PI * 5.0), 2) * 340 * env;
-      const steepHills = Math.sin(t * Math.PI * 11.0) * 115 * env;
-      const roughBumps = Math.sin(t * Math.PI * 29.0) * 38 * env + Math.cos(t * Math.PI * 61.0) * 16 * env;
+      const majorRidges = -Math.pow(Math.sin(t * Math.PI * 3.0), 2) * 42 * env;
+      const gentleHills = Math.sin(t * Math.PI * 7.0) * 12 * env;
+      const roughBumps = Math.sin(t * Math.PI * 19.0) * 4 * env + Math.cos(t * Math.PI * 37.0) * 2 * env;
       const baseRise = t * (GROUND_RED_BASE_Y - GROUND_BASE_Y);
-      h = GROUND_BASE_Y + baseRise + majorRidges + steepHills + roughBumps;
+      h = GROUND_BASE_Y + baseRise + majorRidges + gentleHills + roughBumps;
     } else if (x <= 16000) {
       h = GROUND_RED_BASE_Y;
     } else {
-      // Deep long-range artillery sector (20 km .. 30 km!)
+      // Deep long-range artillery plateau (20 km .. 30 km!)
       const dt = (x - 16000) / (GROUND_WORLD_W - 16000);
       const env = Math.sin(dt * Math.PI);
-      h = GROUND_RED_BASE_Y - Math.pow(Math.sin(dt * Math.PI * 3.0), 2) * 240 * env + Math.sin(dt * Math.PI * 9.0) * 65 * env;
+      h = GROUND_RED_BASE_Y - Math.pow(Math.sin(dt * Math.PI * 2.5), 2) * 24 * env + Math.sin(dt * Math.PI * 6.0) * 7 * env;
     }
 
     if ((x > 1500 && x < 13500) || x > 16000) {
-      h = Math.round(h / 3) * 3;
+      h = Math.round(h);
     }
     groundTerrainHeights[x] = h;
   }
@@ -367,8 +367,8 @@ export const ARTILLERY_DEFS = [
     accel: 96,
     hpMax: 240,
     shellMax: 75,
-    shellDmg: 125,
-    shellSplash: 120,
+    shellDmg: 165,
+    shellSplash: 210,
     shellSpeed: 2400,
     shellBurst: 1,
     shellCooldown: 1.75,
@@ -409,8 +409,8 @@ export const ARTILLERY_DEFS = [
     accel: 105,
     hpMax: 215,
     shellMax: 90,
-    shellDmg: 72,
-    shellSplash: 105,
+    shellDmg: 95,
+    shellSplash: 185,
     shellSpeed: 2460,
     shellBurst: 3,
     shellCooldown: 2.35,

@@ -494,9 +494,21 @@ export function renderCombinedWorld(dt) {
   renderHelicopters(skyCtx);
   renderDrones(skyCtx);
 
-  // Projectiles, Missiles, Shells, Torpedoes & Particles
+  // Projectiles, Missiles, Shells, Torpedoes & Particles (including Artillery Shockwaves!)
   for (const pt of state.particles) {
     const a = clamp(pt.life / pt.maxLife, 0, 1);
+    if (pt.isShockwave) {
+      const rad = Math.max(8, Math.round((1 - a) * (pt.maxRadius || 180)));
+      skyCtx.save();
+      skyCtx.globalAlpha = a * 0.9;
+      skyCtx.strokeStyle = pt.color || '#fb923c';
+      skyCtx.lineWidth = Math.max(2, Math.round(6 * a));
+      skyCtx.beginPath();
+      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), rad, 0, Math.PI * 2);
+      skyCtx.stroke();
+      skyCtx.restore();
+      continue;
+    }
     skyCtx.globalAlpha = a;
     skyCtx.fillStyle = pt.color;
     skyCtx.fillRect(Math.round(pt.x - pt.size / 2), Math.round(pt.y - pt.size / 2), Math.max(2, Math.round(pt.size)), Math.max(2, Math.round(pt.size)));

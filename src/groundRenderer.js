@@ -541,9 +541,26 @@ export function renderGroundWorld(dt) {
     }
   }
 
-  // 9. Particles
+  // 9. Particles & Expanding Artillery Shockwave Explosions
   for (const pt of state.particles) {
     const a = clamp(pt.life / pt.maxLife, 0, 1);
+    if (pt.isShockwave) {
+      const rad = Math.max(8, Math.round((1 - a) * (pt.maxRadius || 180)));
+      skyCtx.save();
+      skyCtx.globalAlpha = a * 0.5;
+      skyCtx.fillStyle = pt.innerColor || '#fef08a';
+      skyCtx.beginPath();
+      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), Math.round(rad * 0.55), 0, Math.PI * 2);
+      skyCtx.fill();
+      skyCtx.globalAlpha = a * 0.92;
+      skyCtx.strokeStyle = pt.color || '#fb923c';
+      skyCtx.lineWidth = Math.max(2, Math.round(6 * a));
+      skyCtx.beginPath();
+      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), rad, 0, Math.PI * 2);
+      skyCtx.stroke();
+      skyCtx.restore();
+      continue;
+    }
     skyCtx.globalAlpha = a;
     skyCtx.fillStyle = pt.color;
     const sz = Math.max(2, Math.round(pt.size * (0.6 + 0.4 * a)));
@@ -551,16 +568,17 @@ export function renderGroundWorld(dt) {
   }
   skyCtx.globalAlpha = 1;
 
-  // 10. Explosive Shells & Bombs
+  // 10. Explosive Tank & Blazing Artillery Shells + LGB Bombs
   for (const sh of state.shells) {
-    skyCtx.strokeStyle = sh.isHyper ? '#38bdf8' : '#fb923c';
-    skyCtx.lineWidth = sh.isHyper ? 5 : 4;
+    skyCtx.strokeStyle = sh.isHyper ? '#38bdf8' : (sh.isArtillery ? '#ef4444' : '#fb923c');
+    skyCtx.lineWidth = sh.isHyper ? 5 : (sh.isArtillery ? 5.5 : 4);
     skyCtx.beginPath();
     skyCtx.moveTo(sh.x, sh.y);
-    skyCtx.lineTo(sh.x - sh.vx * 0.04, sh.y - sh.vy * 0.04);
+    skyCtx.lineTo(sh.x - sh.vx * (sh.isArtillery ? 0.032 : 0.04), sh.y - sh.vy * (sh.isArtillery ? 0.032 : 0.04));
     skyCtx.stroke();
     skyCtx.fillStyle = '#fef08a';
-    skyCtx.fillRect(Math.round(sh.x - 3), Math.round(sh.y - 3), 6, 6);
+    const r = sh.isArtillery ? 4 : 3;
+    skyCtx.fillRect(Math.round(sh.x - r), Math.round(sh.y - r), r * 2, r * 2);
   }
   for (const bm of state.bombs) {
     skyCtx.save();

@@ -15,7 +15,65 @@ import {
   deployTankFlares
 } from './groundEntities.js';
 import { spawnExplosion, applyDamage } from './combat.js';
+import { applyShipDamage } from './seaCombat.js';
 import { applyTankDamage, applyGroundTargetDamage } from './groundCombat.js';
+
+export function spawnArtilleryExplosion(x, y, splashRadius = 200) {
+  spawnExplosion(x, y, true);
+
+  // Expanding fiery artillery shockwave blast rings!
+  state.particles.push({
+    isShockwave: true,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    size: 16,
+    maxRadius: splashRadius,
+    color: '#fb923c',
+    innerColor: '#fef08a',
+    life: 0.58,
+    maxLife: 0.58
+  });
+  state.particles.push({
+    isShockwave: true,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    size: 10,
+    maxRadius: splashRadius * 0.68,
+    color: '#ffffff',
+    innerColor: '#fde047',
+    life: 0.36,
+    maxLife: 0.36
+  });
+
+  // Towering artillery fireball, rising smoke plume & earth debris shower
+  const fireColors = ['#ffffff', '#fef08a', '#fb923c', '#ef4444', '#dc2626', '#475569', '#78716c'];
+  for (let k = 0; k < 44; k++) {
+    const upward = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
+    const spd = 75 + Math.random() * 340;
+    state.particles.push({
+      x: x + (Math.random() - 0.5) * 32,
+      y: y - Math.random() * 14,
+      vx: Math.cos(upward) * spd,
+      vy: Math.sin(upward) * spd - 35,
+      size: 7 + Math.random() * 11,
+      color: fireColors[k % fireColors.length],
+      life: 0.55 + Math.random() * 0.7,
+      maxLife: 1.25
+    });
+  }
+
+  const distToCam = Math.hypot(x - state.cam.x, y - state.cam.y);
+  if (distToCam < 3800) {
+    state.cam.shake = Math.max(state.cam.shake, 14 * (1 - distToCam / 3800));
+  }
+  if (state.gameState === 'PLAYING' && distToCam < 4800) {
+    audio.playExplosion(true);
+  }
+}
 
 function fireGroundSAM(site, targetPlane) {
   if (!site || !site.alive || !targetPlane || !targetPlane.alive) return;
@@ -407,8 +465,13 @@ export function updateGroundProjectiles(dt) {
     const hitGround = sh.y >= gy;
     if (directAir || directTank || directTarget || hitGround || sh.life <= 0 || sh.x < 0 || sh.x > GROUND_WORLD_W) {
       const impY = hitGround ? gy : sh.y;
-      spawnExplosion(sh.x, impY - 4, Boolean(directAir || directTank || directTarget || sh.isHyper || sh.isArtillery));
+      if (sh.isArtillery) {
+        spawnArtilleryExplosion(sh.x, impY - 4, sh.splash || 200);
+      } else {
+        spawnExplosion(sh.x, impY - 4, Boolean(directAir || directTank || directTarget || sh.isHyper));
+      }
       const label = sh.isHyper ? 'HYPER RAIL-HE' : (sh.isArtillery ? 'ARTILLERY HE' : (sh.isFlak ? 'AA FLAK' : 'HE SHELL'));
+      const splashMult = sh.isArtillery ? 0.9 : 0.72;
 
       for (const t of state.tanks) {
         if (!t.alive || t.team === sh.team) continue;
@@ -416,7 +479,7 @@ export function updateGroundProjectiles(dt) {
         if (t === directTank) {
           applyTankDamage(t, sh.dmg, sh.owner, sh.x, impY, label);
         } else if (dist < sh.splash) {
-          applyTankDamage(t, sh.dmg * 0.72 * (1 - dist / sh.splash), sh.owner, sh.x, impY, label);
+          applyTankDamage(t, sh.dmg * splashMult * (1 - dist / sh.splash), sh.owner, sh.x, impY, label);
         }
       }
       for (const gt of state.groundTargets) {
@@ -425,7 +488,16 @@ export function updateGroundProjectiles(dt) {
         if (gt === directTarget) {
           applyGroundTargetDamage(gt, sh.dmg, sh.owner, sh.x, impY, label);
         } else if (dist < sh.splash) {
-          applyGroundTargetDamage(gt, sh.dmg * 0.72 * (1 - dist / sh.splash), sh.owner, sh.x, impY, label);
+          applyGroundTargetDamage(gt, sh.dmg * splashMult * (1 - dist / sh.splash), sh.owner, sh.x, impY, label);
+        }
+      }
+      if (sh.isArtillery && state.ships.length > 0) {
+        for (const s of state.ships) {
+          if (!s.alive || s.team === sh.team || s.isSubmerged) continue;
+          const dist = Math.hypot(s.x - sh.x, (s.y - 14) - impY);
+          if (dist < sh.splash) {
+            applyShipDamage(s, sh.dmg * splashMult * (1 - dist / sh.splash), sh.owner, sh.x, impY, label);
+          }
         }
       }
       state.shells.splice(i, 1);

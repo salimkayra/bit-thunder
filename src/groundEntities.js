@@ -312,7 +312,7 @@ export function fireTankCannon(t) {
 
   const muzzleX = t.x + t.facing * 12;
   const muzzleY = t.y - 24;
-  const speed = isOp ? 1120 : t.def.shellSpeed;
+  const speed = isOp ? Math.max(1120, t.def.shellSpeed) : t.def.shellSpeed;
 
   for (let i = 0; i < burst; i++) {
     const spread = burst > 1 ? ((i - (burst - 1) / 2) * 0.022) : 0;
@@ -328,8 +328,8 @@ export function fireTankCannon(t) {
       y: muzzleY + Math.sin(ang) * 20,
       vx: t.vx * 0.2 + Math.cos(ang) * speed,
       vy: Math.sin(ang) * speed,
-      dmg: isOp ? 155 : t.def.shellDmg,
-      splash: isOp ? 125 : t.def.shellSplash,
+      dmg: isOp ? Math.max(155, t.def.shellDmg) : t.def.shellDmg,
+      splash: isOp ? Math.max(125, t.def.shellSplash) : t.def.shellSplash,
       isHyper: isOp,
       life: t.def.isArtillery ? 34.0 : 14.0
     });
