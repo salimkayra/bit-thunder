@@ -44,8 +44,13 @@ export function evaluateRadarDetection(scanner, target) {
   const coneHalf = getRadarConeHalfRad(scanner, mode);
   if (relAngle > coneHalf) return { detected: false, reason: 'GIMBAL' };
 
-  if (!hasLineOfSight(scanner.x, scanner.y, target.x, target.y)) {
+  if (state.theater !== 'SEA' && !hasLineOfSight(scanner.x, scanner.y, target.x, target.y)) {
     return { detected: false, reason: 'TERRAIN' };
+  }
+
+  // Surface warships in Sea theater are always detectable on surface-search radar
+  if (target.entityType === 'ship') {
+    return { detected: true, distM, relAngle, losAngle };
   }
 
   const targetAltM = Math.max(0, (getSurfaceY(target.x) - target.y) * PX_TO_M);
@@ -79,6 +84,15 @@ export function lockOrCycleRadarTarget(p) {
     const res = evaluateRadarDetection(p, other);
     if (res.detected) {
       candidates.push({ plane: other, score: res.relAngle * 1200 + res.distM * 0.25 });
+    }
+  }
+  if (state.theater === 'SEA') {
+    for (const ship of state.ships) {
+      if (ship.team === p.team || !ship.alive) continue;
+      const res = evaluateRadarDetection(p, ship);
+      if (res.detected) {
+        candidates.push({ plane: ship, score: res.relAngle * 1100 + res.distM * 0.22 });
+      }
     }
   }
   candidates.sort((a, b) => a.score - b.score);
@@ -223,6 +237,28 @@ export function updatePlayerRWR(p) {
         relBearing,
         distNorm: clamp(distM / 12000, 0.22, 0.92),
         code: enemy.def.code,
+        status: isLock ? 'LOCK' : 'SCAN'
+      });
+      p.rwrState = Math.max(p.rwrState, isLock ? 2 : 1);
+    }
+  }
+
+  // Enemy warships' air-defense radars scanning or locking player aircraft (Sea Bomber mode)
+  if (state.theater === 'SEA') {
+    for (const enemyShip of state.ships) {
+      if (enemyShip.team === p.team || !enemyShip.alive) continue;
+      if (enemyShip.comp.radar < 0.22) continue;
+      const dx = p.x - enemyShip.x;
+      const dy = p.y - enemyShip.y;
+      const distM = Math.hypot(dx, dy) * PX_TO_M;
+      if (distM > enemyShip.def.maxRadarM * 1.1) continue;
+      const isLock = enemyShip.radarTarget === p;
+      const bearingWorld = Math.atan2(enemyShip.y - p.y, enemyShip.x - p.x);
+      const relBearing = wrapAngle(bearingWorld - p.angle);
+      p.rwrContacts.push({
+        relBearing,
+        distNorm: clamp(distM / 12000, 0.22, 0.92),
+        code: enemyShip.def.code,
         status: isLock ? 'LOCK' : 'SCAN'
       });
       p.rwrState = Math.max(p.rwrState, isLock ? 2 : 1);

@@ -1,7 +1,13 @@
 // Aircraft creation and player cockpit mode/weapon toggles.
 import { BASES, WORLD_W, BASE_Y, RADAR_RANGES, getDef } from './constants.js';
+import { BOMBER_DEFS, CARRIER_BLUE } from './seaConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
+
+function resolveAirDef(id) {
+  const bomber = BOMBER_DEFS.find((d) => d.id === id);
+  return bomber || getDef(id);
+}
 
 export function createPlane({
   defId,
@@ -16,12 +22,15 @@ export function createPlane({
   angle,
   airborne = true
 }) {
-  const def = getDef(defId);
+  const def = resolveAirDef(defId);
   // STRICT PLAYER-ONLY OP GUARANTEE: AI aircraft can NEVER be Overpowered!
   const opMode = Boolean(isPlayer && (isOverpowered || state.selectedMode === 'overpowered'));
   const standardEnemyInOp = Boolean(!isPlayer && team !== 'blue' && state.selectedMode === 'overpowered');
 
-  const base = BASES[team] || (x !== undefined && x > WORLD_W / 2 ? BASES.red : BASES.blue);
+  const isSeaBomber = Boolean(def.isBomber);
+  const base = isSeaBomber
+    ? { team: 'blue', x1: CARRIER_BLUE.deckX1, x2: CARRIER_BLUE.deckX2, y: CARRIER_BLUE.deckY, dir: 1 }
+    : (BASES[team] || (x !== undefined && x > WORLD_W / 2 ? BASES.red : BASES.blue));
   const spawnX = x !== undefined ? x : (airborne ? base.x1 + 420 * base.dir : (team === 'blue' ? base.x1 + 95 : base.x2 - 95));
   const spawnY = y !== undefined ? y : (airborne ? BASE_Y - 880 : base.y - 11);
   const spawnAngle = angle !== undefined ? angle : (base.dir === 1 ? 0 : Math.PI);
@@ -31,15 +40,18 @@ export function createPlane({
     ? 99
     : (standardEnemyInOp ? 0 : ((isPlayer && state.selectedMode === 'academy') ? Math.max(2, def.sarhMax) : def.sarhMax));
   const irCount = opMode ? 99 : (standardEnemyInOp ? Math.min(1, def.irMax) : def.irMax);
+  const bombCount = def.bombMax || 0;
   const totalHp = opMode ? def.hpMax * 6 : def.hpMax;
 
   const p = {
     id: state.nextEntityId++,
+    entityType: 'plane',
     def,
     team,
     paletteKey: paletteKey || (opMode ? 'gold' : null),
     isPlayer,
     isDrone,
+    isBomber: isSeaBomber,
     isOverpowered: opMode,
     radarModes: opMode ? ['PD', 'ACM', 'SRC', 'OFF'] : def.radarModes,
     callsign,
@@ -68,7 +80,7 @@ export function createPlane({
 
     radarModeIdx: 0,
     radarTarget: null,
-    activeWeapon: 'IR',
+    activeWeapon: isSeaBomber ? 'BOMB' : 'IR',
     irLockedTarget: null,
     irSunGlare: false,
     irState: 0,
@@ -76,6 +88,8 @@ export function createPlane({
     rwrContacts: [],
 
     gunAmmo: opMode ? 9999 : def.gunMax,
+    bombAmmo: bombCount,
+    bombCap: bombCount,
     irAmmo: irCount,
     sarhAmmo: sarhCount,
     sarhCap: sarhCount,
@@ -83,6 +97,7 @@ export function createPlane({
     ammoRegenTimer: 0,
 
     gunCooldown: 0,
+    bombCooldown: 0,
     mslCooldown: 0,
     cmCooldown: 0,
     repairTimer: 0,
@@ -147,6 +162,15 @@ export function toggleSteerMode() {
 export function swapPlayerWeapon() {
   const p = state.playerPlane;
   if (!p || !p.alive || p.abandoned) return;
+  if (p.isBomber) {
+    if (p.def.irMax > 0) {
+      p.activeWeapon = p.activeWeapon === 'BOMB' ? 'IR' : 'BOMB';
+    } else {
+      p.activeWeapon = 'BOMB';
+    }
+    audio.beep(580, 0.05, 0.04, 'triangle');
+    return;
+  }
   p.activeWeapon = p.activeWeapon === 'IR' ? 'SARH' : 'IR';
   audio.beep(580, 0.05, 0.04, 'triangle');
 }

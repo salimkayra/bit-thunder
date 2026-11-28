@@ -4,6 +4,7 @@ import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 import { getRadarMode } from './entities.js';
 import { updateIRSeeker } from './avionics.js';
+import { dropBomberBomb } from './seaEntities.js';
 
 export function fireCannon(p) {
   if (!p.alive || p.abandoned || p.gunAmmo <= 0 || p.gunCooldown > 0) return;
@@ -86,8 +87,12 @@ export function fireCannon(p) {
 }
 
 export function fireMissile(p, forcedType = null) {
-  if (!p || !p.alive || p.abandoned || p.onGround || p.mslCooldown > 0) return false;
+  if (!p || !p.alive || p.abandoned || p.onGround) return false;
   const type = forcedType || p.activeWeapon;
+  if (type === 'BOMB') {
+    return dropBomberBomb(p);
+  }
+  if (p.mslCooldown > 0) return false;
 
   if (p.isPlayer && p.isOverpowered) {
     if (type === 'IR') {
@@ -347,6 +352,15 @@ export function deployCountermeasures(p) {
       }
     }
   }
+  // Also disrupt locking enemy warship radars in Sea Bomber mode
+  if (state.theater === 'SEA') {
+    for (const ship of state.ships) {
+      if (ship.team === p.team || !ship.alive) continue;
+      if (ship.radarTarget === p && Math.random() < 0.65) {
+        ship.radarTarget = null;
+      }
+    }
+  }
 }
 
 export function ejectPilot(p) {
@@ -359,6 +373,7 @@ export function ejectPilot(p) {
     team: p.team,
     isPlayer: p.isPlayer,
     planeDefId: p.def.id,
+    isCarrierPilot: Boolean(state.theater === 'SEA' && p.isBomber),
     x: p.x,
     y: p.y - 10,
     vx: p.vx * 0.45,
@@ -373,7 +388,12 @@ export function ejectPilot(p) {
 
   if (p.isPlayer) {
     state.playerPilot = pilot;
-    pushEventToast('EJECTED! LAND & SPRINT TO BLUE BARN!', 'text-amber-300 border-amber-400');
+    pushEventToast(
+      pilot.isCarrierPilot
+        ? 'EJECTED! SPLASH DOWN & SWIM TO BLUE CARRIER ([ENTER] RESCUE)!'
+        : 'EJECTED! LAND & SPRINT TO BLUE BARN!',
+      'text-amber-300 border-amber-400'
+    );
   }
   if (state.gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - state.cam.x, p.y - state.cam.y) < 1300)) {
     audio.playEject();

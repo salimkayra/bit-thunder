@@ -1,0 +1,662 @@
+// Naval ship entities, ship radar/RWR avionics, naval weapons, and bomber bomb ballistics.
+import { WORLD_W, PX_TO_M, wrapAngle, clamp } from './constants.js';
+import { SEA_SURFACE_Y, getShipDef } from './seaConstants.js';
+import { audio } from './audio.js';
+import { state, pushEventToast } from './state.js';
+
+export const SHELL_GRAVITY = 240;
+export const BOMB_GRAVITY = 290;
+
+export function createShip({
+  defId = 'arleigh',
+  team = 'blue',
+  paletteKey = null,
+  isPlayer = false,
+  isDrone = false,
+  isOverpowered = false,
+  callsign = 'AEGIS-1',
+  x = 2400,
+  facing = null
+}) {
+  const def = getShipDef(defId);
+  // STRICT PLAYER-ONLY OP GUARANTEE: AI warships can NEVER be Overpowered!
+  const opMode = Boolean(isPlayer && (isOverpowered || state.selectedMode === 'sea_overpowered'));
+  const standardEnemyInOp = Boolean(!isPlayer && team !== 'blue' && state.selectedMode === 'sea_overpowered');
+  const dir = facing !== null ? facing : (team === 'blue' ? 1 : (x > WORLD_W / 2 ? -1 : 1));
+  const totalHp = opMode ? def.hpMax * 6 : def.hpMax;
+  const asmCount = opMode ? 99 : (standardEnemyInOp ? Math.min(2, def.asmMax) : def.asmMax);
+  const torpCount = opMode ? 99 : (standardEnemyInOp ? Math.min(2, def.torpMax) : def.torpMax);
+
+  const elev = 0.42;
+  const s = {
+    id: state.nextEntityId++,
+    entityType: 'ship',
+    def,
+    team,
+    paletteKey: paletteKey || (opMode ? 'gold' : null),
+    isPlayer,
+    isDrone,
+    isOverpowered: opMode,
+    radarModes: opMode ? ['PD', 'ACM', 'SRC', 'OFF'] : def.radarModes,
+    callsign,
+    alive: true,
+    x: clamp(x, 220, WORLD_W - 220),
+    y: SEA_SURFACE_Y,
+    vx: 0,
+    vy: 0,
+    facing: dir,
+    throttle: 0, // -0.5 .. 1.0 (or 1.35 in OP)
+    turretElev: elev, // 0.08 .. 1.32 rad above horizon
+    aimAngle: dir === 1 ? -elev : wrapAngle(Math.PI + elev),
+    hullW: def.hullW,
+    hullH: def.hullH,
+
+    hp: totalHp,
+    hpMax: totalHp,
+    comp: {
+      radar: 1.0,
+      weapons: 1.0,
+      engine: 1.0,
+      hull: 1.0
+    },
+
+    radarModeIdx: 0,
+    radarTarget: null,
+    activeWeapon: 'ASM', // 'ASM' | 'TORP'
+    rwrState: 0, // 0 clear, 1 scan, 2 lock, 3 inbound missile/torpedo
+    rwrContacts: [],
+    torpWarning: false,
+
+    shellAmmo: opMode ? 9999 : def.shellMax,
+    gatlingAmmo: opMode ? 9999 : def.gatlingMax,
+    asmAmmo: asmCount,
+    torpAmmo: torpCount,
+    cmAmmo: opMode ? 99 : def.cmMax,
+
+    shellCooldown: 0,
+    gatlingCooldown: 0,
+    ciwsCooldown: 0,
+    asmCooldown: 0,
+    torpCooldown: 0,
+    cmCooldown: 0,
+    samCooldown: 1.6 + Math.random() * 1.4,
+    smokeTimer: 0,
+    wakeTimer: 0,
+    spawnGrace: 1.8,
+
+    ai: {
+      thinkTimer: Math.random() * 0.4,
+      target: null,
+      desiredDist: 1600 + Math.random() * 1600,
+      cmReaction: 0
+    }
+  };
+
+  state.ships.push(s);
+  return s;
+}
+
+export function getShipRadarMode(s) {
+  if (!s) return 'OFF';
+  if (s.comp.radar < 0.22 && !s.isOverpowered) return 'OFF';
+  const modes = s.radarModes || s.def.radarModes;
+  return modes[s.radarModeIdx] || 'SRC';
+}
+
+export function cycleShipRadarMode() {
+  const s = state.playerShip;
+  if (!s || !s.alive) return;
+  const modes = s.radarModes || s.def.radarModes;
+  s.radarModeIdx = (s.radarModeIdx + 1) % modes.length;
+  const mode = getShipRadarMode(s);
+  if (mode === 'OFF') s.radarTarget = null;
+  audio.beep(880, 0.05, 0.04, 'square');
+  pushEventToast(`NAVAL RADAR: ${mode}`, 'text-emerald-300 border-emerald-400');
+}
+
+export function swapShipWeapon() {
+  const s = state.playerShip;
+  if (!s || !s.alive) return;
+  s.activeWeapon = s.activeWeapon === 'ASM' ? 'TORP' : 'ASM';
+  audio.beep(580, 0.05, 0.04, 'triangle');
+}
+
+export function computeBallisticSplashX(startX, startY, angle, speed, gravity = SHELL_GRAVITY) {
+  const vx = Math.cos(angle) * speed;
+  const vy = Math.sin(angle) * speed;
+  const dy = SEA_SURFACE_Y - startY;
+  // 0.5 * g * t^2 + vy * t - dy = 0
+  const disc = vy * vy + 2 * gravity * dy;
+  if (disc < 0) return startX;
+  const t = (-vy + Math.sqrt(disc)) / gravity;
+  return startX + vx * Math.max(0, t);
+}
+
+export function solveBallisticElevation(distX, speed, gravity = SHELL_GRAVITY) {
+  // sin(2 * theta) = (g * R) / v^2
+  const absR = Math.abs(distX);
+  const ratio = clamp((gravity * absR) / (speed * speed), 0.04, 0.99);
+  return clamp(0.5 * Math.asin(ratio), 0.08, 0.78);
+}
+
+export function computeBombImpactX(p) {
+  const startY = p.y + 8;
+  const dy = Math.max(0, SEA_SURFACE_Y - startY);
+  const vx = p.vx * 0.96;
+  const vy = Math.max(p.vy, 25);
+  const disc = vy * vy + 2 * BOMB_GRAVITY * dy;
+  const t = (-vy + Math.sqrt(Math.max(0, disc))) / BOMB_GRAVITY;
+  return p.x + vx * Math.max(0, t);
+}
+
+export function evaluateShipRadarDetection(scanner, target) {
+  if (!scanner || !scanner.alive || !target || !target.alive) {
+    return { detected: false, reason: 'DEAD' };
+  }
+  const mode = getShipRadarMode(scanner);
+  if (mode === 'OFF') return { detected: false, reason: 'OFF' };
+
+  const dx = target.x - scanner.x;
+  const dy = target.y - (scanner.y - 26);
+  const distPx = Math.hypot(dx, dy);
+  const distM = distPx * PX_TO_M;
+
+  if (scanner.isOverpowered) {
+    const opMaxM = mode === 'ACM' ? 9500 : 18500;
+    if (distM > opMaxM) return { detected: false, reason: 'RANGE' };
+    return { detected: true, distM, losAngle: Math.atan2(dy, dx), relX: dx };
+  }
+
+  const maxM = (mode === 'ACM' ? Math.min(5500, scanner.def.maxRadarM) : scanner.def.maxRadarM) * (0.45 + 0.55 * scanner.comp.radar);
+  if (distM > maxM) return { detected: false, reason: 'RANGE' };
+
+  if (mode === 'ACM') {
+    // Tight forward-facing sector toward ship facing direction
+    if (Math.sign(dx || scanner.facing) !== scanner.facing && Math.abs(dx) > 120) {
+      return { detected: false, reason: 'SECTOR' };
+    }
+  }
+
+  // Non-PD ship radar suffers sea-skimming clutter against very distant low targets (>10km)
+  if (mode === 'SRC' && distM > 10500 && target.def && target.def.id === 'viper') {
+    return { detected: false, reason: 'STEALTH' };
+  }
+
+  return { detected: true, distM, losAngle: Math.atan2(dy, dx), relX: dx };
+}
+
+export function lockOrCycleShipTarget(s) {
+  if (!s || !s.alive) return;
+  if (getShipRadarMode(s) === 'OFF') {
+    s.radarModeIdx = 0;
+  }
+
+  const candidates = [];
+  for (const other of state.ships) {
+    if (other === s || other.team === s.team || !other.alive) continue;
+    const res = evaluateShipRadarDetection(s, other);
+    if (res.detected) {
+      candidates.push({ target: other, score: res.distM });
+    }
+  }
+  for (const pl of state.planes) {
+    if (!pl.alive || pl.abandoned || pl.team === s.team) continue;
+    const res = evaluateShipRadarDetection(s, pl);
+    if (res.detected) {
+      candidates.push({ target: pl, score: res.distM * 0.9 });
+    }
+  }
+  candidates.sort((a, b) => a.score - b.score);
+
+  if (candidates.length === 0) {
+    s.radarTarget = null;
+    if (s.isPlayer) {
+      audio.beep(260, 0.08, 0.04, 'sawtooth');
+      pushEventToast('NO NAVAL CONTACT IN RADAR RANGE', 'text-slate-300 border-slate-500');
+    }
+    return;
+  }
+
+  const curIdx = candidates.findIndex((c) => c.target === s.radarTarget);
+  const nextIdx = (curIdx + 1) % candidates.length;
+  s.radarTarget = candidates[nextIdx].target;
+  if (s.isPlayer) {
+    audio.beep(1180, 0.08, 0.05, 'square');
+  }
+}
+
+export function updateShipRWR(s) {
+  s.rwrContacts = [];
+  s.rwrState = 0;
+  s.torpWarning = false;
+  if (!s.alive) return;
+
+  for (const enemy of state.ships) {
+    if (enemy === s || enemy.team === s.team || !enemy.alive) continue;
+    if (getShipRadarMode(enemy) === 'OFF') continue;
+    const dx = enemy.x - s.x;
+    const distM = Math.abs(dx) * PX_TO_M;
+    if (distM > enemy.def.maxRadarM * 1.15) continue;
+    const isLock = enemy.radarTarget === s;
+    const bearingWorld = Math.atan2(enemy.y - s.y, dx);
+    // Map world bearing to ship-relative azimuth (0 = right/ahead)
+    const relBearing = wrapAngle(bearingWorld - (s.facing === 1 ? 0 : Math.PI));
+    s.rwrContacts.push({
+      relBearing,
+      distNorm: clamp(distM / 14000, 0.22, 0.92),
+      code: enemy.def.code,
+      status: isLock ? 'LOCK' : 'SCAN'
+    });
+    s.rwrState = Math.max(s.rwrState, isLock ? 2 : 1);
+  }
+
+  for (const m of state.missiles) {
+    if (m.team === s.team) continue;
+    if (m.target === s && !m.lostLock) {
+      const distPx = Math.hypot(m.x - s.x, m.y - s.y);
+      const bearingWorld = Math.atan2(m.y - s.y, m.x - s.x);
+      const relBearing = wrapAngle(bearingWorld - (s.facing === 1 ? 0 : Math.PI));
+      s.rwrContacts.push({
+        relBearing,
+        distNorm: clamp((distPx * PX_TO_M) / 7000, 0.18, 0.9),
+        code: 'M',
+        status: 'MSL'
+      });
+      s.rwrState = 3;
+    }
+  }
+
+  for (const t of state.torpedoes) {
+    if (t.team === s.team || !t.alive) continue;
+    const distPx = Math.hypot(t.x - s.x, t.y - s.y);
+    if (distPx < 2400 && (t.target === s || Math.sign(t.vx) === Math.sign(s.x - t.x))) {
+      const bearingWorld = Math.atan2(t.y - s.y, t.x - s.x);
+      const relBearing = wrapAngle(bearingWorld - (s.facing === 1 ? 0 : Math.PI));
+      s.rwrContacts.push({
+        relBearing,
+        distNorm: clamp((distPx * PX_TO_M) / 3000, 0.18, 0.9),
+        code: 'T',
+        status: 'MSL'
+      });
+      s.rwrState = 3;
+      s.torpWarning = true;
+    }
+  }
+}
+
+// =========================================================================
+// SHIP WEAPON SYSTEMS: NEXT-GEN HE CANNON, CIWS GATLING, ASM MISSILES, TORPEDOES
+// =========================================================================
+export function fireShipCannon(s) {
+  if (!s || !s.alive || s.shellAmmo <= 0 || s.shellCooldown > 0) return false;
+
+  const isOp = Boolean(s.isPlayer && s.isOverpowered);
+  const burst = isOp ? 5 : s.def.shellBurst;
+  const cdScale = isOp ? 0.35 : (1.5 - 0.5 * s.comp.weapons);
+  s.shellCooldown = s.def.shellCooldown * cdScale;
+  if (!isOp) s.shellAmmo = Math.max(0, s.shellAmmo - burst);
+  else s.shellAmmo = 9999;
+
+  const muzzleX = s.x + s.facing * (s.hullW * 0.28);
+  const muzzleY = s.y - s.hullH * 0.62;
+  const speed = isOp ? 1150 : s.def.shellSpeed;
+
+  for (let i = 0; i < burst; i++) {
+    const spread = burst > 1 ? ((i - (burst - 1) / 2) * 0.024) : 0;
+    const jitter = (Math.random() - 0.5) * 0.012;
+    const ang = s.aimAngle + spread + jitter;
+    state.shells.push({
+      team: s.team,
+      owner: s,
+      x: muzzleX + Math.cos(ang) * 18,
+      y: muzzleY + Math.sin(ang) * 18,
+      vx: s.vx * 0.25 + Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      dmg: isOp ? 140 : s.def.shellDmg,
+      splash: isOp ? 128 : s.def.shellSplash,
+      isHyper: isOp,
+      life: 14.0
+    });
+  }
+
+  for (let k = 0; k < (isOp ? 14 : 8); k++) {
+    state.particles.push({
+      x: muzzleX + Math.cos(s.aimAngle) * 16,
+      y: muzzleY + Math.sin(s.aimAngle) * 16,
+      vx: Math.cos(s.aimAngle) * (90 + Math.random() * 140) + (Math.random() - 0.5) * 60,
+      vy: Math.sin(s.aimAngle) * (90 + Math.random() * 140) - Math.random() * 40,
+      size: 5 + Math.random() * 4,
+      color: isOp ? (k % 2 === 0 ? '#38bdf8' : '#fef08a') : (k % 2 === 0 ? '#fb923c' : '#e2e8f0'),
+      life: 0.25 + Math.random() * 0.2,
+      maxLife: 0.45
+    });
+  }
+
+  if (state.gameState === 'PLAYING' && (s.isPlayer || Math.hypot(s.x - state.cam.x, s.y - state.cam.y) < 2200)) {
+    audio.playNavalCannon(burst >= 2 || s.def.shellDmg >= 55 || isOp);
+    if (s.isPlayer) state.cam.shake = Math.max(state.cam.shake, isOp ? 6 : 3.2);
+  }
+  return true;
+}
+
+export function fireShipGatling(s, overrideAngle = null) {
+  if (!s || !s.alive || s.gatlingAmmo <= 0 || s.gatlingCooldown > 0) return false;
+  const isOp = Boolean(s.isPlayer && s.isOverpowered);
+  s.gatlingCooldown = isOp ? 0.025 : s.def.gatlingCooldown;
+  if (!isOp) s.gatlingAmmo--;
+  else s.gatlingAmmo = 9999;
+
+  const muzzleX = s.x - s.facing * (s.hullW * 0.14);
+  const muzzleY = s.y - s.hullH * 0.82;
+  const baseAng = overrideAngle !== null ? overrideAngle : s.aimAngle;
+  const streamCount = isOp ? 3 : 1;
+
+  for (let k = 0; k < streamCount; k++) {
+    const spread = (Math.random() - 0.5) * 0.055 + (k - (streamCount - 1) / 2) * 0.03;
+    const ang = baseAng + spread;
+    const bulletSpeed = isOp ? 1480 : 1080;
+    state.bullets.push({
+      team: s.team,
+      owner: s,
+      x: muzzleX,
+      y: muzzleY,
+      vx: s.vx * 0.2 + Math.cos(ang) * bulletSpeed,
+      vy: Math.sin(ang) * bulletSpeed,
+      life: 1.55,
+      dmg: isOp ? 26 : 9,
+      isHyper: isOp,
+      isCiws: true
+    });
+  }
+
+  state.particles.push({
+    x: muzzleX,
+    y: muzzleY,
+    vx: 0,
+    vy: -12,
+    size: 5,
+    color: isOp ? '#38bdf8' : '#fef08a',
+    life: 0.05,
+    maxLife: 0.05
+  });
+
+  if (state.gameState === 'PLAYING' && (s.isPlayer || Math.hypot(s.x - state.cam.x, s.y - state.cam.y) < 1200)) {
+    audio.playCannon();
+  }
+  return true;
+}
+
+export function fireShipMissile(s) {
+  if (!s || !s.alive || s.asmCooldown > 0) return false;
+  const isOp = Boolean(s.isPlayer && s.isOverpowered);
+
+  if (isOp) {
+    const hostiles = state.ships
+      .filter((o) => o !== s && o.team !== s.team && o.alive)
+      .sort((a, b) => Math.abs(a.x - s.x) - Math.abs(b.x - s.x));
+    const targetPool = hostiles.length > 0 ? hostiles : (s.radarTarget && s.radarTarget.alive ? [s.radarTarget] : []);
+    if (targetPool.length === 0) {
+      pushEventToast('NO HOSTILE WARSHIPS IN OCEAN!', 'text-emerald-300 border-emerald-400');
+      return false;
+    }
+
+    s.asmAmmo = 99;
+    s.asmCooldown = 0.28;
+    for (let k = 0; k < 4; k++) {
+      const assigned = targetPool[k % targetPool.length];
+      state.missiles.push({
+        id: state.nextEntityId++,
+        type: 'ASM',
+        isHyper: true,
+        activeRadar: true,
+        team: s.team,
+        shooter: s,
+        target: assigned,
+        x: s.x + (k - 1.5) * 14,
+        y: s.y - s.hullH * 0.7,
+        vx: (k - 1.5) * 35,
+        vy: -320,
+        angle: -Math.PI / 2,
+        speed: 440,
+        maxSpeed: 1380,
+        accel: 860,
+        turnRate: 7.5,
+        vlsTimer: 0.28 + k * 0.04,
+        life: 16.0,
+        lostLock: false,
+        smokeAcc: 0
+      });
+    }
+    audio.playMissileLaunch(true);
+    pushEventToast('⚡ 4x HYPER ASM-84X SWARM LAUNCHED! ⚡', 'text-yellow-300 border-yellow-400');
+    return true;
+  }
+
+  if (s.asmAmmo <= 0) {
+    if (s.isPlayer) {
+      audio.beep(210, 0.09, 0.04, 'sawtooth');
+      pushEventToast('OUT OF ANTI-SHIP MISSILES!', 'text-rose-300 border-rose-400');
+    }
+    return false;
+  }
+  if (!s.radarTarget || !s.radarTarget.alive) {
+    if (s.isPlayer) {
+      audio.beep(240, 0.09, 0.04, 'sawtooth');
+      pushEventToast('LOCK TARGET WITH RADAR [R] BEFORE FIRING ASM!', 'text-emerald-300 border-emerald-400');
+    }
+    return false;
+  }
+
+  s.asmAmmo--;
+  s.asmCooldown = 0.85;
+  state.missiles.push({
+    id: state.nextEntityId++,
+    type: 'ASM',
+    isHyper: false,
+    activeRadar: true,
+    team: s.team,
+    shooter: s,
+    target: s.radarTarget,
+    x: s.x + s.facing * 12,
+    y: s.y - s.hullH * 0.72,
+    vx: s.vx * 0.2,
+    vy: -280,
+    angle: -Math.PI / 2,
+    speed: 340,
+    maxSpeed: 880,
+    accel: 460,
+    turnRate: 4.5,
+    vlsTimer: 0.42,
+    life: 16.0,
+    lostLock: false,
+    smokeAcc: 0
+  });
+
+  if (state.gameState === 'PLAYING' && (s.isPlayer || Math.hypot(s.x - state.cam.x, s.y - state.cam.y) < 2200)) {
+    audio.playMissileLaunch(true);
+  }
+  if (s.isPlayer) {
+    pushEventToast('VLS AWAY! ASM-84 HARPOON LAUNCHED!', 'text-emerald-300 border-emerald-400');
+  }
+  return true;
+}
+
+export function fireShipTorpedo(s) {
+  if (!s || !s.alive || s.torpCooldown > 0) return false;
+  const isOp = Boolean(s.isPlayer && s.isOverpowered);
+
+  if (!isOp && s.torpAmmo <= 0) {
+    if (s.isPlayer) {
+      audio.beep(210, 0.09, 0.04, 'sawtooth');
+      pushEventToast('OUT OF MK-48 TORPEDOES!', 'text-rose-300 border-rose-400');
+    }
+    return false;
+  }
+
+  const targetDir = (s.radarTarget && s.radarTarget.alive)
+    ? (s.radarTarget.x >= s.x ? 1 : -1)
+    : s.facing;
+
+  const count = isOp ? 4 : 1;
+  if (isOp) {
+    s.torpAmmo = 99;
+    s.torpCooldown = 0.35;
+  } else {
+    s.torpAmmo--;
+    s.torpCooldown = 1.1;
+  }
+
+  for (let k = 0; k < count; k++) {
+    const depthOffset = 22 + k * 14;
+    state.torpedoes.push({
+      id: state.nextEntityId++,
+      team: s.team,
+      shooter: s,
+      target: (s.radarTarget && s.radarTarget.entityType === 'ship' && s.radarTarget.alive) ? s.radarTarget : null,
+      x: s.x + targetDir * (s.hullW * 0.35 + k * 12),
+      y: SEA_SURFACE_Y + depthOffset,
+      vx: targetDir * (isOp ? 430 : 235),
+      vy: 0,
+      speed: isOp ? 460 : 245,
+      dmg: isOp ? 300 : 145,
+      isHyper: isOp,
+      life: isOp ? 24.0 : 22.0,
+      alive: true,
+      decoyed: false,
+      bubbleAcc: 0
+    });
+  }
+
+  if (state.gameState === 'PLAYING' && (s.isPlayer || Math.hypot(s.x - state.cam.x, s.y - state.cam.y) < 1800)) {
+    audio.playTorpedoLaunch();
+  }
+  if (s.isPlayer) {
+    pushEventToast(
+      isOp ? '⚡ 4x SUPERCAVITATING HYPER-TORPEDOES IN WATER! ⚡' : 'TORPEDO IN THE WATER! [MK-48 ACOUSTIC]',
+      'text-sky-300 border-sky-400'
+    );
+  }
+  return true;
+}
+
+export function fireShipSecondary(s, forcedType = null) {
+  if (!s || !s.alive) return false;
+  const type = forcedType || s.activeWeapon;
+  if (type === 'TORP') return fireShipTorpedo(s);
+  return fireShipMissile(s);
+}
+
+export function deployShipCountermeasures(s) {
+  if (!s || !s.alive || s.cmAmmo <= 0 || s.cmCooldown > 0) return;
+  const isOp = Boolean(s.isPlayer && s.isOverpowered);
+  const burst = isOp ? 4 : 1;
+
+  if (isOp) {
+    s.cmAmmo = 99;
+    s.cmCooldown = 0.18;
+  } else {
+    s.cmAmmo--;
+    s.cmCooldown = 0.45;
+  }
+
+  for (let b = 0; b < burst; b++) {
+    // Aerial naval chaff cloud above ship
+    state.countermeasures.push({
+      type: 'chaff',
+      team: s.team,
+      owner: s,
+      x: s.x + (b - (burst - 1) / 2) * 34 + (Math.random() - 0.5) * 24,
+      y: s.y - 68 - Math.random() * 45,
+      vx: (Math.random() - 0.5) * 30,
+      vy: 8,
+      radius: isOp ? 46 : 32,
+      life: 5.0,
+      maxLife: 5.0,
+      alive: true
+    });
+
+    // Underwater Nixie Acoustic Decoy against torpedoes
+    state.countermeasures.push({
+      type: 'nixie',
+      team: s.team,
+      owner: s,
+      x: s.x - s.facing * (45 + b * 24),
+      y: SEA_SURFACE_Y + 34 + b * 8,
+      vx: -s.facing * 45,
+      vy: 0,
+      radius: isOp ? 48 : 34,
+      life: 6.0,
+      maxLife: 6.0,
+      alive: true
+    });
+  }
+
+  if (isOp) {
+    for (const m of state.missiles) {
+      if (m.team !== s.team && m.target === s) m.lostLock = true;
+    }
+    for (const t of state.torpedoes) {
+      if (t.team !== s.team && Math.abs(t.x - s.x) < 1600) {
+        t.decoyed = true;
+        t.target = null;
+      }
+    }
+  }
+
+  // Chaff breaks non-PD radar locks
+  for (const enemy of state.ships) {
+    if (enemy.team === s.team || !enemy.alive) continue;
+    if (enemy.radarTarget === s) {
+      const emode = getShipRadarMode(enemy);
+      if (Math.random() < (emode === 'PD' ? 0.16 : 0.65)) {
+        enemy.radarTarget = null;
+      }
+    }
+  }
+
+  if (state.gameState === 'PLAYING' && (s.isPlayer || Math.hypot(s.x - state.cam.x, s.y - state.cam.y) < 1500)) {
+    audio.playFlarePop();
+  }
+  if (s.isPlayer) {
+    pushEventToast('CHAFF & ACOUSTIC TORPEDO DECOY DEPLOYED!', 'text-sky-300 border-sky-400');
+  }
+}
+
+// =========================================================================
+// CARRIER BOMBER BOMB RELEASE
+// =========================================================================
+export function dropBomberBomb(p) {
+  if (!p || !p.alive || p.abandoned || p.onGround || p.bombCooldown > 0) return false;
+  if (p.bombAmmo <= 0) {
+    if (p.isPlayer) {
+      audio.beep(210, 0.09, 0.04, 'sawtooth');
+      pushEventToast('OUT OF BOMBS! LAND ON BLUE CARRIER TO RELOAD!', 'text-amber-300 border-amber-400');
+    }
+    return false;
+  }
+
+  p.bombAmmo--;
+  p.bombCooldown = 0.42;
+  state.bombs.push({
+    id: state.nextEntityId++,
+    team: p.team,
+    owner: p,
+    x: p.x,
+    y: p.y + 8,
+    vx: p.vx * 0.96,
+    vy: Math.max(p.vy, 25),
+    dmg: p.def.bombDmg || 155,
+    splash: p.def.bombSplash || 95,
+    life: 16.0
+  });
+
+  if (state.gameState === 'PLAYING' && p.isPlayer) {
+    audio.playBombDrop();
+    if (p.bombAmmo === 0) {
+      pushEventToast('BOMB BAY EMPTY — RTB TO BLUE CARRIER FOR RELOAD!', 'text-amber-300 border-amber-400');
+    } else {
+      pushEventToast(`BOMB AWAY! (${p.bombAmmo} LEFT)`, 'text-orange-300 border-orange-400');
+    }
+  }
+  return true;
+}
