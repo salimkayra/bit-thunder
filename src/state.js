@@ -69,8 +69,9 @@ export const state = {
     bomberUnlocked: false, // tokens >= 10
     a10Unlocked: false,    // tokens >= 20
     heliUnlocked: false,   // tokens >= 25
-    activeStreak: null,    // null | 'bomber' | 'a10' | 'heli'
-    savedTank: null
+    activeStreak: null,    // null | 'bomber' | 'a10' | 'heli' | 'seaplane' | 'independence_x' | 'seahawk_plane'
+    savedTank: null,
+    savedShip: null
   },
 
   playerPlane: null,
@@ -105,6 +106,11 @@ export const TOKEN_COSTS = {
   bomber: 10,
   a10: 20,
   heli: 25
+};
+export const SEA_TOKEN_COSTS = {
+  seaplane: 10,
+  independence_x: 20,
+  seahawk_plane: 30
 };
 
 export function detectMobileDevice() {
@@ -169,6 +175,7 @@ export function resetEntities() {
   state.killstreak.heliUnlocked = false;
   state.killstreak.activeStreak = null;
   state.killstreak.savedTank = null;
+  state.killstreak.savedShip = null;
   state.match.blueScore = 0;
   state.match.redScore = 0;
   state.match.playerDeaths = 0;
@@ -202,18 +209,38 @@ export function triggerAlertBanner(text, styleClass, duration = 1.6) {
 
 export function syncKillstreakAffordability() {
   const ks = state.killstreak;
-  ks.bomberUnlocked = ks.tokens >= TOKEN_COSTS.bomber;
-  ks.a10Unlocked = ks.tokens >= TOKEN_COSTS.a10;
-  ks.heliUnlocked = ks.tokens >= TOKEN_COSTS.heli;
+  if (state.selectedMode === 'sea_token_war') {
+    ks.bomberUnlocked = ks.tokens >= SEA_TOKEN_COSTS.seaplane;
+    ks.a10Unlocked = ks.tokens >= SEA_TOKEN_COSTS.independence_x;
+    ks.heliUnlocked = ks.tokens >= SEA_TOKEN_COSTS.seahawk_plane;
+  } else {
+    ks.bomberUnlocked = ks.tokens >= TOKEN_COSTS.bomber;
+    ks.a10Unlocked = ks.tokens >= TOKEN_COSTS.a10;
+    ks.heliUnlocked = ks.tokens >= TOKEN_COSTS.heli;
+  }
 }
 
 export function recordKillstreakKill(killer) {
-  if (state.selectedMode !== 'ground_killstreak' || !killer || !killer.isPlayer) return;
+  const isTokenMode = state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war';
+  if (!isTokenMode || !killer || !killer.isPlayer) return;
   const ks = state.killstreak;
   const prevTokens = ks.tokens;
   ks.kills++;
   ks.tokens += TOKENS_PER_KILL;
   syncKillstreakAffordability();
+
+  if (state.selectedMode === 'sea_token_war') {
+    if (prevTokens < SEA_TOKEN_COSTS.seahawk_plane && ks.tokens >= SEA_TOKEN_COSTS.seahawk_plane) {
+      pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — SEA HAWK PLANE (30) READY! PRESS [K] MENU`, 'text-cyan-300 border-cyan-400');
+    } else if (prevTokens < SEA_TOKEN_COSTS.independence_x && ks.tokens >= SEA_TOKEN_COSTS.independence_x) {
+      pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — INDEPENDENCE X (20) READY! PRESS [K] MENU`, 'text-emerald-300 border-emerald-400');
+    } else if (prevTokens < SEA_TOKEN_COSTS.seaplane && ks.tokens >= SEA_TOKEN_COSTS.seaplane) {
+      pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — SEAPLANE (10) READY! PRESS [K] MENU`, 'text-amber-300 border-amber-400');
+    } else {
+      pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN • PRESS [K] FOR FLEET MENU)`, 'text-yellow-300 border-yellow-400');
+    }
+    return;
+  }
 
   if (prevTokens < TOKEN_COSTS.heli && ks.tokens >= TOKEN_COSTS.heli) {
     pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — HELICOPTER (25) READY! PRESS [K] MENU`, 'text-emerald-300 border-emerald-400');

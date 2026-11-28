@@ -452,7 +452,53 @@ export const SUBMARINE_DEFS = [
   }
 ];
 
-export const ALL_SEA_VESSELS = [...SHIP_DEFS, ...SUBMARINE_DEFS];
+// Special 20-Token Naval Flagship: LCS-X INDEPENDENCE X (Artillery Cannon + 10x ASM + 8x Torpedoes + 3-Mode MQ-9 Reaper!)
+export const INDEPENDENCE_X_DEF = {
+  id: 'independence_x',
+  name: 'LCS-X INDEPENDENCE X',
+  code: 'IX',
+  role: 'ARTILLERY & REAPER TRIMARAN',
+  isNavalArtillery: true,
+  hasNavalReaper: true,
+  avionicsNote: 'EXPLOSIVE ARTILLERY CANNON • 10x ASM • 8x TORP • MQ-9 REAPER (ATTACK / DEFEND 5km / ARTILLERY CALL)',
+  radarModes: ['PD', 'SRC', 'ACM', 'OFF'],
+  hasPD: true,
+  maxRadarM: 18000,
+  maxSpeed: 136,
+  accel: 86,
+  hpMax: 420,
+  shellMax: 120,
+  shellDmg: 145,
+  shellSplash: 185,
+  shellSpeed: 1380,
+  shellBurst: 1,
+  shellCooldown: 1.45,
+  gatlingMax: 1200,
+  gatlingCooldown: 0.05,
+  asmMax: 10,
+  torpMax: 8,
+  cmMax: 36,
+  hullW: 134,
+  hullH: 40,
+  art: [
+    '...............OOOO.................',
+    '..............ORRRRO................',
+    '.............OSSSSSSO...............',
+    '...........OOSSSSSSSSOO.............',
+    '..........OSSSWWWWWWSSSO............',
+    '.......OOOSSSSSSSSSSSSSSOOO.........',
+    '.....OOYYSSSSSSSSSSSSSSSSYYOO.......',
+    '..OOOSSSOOSSSSSSSSSSSSSSOOSSSOOOO...',
+    '.OBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBOO.',
+    'OBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBO',
+    'OLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLO',
+    '.ODDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDO.',
+    '..ODDDDDDDDDDDDDDDDDDDDDDDDDDDDDDO..',
+    '...OOOOOOOOOOOOOOOOOOOOOOOOOOOOOO...'
+  ]
+};
+
+export const ALL_SEA_VESSELS = [...SHIP_DEFS, ...SUBMARINE_DEFS, INDEPENDENCE_X_DEF];
 
 export function getShipDef(id) {
   return ALL_SEA_VESSELS.find((d) => d.id === id) || SHIP_DEFS[0];

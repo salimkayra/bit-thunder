@@ -25,6 +25,7 @@ export const AIR_MODES = [
 
 export const SEA_MODES = [
   { id: 'sea_bomber', title: '✈ CARRIER BOMBER', color: 'text-orange-300', desc: 'Bomb enemy warships & dodge SAM/CIWS. Land on your Blue Carrier to reload — [C] eject preserved!' },
+  { id: 'sea_token_war', title: '🪙 8v8 SEA TOKEN WAR', color: 'text-yellow-300', desc: '8v8 Fleet War! +5 Tokens/Kill • Press [K] to swap ships or spend: 10=Seaplane • 20=Independence X • 30=Sea Hawk!' },
   { id: 'sea_dogfight', title: '4v4 FLEET BATTLE', color: 'text-amber-300', desc: 'Blue Armada vs Red Armada ship PvP with shells, ASM missiles, torpedoes & Emergency C-RAM [T].' },
   { id: 'sea_ffa', title: 'NAVAL FREE-FOR-ALL', color: 'text-purple-300', desc: '8-warship every-captain-for-himself mayhem with infinite lives!' },
   { id: 'sea_overpowered', title: '⚡ SEA OVERPOWERED', color: 'text-yellow-300', desc: 'ONLY YOU are OP: 5x rail-HE, 4x ASM swarm, 4x hyper torpedoes & ∞ lives!' },
@@ -417,7 +418,7 @@ export function syncHUDLabelsForMode() {
   const activeAirPlane = Boolean(state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned);
   const activeGroundTank = (state.theater === 'GROUND' && !isGroundStrikeMode() && !activeAirPlane && !activeHeli)
     || (state.theater === 'COMBINED' && state.playerTank && state.playerTank.alive);
-  const activeShip = (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber')
+  const activeShip = (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber' && !activeAirPlane)
     || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive);
 
   if (activeHeli) {
@@ -479,27 +480,38 @@ export function syncHUDLabelsForMode() {
         <span><b class="text-emerald-300">R</b> LOCK</span>
         <span><b class="text-rose-300">Q/X</b> ASM/TORP</span>
         <span><b class="text-sky-300">F</b> CHAFF/DEC</span>
+        ${state.selectedMode === 'sea_token_war' ? '<span><b class="text-yellow-300">K</b> FLEET MENU</span>' : ''}
       `;
     }
-  } else if ((state.theater === 'SEA' && state.selectedMode === 'sea_bomber') || (state.theater === 'GROUND' && (isGroundStrikeMode() || activeAirPlane))) {
+  } else if ((state.theater === 'SEA' && (state.selectedMode === 'sea_bomber' || activeAirPlane)) || (state.theater === 'GROUND' && (isGroundStrikeMode() || activeAirPlane))) {
     lastHudVehicleKind = 'bomber';
+    const isStealth = Boolean(state.playerPlane && state.playerPlane.isStealthPlane);
     setTxt('lbl-thr', 'THR');
     setTxt('lbl-ias', 'IAS');
     setTxt('lbl-alt', 'ALT');
-    setTxt('lbl-g', 'G-LOAD');
+    setTxt('lbl-g', isStealth ? 'STEALTH [T]' : 'G-LOAD');
     setTxt('lbl-gun', 'GUN');
     setTxt('lbl-cm', 'FLR/CHF [F]');
     if (keybar) {
-      keybar.innerHTML = `
-        <span><b class="text-amber-300">↑↓/WS</b> THR/WEP</span>
-        <span><b class="text-amber-300">←→/AD</b> PITCH</span>
-        <span><b class="text-white">SPC</b> GUN</span>
-        <span><b class="text-orange-300">X / B</b> DROP LGB</span>
-        <span><b class="text-emerald-300">R</b> LOCK</span>
-        <span><b class="text-emerald-300">V</b> RADAR</span>
-        <span><b class="text-sky-300">F</b> FLARES</span>
-        ${state.selectedMode === 'ground_killstreak' ? '<span><b class="text-yellow-300">K</b> VEHICLE MENU</span>' : '<span><b class="text-amber-300">C</b> EJECT</span>'}
-      `;
+      keybar.innerHTML = isStealth
+        ? `
+          <span><b class="text-amber-300">↑↓/WS</b> THR/WEP</span>
+          <span><b class="text-amber-300">←→/AD</b> PITCH</span>
+          <span><b class="text-white">SPC</b> 25mm CANNON</span>
+          <span><b class="text-cyan-300">X / E</b> FIRE-AND-FORGET (8)</span>
+          <span><b class="text-cyan-300">T</b> STEALTH MODE</span>
+          <span><b class="text-sky-300">F</b> FLARES</span>
+          <span><b class="text-yellow-300">K</b> FLEET MENU</span>
+        `
+        : `
+          <span><b class="text-amber-300">↑↓/WS</b> THR/WEP</span>
+          <span><b class="text-amber-300">←→/AD</b> PITCH</span>
+          <span><b class="text-white">SPC</b> ${state.playerPlane && state.playerPlane.def.isDualCannon ? 'DUAL CANNONS' : 'GUN'}</span>
+          <span><b class="text-orange-300">Q / X</b> ${state.playerPlane && state.playerPlane.def.isSeaplane ? 'TORP / ASM' : 'BOMB / MSL'}</span>
+          <span><b class="text-emerald-300">R</b> LOCK</span>
+          <span><b class="text-sky-300">F</b> FLARES</span>
+          ${(state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') ? '<span><b class="text-yellow-300">K</b> VEHICLE MENU</span>' : '<span><b class="text-amber-300">C</b> EJECT</span>'}
+        `;
     }
   } else {
     lastHudVehicleKind = 'plane';
@@ -531,7 +543,8 @@ export function renderRadarAndRWR(dt) {
     renderHeliRadarAndRWR(dt);
     return;
   }
-  if ((state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive)) {
+  const seaPlaneActive = state.theater === 'SEA' && state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned;
+  if ((state.theater === 'SEA' && state.selectedMode !== 'sea_bomber' && !seaPlaneActive) || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive)) {
     renderShipRadarAndRWR(dt);
     return;
   }
@@ -787,8 +800,9 @@ export function renderRadarAndRWR(dt) {
 export function updateFlightHUD(dt) {
   if (state.gameState !== 'PLAYING') return;
   const tokBtn = document.getElementById('btn-hud-tokens');
+  const isTokenMode = state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war';
   if (tokBtn) {
-    if (state.selectedMode === 'ground_killstreak') {
+    if (isTokenMode) {
       tokBtn.classList.remove('hidden');
       tokBtn.textContent = `🪙 ${state.killstreak.tokens} TKN [K]`;
     } else {
@@ -800,7 +814,8 @@ export function updateFlightHUD(dt) {
     updateHeliHUD(dt);
     return;
   }
-  if ((state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive)) {
+  const seaPlaneActive = state.theater === 'SEA' && state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned;
+  if ((state.theater === 'SEA' && state.selectedMode !== 'sea_bomber' && !seaPlaneActive) || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive)) {
     if (lastHudVehicleKind !== 'ship') syncHUDLabelsForMode();
     updateShipHUD(dt);
     return;
@@ -829,21 +844,47 @@ export function updateFlightHUD(dt) {
     document.getElementById('hud-alt').textContent = `${altM} m`;
 
     const gEl = document.getElementById('hud-g');
-    gEl.textContent = `${p.gLoad.toFixed(1)} G`;
-    gEl.className = Math.abs(p.gLoad) > 6.5 ? 'font-bold text-rose-400' : 'font-bold text-emerald-300';
+    if (p.isStealthPlane) {
+      gEl.textContent = p.stealthActive ? 'ACTIVE' : 'OFF';
+      gEl.className = p.stealthActive ? 'font-extrabold text-cyan-300' : 'font-bold text-slate-400';
+    } else {
+      gEl.textContent = `${p.gLoad.toFixed(1)} G`;
+      gEl.className = Math.abs(p.gLoad) > 6.5 ? 'font-bold text-rose-400' : 'font-bold text-emerald-300';
+    }
 
     document.getElementById('hud-gun').textContent = p.gunAmmo;
-    document.getElementById('hud-ir').textContent = p.isBomber ? p.bombAmmo : p.irAmmo;
-    document.getElementById('hud-sarh').textContent = p.isBomber
-      ? (state.theater === 'SEA' ? `${p.asmAmmo || 0}/${p.torpAmmo || 0}` : p.irAmmo)
-      : p.sarhAmmo;
+    document.getElementById('hud-ir').textContent = p.def.isFireAndForget
+      ? (p.asmAmmo || 0)
+      : (p.def.isSeaplane ? (p.torpAmmo || 0) : (p.isBomber ? p.bombAmmo : p.irAmmo));
+    document.getElementById('hud-sarh').textContent = p.def.isFireAndForget
+      ? (p.stealthActive ? 'ON' : 'OFF')
+      : (p.def.isSeaplane
+        ? (p.asmAmmo || 0)
+        : (p.isBomber ? (state.theater === 'SEA' ? `${p.asmAmmo || 0}/${p.torpAmmo || 0}` : p.irAmmo) : p.sarhAmmo));
     document.getElementById('hud-cm').textContent = p.cmAmmo;
 
     const rowIr = document.getElementById('row-ir');
     const rowSarh = document.getElementById('row-sarh');
     const pill = document.getElementById('hud-weapon-pill');
 
-    if (p.isBomber) {
+    if (p.def.isFireAndForget) {
+      rowIr.className = 'flex justify-between gap-2 px-1 rounded bg-cyan-500/25 border border-cyan-400/60';
+      rowSarh.className = 'flex justify-between gap-2 px-1 rounded';
+      rowIr.firstElementChild.textContent = '►FAF MSL';
+      rowSarh.firstElementChild.textContent = 'STEALTH [T]';
+      pill.textContent = p.stealthActive
+        ? '👻 F-35X SEA HAWK: STEALTH ON (RADAR INVISIBLE) • 8x FIRE-AND-FORGET [X] • 25mm CANNON [SPC]'
+        : 'F-35X SEA HAWK: STEALTH OFF [T] • FIRE-AND-FORGET [X] • 25mm CANNON [SPC]';
+      pill.className = 'bg-slate-950/85 border border-cyan-400 px-3 py-0.5 rounded text-[11px] font-bold text-cyan-300';
+    } else if (p.def.isSeaplane) {
+      const torpSel = p.activeWeapon === 'TORP';
+      rowIr.className = torpSel ? 'flex justify-between gap-2 px-1 rounded bg-sky-500/25 border border-sky-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowSarh.className = !torpSel ? 'flex justify-between gap-2 px-1 rounded bg-emerald-500/25 border border-emerald-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowIr.firstElementChild.textContent = torpSel ? '►TORP [Z]' : 'TORP [Z]';
+      rowSarh.firstElementChild.textContent = !torpSel ? '►ASM [E]' : 'ASM [E]';
+      pill.textContent = '✈ PBY-X SEAPLANE: DUAL CANNONS [SPC] • 4x TORPEDOES [Z] • 2x ASM [E] • 10x FLARES [F]';
+      pill.className = 'bg-slate-950/80 border border-sky-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-sky-300';
+    } else if (p.isBomber) {
       const bombSelected = p.activeWeapon === 'BOMB';
       const isSeaB = state.theater === 'SEA';
       rowIr.className = bombSelected ? 'flex justify-between gap-2 px-1 rounded bg-orange-500/25 border border-orange-400/60' : 'flex justify-between gap-2 px-1 rounded';
@@ -962,7 +1003,7 @@ export function updateFlightHUD(dt) {
     leftEl.textContent = `TARGETS: ${state.match.blueScore}/5`;
     modeEl.textContent = 'BASE BOMBING';
     rightEl.textContent = `JETS: ${state.match.playerLives}`;
-  } else if (state.selectedMode === 'ground_killstreak') {
+  } else if (state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') {
     leftEl.textContent = `BLUE: ${state.match.blueScore}/30`;
     modeEl.textContent = `8v8 • 🪙 ${state.killstreak.tokens} TKN [K]`;
     rightEl.textContent = `RED: ${state.match.redScore}/30`;

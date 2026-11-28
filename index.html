@@ -462,7 +462,7 @@
         <div class="bg-slate-900/90 border border-cyan-700/80 p-3 rounded">
           <div class="font-bold text-cyan-300 mb-1">9. Sea: Submarines, Deep Sea Radar &amp; Seahawk Drone</div>
           <p class="text-slate-300">
-            Toggle <b>Submarines</b> in Sea! Dive/Surface with <b>↓/↑ (S/W)</b>. Underwater vision drops to <b>25%</b> (rely on Sonar/Radar!), but submerged subs can ONLY be spotted by <b>2 km Deep Sea Radar</b>! Surface to launch high-speed player-steered <b>TV-Guided Missiles [X/E]</b> &amp; fast torpedoes! Warships launch an <b>MH-60R Seahawk Drone [U]</b> (cycle <b>SCOUT / ATTACK / DEFEND / PILOT [I]</b>)!
+            Toggle <b>Submarines</b> in Sea! Dive/Surface with <b>↓/↑ (S/W)</b>. Underwater vision drops to <b>25%</b> (rely on Sonar/Radar!), but submerged subs can ONLY be spotted by <b>2 km Deep Sea Radar</b>! Surface to launch high-speed player-steered <b>TV-Guided Missiles [X/E]</b> &amp; fast torpedoes! Warships launch an <b>MH-60R Seahawk Drone [U]</b> (cycle <b>SCOUT / ATTACK / DEFEND / PILOT [I]</b>)! Play <b>8v8 Sea Token War</b> (+5 Tokens/Kill • <b>[K]</b> Menu): <b>10=Seaplane</b>, <b>20=Independence X</b> (Artillery + 3-mode MQ-9 Reaper), <b>30=Stealth Sea Hawk Plane</b>!
           </p>
         </div>
 
@@ -593,30 +593,30 @@
         </div>
       </div>
 
-      <!-- Section 1: Switch Ground Vehicle (FREE) -->
+      <!-- Section 1: Switch Base Ground/Sea Vehicle (FREE) -->
       <div class="bg-slate-900/90 border border-sky-500/60 p-3 rounded space-y-2">
         <div class="flex items-center justify-between text-xs">
-          <span class="font-pixel text-[10px] text-sky-300">1. SWITCH GROUND VEHICLE (FREE • 0 TOKENS)</span>
-          <span class="text-[10px] text-slate-400">Click any tank, AA, or artillery to deploy immediately</span>
+          <span id="token-section1-title" class="font-pixel text-[10px] text-sky-300">1. SWITCH GROUND VEHICLE (FREE • 0 TOKENS)</span>
+          <span class="text-[10px] text-slate-400">Click any vehicle to deploy immediately</span>
         </div>
         <div id="token-ground-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs"></div>
       </div>
 
-      <!-- Section 2: Spend Tokens for Air Support -->
+      <!-- Section 2: Spend Tokens for Elite Vehicles -->
       <div class="bg-slate-900/90 border border-amber-500/60 p-3 rounded space-y-2">
         <div class="flex items-center justify-between text-xs">
-          <span class="font-pixel text-[10px] text-amber-300">2. SPEND TOKENS FOR AIR SUPPORT</span>
+          <span id="token-section2-title" class="font-pixel text-[10px] text-amber-300">2. SPEND TOKENS FOR AIR SUPPORT</span>
           <span class="text-[10px] text-emerald-300 font-bold">+5 TOKENS PER KILL</span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-          <!-- Bomber (10 Tokens) -->
+          <!-- Tier 1 Card (10 Tokens) -->
           <div class="bg-slate-950/90 border border-amber-500/50 rounded p-2.5 flex flex-col justify-between gap-2">
             <div>
               <div class="flex items-center justify-between gap-1">
-                <span class="font-pixel text-[10px] text-amber-300">✈ BOMBER</span>
-                <span class="font-pixel text-[9px] bg-amber-500/20 border border-amber-400 text-amber-200 px-1.5 py-0.5 rounded">10 TKN</span>
+                <span id="token-card1-title" class="font-pixel text-[10px] text-amber-300">✈ BOMBER</span>
+                <span id="token-card1-cost" class="font-pixel text-[9px] bg-amber-500/20 border border-amber-400 text-amber-200 px-1.5 py-0.5 rounded">10 TKN</span>
               </div>
-              <p class="text-[10px] text-slate-300 mt-1">Heavy Laser-Guided Bombs (LGBs) + Flares.</p>
+              <p id="token-card1-desc" class="text-[10px] text-slate-300 mt-1">Heavy Laser-Guided Bombs (LGBs) + Flares.</p>
               <select id="token-bomber-select" class="w-full mt-1.5 bg-slate-900 border border-slate-600 rounded px-1.5 py-1 text-[11px] text-white"></select>
             </div>
             <button id="btn-token-spawn-bomber" class="btn-retro w-full bg-amber-500 text-slate-950 font-pixel text-[9px] py-2 rounded">
@@ -624,28 +624,28 @@
             </button>
           </div>
 
-          <!-- A-10 Warthog (20 Tokens) -->
+          <!-- Tier 2 Card (20 Tokens) -->
           <div class="bg-slate-950/90 border border-orange-500/50 rounded p-2.5 flex flex-col justify-between gap-2">
             <div>
               <div class="flex items-center justify-between gap-1">
-                <span class="font-pixel text-[10px] text-orange-300">⚡ A-10C</span>
-                <span class="font-pixel text-[9px] bg-orange-500/20 border border-orange-400 text-orange-200 px-1.5 py-0.5 rounded">20 TKN</span>
+                <span id="token-card2-title" class="font-pixel text-[10px] text-orange-300">⚡ A-10C</span>
+                <span id="token-card2-cost" class="font-pixel text-[9px] bg-orange-500/20 border border-orange-400 text-orange-200 px-1.5 py-0.5 rounded">20 TKN</span>
               </div>
-              <p class="text-[10px] text-slate-300 mt-1">A-10C Warthog: GAU-8 30mm BRRRT + 8x LGBs + 2x IR!</p>
+              <p id="token-card2-desc" class="text-[10px] text-slate-300 mt-1">A-10C Warthog: GAU-8 30mm BRRRT + 8x LGBs + 2x IR!</p>
             </div>
             <button id="btn-token-spawn-a10" class="btn-retro w-full bg-orange-500 text-slate-950 font-pixel text-[9px] py-2 rounded">
               SPAWN A-10 (20) [2]
             </button>
           </div>
 
-          <!-- Attack Helicopter (25 Tokens) -->
+          <!-- Tier 3 Card (25 / 30 Tokens) -->
           <div class="bg-slate-950/90 border border-emerald-500/50 rounded p-2.5 flex flex-col justify-between gap-2">
             <div>
               <div class="flex items-center justify-between gap-1">
-                <span class="font-pixel text-[10px] text-emerald-300">🚁 HELI</span>
-                <span class="font-pixel text-[9px] bg-emerald-500/20 border border-emerald-400 text-emerald-200 px-1.5 py-0.5 rounded">25 TKN</span>
+                <span id="token-card3-title" class="font-pixel text-[10px] text-emerald-300">🚁 HELI</span>
+                <span id="token-card3-cost" class="font-pixel text-[9px] bg-emerald-500/20 border border-emerald-400 text-emerald-200 px-1.5 py-0.5 rounded">25 TKN</span>
               </div>
-              <p class="text-[10px] text-slate-300 mt-1">Hover Gunship: Chain Gun + Hellfire ATGMs + Stingers.</p>
+              <p id="token-card3-desc" class="text-[10px] text-slate-300 mt-1">Hover Gunship: Chain Gun + Hellfire ATGMs + Stingers.</p>
               <select id="token-heli-select" class="w-full mt-1.5 bg-slate-900 border border-slate-600 rounded px-1.5 py-1 text-[11px] text-white"></select>
             </div>
             <button id="btn-token-spawn-heli" class="btn-retro w-full bg-emerald-500 text-slate-950 font-pixel text-[9px] py-2 rounded">

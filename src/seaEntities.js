@@ -195,6 +195,9 @@ export function evaluateShipRadarDetection(scanner, target) {
   if (!scanner || !scanner.alive || !target || !target.alive) {
     return { detected: false, reason: 'DEAD' };
   }
+  if (target.stealthActive) {
+    return { detected: false, reason: 'STEALTH' };
+  }
   const mode = getShipRadarMode(scanner);
   if (mode === 'OFF') return { detected: false, reason: 'OFF' };
 
@@ -359,14 +362,15 @@ export function fireShipCannon(s) {
     state.shells.push({
       team: s.team,
       owner: s,
+      isArtillery: Boolean(s.def.isNavalArtillery),
       x: muzzleX + Math.cos(ang) * 18,
       y: muzzleY + Math.sin(ang) * 18,
       vx: s.vx * 0.25 + Math.cos(ang) * speed,
       vy: Math.sin(ang) * speed,
-      dmg: isOp ? 140 : s.def.shellDmg,
-      splash: isOp ? 128 : s.def.shellSplash,
+      dmg: isOp ? Math.max(140, s.def.shellDmg) : s.def.shellDmg,
+      splash: isOp ? Math.max(128, s.def.shellSplash) : s.def.shellSplash,
       isHyper: isOp,
-      life: 14.0
+      life: s.def.isNavalArtillery ? 24.0 : 14.0
     });
   }
 
@@ -830,10 +834,14 @@ export function dropBomberBomb(p) {
 
 export function fireBomberASM(p) {
   if (!p || !p.alive || p.abandoned || p.onGround || p.mslCooldown > 0) return false;
+  const isFaf = Boolean(p.def && p.def.isFireAndForget);
   if ((p.asmAmmo || 0) <= 0) {
     if (p.isPlayer) {
       audio.beep(210, 0.09, 0.04, 'sawtooth');
-      pushEventToast('OUT OF ANTI-SHIP MISSILES — LAND ON CARRIER TO REARM!', 'text-rose-300 border-rose-400');
+      pushEventToast(
+        isFaf ? 'OUT OF FIRE-AND-FORGET MISSILES!' : 'OUT OF ANTI-SHIP MISSILES — LAND ON CARRIER TO REARM!',
+        'text-rose-300 border-rose-400'
+      );
     }
     return false;
   }
@@ -841,41 +849,48 @@ export function fireBomberASM(p) {
   let target = (p.radarTarget && p.radarTarget.alive && p.radarTarget.team !== p.team) ? p.radarTarget : null;
   if (!target) {
     const dir = Math.cos(p.angle) >= 0 ? 1 : -1;
-    target = state.ships
-      .filter((s) => s.alive && s.team !== p.team && (Math.sign(s.x - p.x) === dir || Math.abs(s.x - p.x) < 1200))
-      .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0] ||
-      state.ships.filter((s) => s.alive && s.team !== p.team).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0] ||
+    const pool = [
+      ...state.ships.filter((s) => s.alive && s.team !== p.team && !s.isSubmerged),
+      ...(isFaf ? state.planes.filter((o) => o !== p && o.alive && !o.abandoned && o.team !== p.team && !o.stealthActive) : []),
+      ...(isFaf ? state.helicopters.filter((h) => h.alive && h.team !== p.team) : [])
+    ];
+    target = pool
+      .filter((o) => Math.sign(o.x - p.x) === dir || Math.abs(o.x - p.x) < 1600)
+      .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0] ||
+      pool.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0] ||
       null;
   }
 
   if (!target) {
     if (p.isPlayer) {
       audio.beep(240, 0.09, 0.04, 'sawtooth');
-      pushEventToast('NO ENEMY SHIP DETECTED FOR ASM-84!', 'text-amber-300 border-amber-400');
+      pushEventToast(isFaf ? 'NO HOSTILE TARGET IN SECTOR!' : 'NO ENEMY SHIP DETECTED FOR ASM-84!', 'text-amber-300 border-amber-400');
     }
     return false;
   }
 
   p.asmAmmo--;
-  p.mslCooldown = 0.65;
+  p.mslCooldown = isFaf ? 0.35 : 0.65;
   state.missiles.push({
     id: state.nextEntityId++,
     type: 'ASM',
     isHyper: Boolean(p.isOverpowered),
+    isFireAndForget: isFaf,
     activeRadar: true,
     team: p.team,
     shooter: p,
     target,
     x: p.x + Math.cos(p.angle) * 20,
     y: p.y + 10,
-    vx: p.vx + Math.cos(p.angle) * 180,
-    vy: Math.max(40, p.vy + 40),
+    vx: p.vx + Math.cos(p.angle) * (isFaf ? 260 : 180),
+    vy: isFaf ? (p.vy + Math.sin(p.angle) * 260) : Math.max(40, p.vy + 40),
     angle: p.angle,
-    speed: Math.max(p.speed + 180, 520),
-    maxSpeed: 900,
-    accel: 460,
-    turnRate: 4.8,
-    vlsTimer: 0.16,
+    speed: Math.max(p.speed + (isFaf ? 260 : 180), isFaf ? 640 : 520),
+    maxSpeed: isFaf ? 1140 : 900,
+    accel: isFaf ? 660 : 460,
+    turnRate: isFaf ? 6.5 : 4.8,
+    dmg: isFaf ? 185 : 130,
+    vlsTimer: isFaf ? 0.06 : 0.16,
     life: 16.0,
     lostLock: false,
     smokeAcc: 0
@@ -883,7 +898,12 @@ export function fireBomberASM(p) {
 
   if (state.gameState === 'PLAYING' && p.isPlayer) {
     audio.playMissileLaunch(true);
-    pushEventToast(`ASM-84 HARPOON LAUNCHED AT ${target.callsign}! (${p.asmAmmo} LEFT)`, 'text-emerald-300 border-emerald-400');
+    pushEventToast(
+      isFaf
+        ? `👻 FIRE-AND-FORGET MISSILE AWAY AT ${target.callsign || 'HOSTILE'}! (${p.asmAmmo} LEFT)`
+        : `ASM-84 HARPOON LAUNCHED AT ${target.callsign}! (${p.asmAmmo} LEFT)`,
+      isFaf ? 'text-cyan-300 border-cyan-400' : 'text-emerald-300 border-emerald-400'
+    );
   }
   return true;
 }

@@ -15,6 +15,9 @@ export function evaluateRadarDetection(scanner, target) {
   if (!scanner.alive || scanner.abandoned || !target || !target.alive) {
     return { detected: false, reason: 'DEAD' };
   }
+  if (target.stealthActive) {
+    return { detected: false, reason: 'STEALTH' };
+  }
   const mode = getRadarMode(scanner);
   if (mode === 'OFF') return { detected: false, reason: 'OFF' };
 

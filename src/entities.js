@@ -45,8 +45,95 @@ export const A10_WARTHOG_DEF = {
   ]
 };
 
+// 10-Token Naval Seaplane: 4x Torpedoes, Dual Cannons, 10x Flares, 2x Missiles! (24x10 pixel art)
+export const SEAPLANE_DEF = {
+  id: 'seaplane',
+  name: 'PBY-X SEAPLANE',
+  code: 'SP',
+  role: 'TORPEDO & DUAL-CANNON SEAPLANE',
+  avionicsNote: '4x MK-48 TORPEDOES • DUAL 20mm CANNONS • 2x ASM MISSILES • 10x FLARES',
+  radarModes: ['SRC', 'ACM', 'PD', 'OFF'],
+  hasPD: true,
+  maxRadarM: 12000,
+  maxSpeed: 370,
+  wepSpeed: 435,
+  accel: 195,
+  turnRate: 3.35,
+  hpMax: 205,
+  gunMax: 600,
+  bombMax: 0,
+  bombDmg: 0,
+  bombSplash: 0,
+  asmMax: 2,
+  torpMax: 4,
+  irMax: 0,
+  sarhMax: 0,
+  cmMax: 10,
+  isJet: false,
+  isBomber: true,
+  isSeaplane: true,
+  isDualCannon: true,
+  art: [
+    '..OOO...................',
+    '..OBBO......OOOOOO......',
+    '...OBBO....OLLLLLLO.....',
+    '...OBBBO..OCCCCCGGO.....',
+    '..OOBBBBBBBCCCCCCCBBBOO.',
+    'OOOBBYYYYBBBBBBBBBBBBYYO',
+    '..ODDDDDDLLLLLLLDDDDDDO.',
+    '....OOOO...O..O...OOOO..',
+    '........OOLLLLLLOO......',
+    '.......OOOOOOOOOOOO.....'
+  ]
+};
+
+// 30-Token Stealth Naval Fighter: Sea Hawk Plane (8x Fire-and-Forget Missiles + Radar Stealth Mode + Heavy Cannon!)
+export const SEAHAWK_PLANE_DEF = {
+  id: 'seahawk_plane',
+  name: 'F-35X SEA HAWK',
+  code: 'SH',
+  role: 'STEALTH FIRE-AND-FORGET STRIKER',
+  avionicsNote: '8x FIRE-AND-FORGET MSL • STEALTH MODE [T] (RADAR INVISIBLE) • HEAVY 25mm CANNON',
+  radarModes: ['PD', 'ACM', 'SRC', 'OFF'],
+  hasPD: true,
+  maxRadarM: 16500,
+  maxSpeed: 475,
+  wepSpeed: 570,
+  accel: 255,
+  turnRate: 3.75,
+  hpMax: 240,
+  gunMax: 800,
+  bombMax: 0,
+  bombDmg: 0,
+  bombSplash: 0,
+  asmMax: 8,
+  torpMax: 0,
+  irMax: 0,
+  sarhMax: 0,
+  cmMax: 32,
+  isJet: true,
+  isBomber: true,
+  isStealthPlane: true,
+  isFireAndForget: true,
+  hasHeavyCannon: true,
+  art: [
+    '.OOO....................',
+    '..OBBO..................',
+    '..OBBBO......OOOOO......',
+    '...OBBBBO...OCGGCCO.....',
+    '.OOBBBBBBBBBBCCCCCBBBOO.',
+    'NNBBBBBBBBBBBBBBBBBBBBYO',
+    'NNDDDDDDLLLLLLLLLDDDDDDO',
+    '..OOOOOOLLLLLLLLOOOOOO..',
+    '......OOODDDDDDOOO......',
+    '.....OOOOOOOOOOOOOO.....'
+  ]
+};
+
 function resolveAirDef(id) {
   if (id === 'a10') return A10_WARTHOG_DEF;
+  if (id === 'seaplane') return SEAPLANE_DEF;
+  if (id === 'seahawk_plane') return SEAHAWK_PLANE_DEF;
   const bomber = BOMBER_DEFS.find((d) => d.id === id);
   return bomber || getDef(id);
 }
@@ -84,9 +171,17 @@ export function createPlane({
     : (standardEnemyInOp ? 0 : ((isPlayer && state.selectedMode === 'academy') ? Math.max(2, def.sarhMax) : def.sarhMax));
   const irCount = opMode ? 99 : (standardEnemyInOp ? Math.min(1, def.irMax) : def.irMax);
   const bombCount = def.bombMax || 0;
-  const asmCount = (isSeaBomber && state.theater === 'SEA') ? (def.asmMax || 2) : (def.asmMax || 0);
-  const torpCount = (isSeaBomber && state.theater === 'SEA') ? (def.torpMax || 2) : 0;
+  const asmCount = (isSeaBomber && state.theater === 'SEA')
+    ? (def.asmMax !== undefined ? def.asmMax : 2)
+    : (def.asmMax || 0);
+  const torpCount = (isSeaBomber && state.theater === 'SEA')
+    ? (def.torpMax !== undefined ? def.torpMax : 2)
+    : (def.torpMax || 0);
   const totalHp = opMode ? def.hpMax * 6 : def.hpMax;
+
+  const initWeapon = def.isFireAndForget
+    ? 'ASM'
+    : (def.isSeaplane ? 'TORP' : (isSeaBomber ? (bombCount > 0 ? 'BOMB' : (asmCount > 0 ? 'ASM' : 'TORP')) : 'IR'));
 
   const p = {
     id: state.nextEntityId++,
@@ -97,6 +192,8 @@ export function createPlane({
     isPlayer,
     isDrone,
     isBomber: isSeaBomber,
+    isStealthPlane: Boolean(def.isStealthPlane),
+    stealthActive: Boolean(def.isStealthPlane), // Sea Hawk starts in active Radar Stealth Mode ([T] toggle)!
     isOverpowered: opMode,
     radarModes: opMode ? ['PD', 'ACM', 'SRC', 'OFF'] : def.radarModes,
     callsign,
@@ -125,7 +222,7 @@ export function createPlane({
 
     radarModeIdx: 0,
     radarTarget: null,
-    activeWeapon: isSeaBomber ? 'BOMB' : 'IR',
+    activeWeapon: initWeapon,
     irLockedTarget: null,
     irSunGlare: false,
     irState: 0,
@@ -208,20 +305,48 @@ export function toggleSteerMode() {
   }
 }
 
+export function togglePlaneStealth(p = state.playerPlane) {
+  if (!p || !p.alive || !p.isStealthPlane) return false;
+  p.stealthActive = !p.stealthActive;
+  if (p.stealthActive) {
+    // Break any active enemy radar locks the instant stealth mode engages!
+    for (const s of state.ships) { if (s.radarTarget === p) s.radarTarget = null; }
+    for (const o of state.planes) { if (o.radarTarget === p) o.radarTarget = null; }
+    for (const t of state.tanks) { if (t.radarTarget === p) t.radarTarget = null; }
+  }
+  if (p.isPlayer) {
+    audio.beep(p.stealthActive ? 1180 : 480, 0.07, 0.05, 'triangle');
+    pushEventToast(
+      p.stealthActive
+        ? '👻 SEA HAWK STEALTH MODE: ACTIVE — UNDETECTABLE BY RADAR! ([T] TOGGLE)'
+        : 'SEA HAWK STEALTH MODE: OFF ([T] RE-ENGAGE)',
+      p.stealthActive ? 'text-cyan-300 border-cyan-400' : 'text-slate-300 border-slate-500'
+    );
+  }
+  return p.stealthActive;
+}
+
 export function swapPlayerWeapon() {
   const p = state.playerPlane;
   if (!p || !p.alive || p.abandoned) return;
   if (p.isBomber) {
-    const cycle = ['BOMB'];
-    if (state.theater === 'SEA' || state.theater === 'COMBINED') {
+    const cycle = [];
+    if (p.bombCap > 0) cycle.push('BOMB');
+    if (state.theater === 'SEA' || state.theater === 'COMBINED' || p.def.isFireAndForget || p.def.isSeaplane) {
       if (p.asmCap > 0) cycle.push('ASM');
       if (p.torpCap > 0) cycle.push('TORP');
     }
     if (p.def.irMax > 0) cycle.push('IR');
+    if (cycle.length === 0) return;
     const idx = cycle.indexOf(p.activeWeapon);
     p.activeWeapon = cycle[(idx + 1) % cycle.length];
     audio.beep(580, 0.05, 0.04, 'triangle');
-    pushEventToast(`ORDNANCE: ${p.activeWeapon === 'BOMB' ? (state.theater === 'GROUND' ? 'LASER-GUIDED BOMBS' : 'HE BOMBS') : (p.activeWeapon === 'ASM' ? 'ASM-84 ANTI-SHIP MISSILE' : (p.activeWeapon === 'TORP' ? 'AIR-DROPPED MK-48 TORPEDO' : 'AIM-9P IR'))}`, 'text-amber-300 border-amber-400');
+    const lbl = p.activeWeapon === 'BOMB'
+      ? (state.theater === 'GROUND' ? 'LASER-GUIDED BOMBS' : 'HE BOMBS')
+      : (p.activeWeapon === 'ASM'
+        ? (p.def.isFireAndForget ? 'FIRE-AND-FORGET MISSILES' : 'ASM-84 ANTI-SHIP MISSILE')
+        : (p.activeWeapon === 'TORP' ? 'AIR-DROPPED MK-48 TORPEDO' : 'AIM-9P IR'));
+    pushEventToast(`ORDNANCE: ${lbl}`, 'text-amber-300 border-amber-400');
     return;
   }
   p.activeWeapon = p.activeWeapon === 'IR' ? 'SARH' : 'IR';

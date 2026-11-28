@@ -1,8 +1,8 @@
-// Naval combat damage, scoring, win conditions, Naval Academy, and Sea scenario managers.
-import { WORLD_W, clamp } from './constants.js';
-import { SEA_SURFACE_Y, CARRIER_BLUE, SEA_FFA_CALLSIGNS } from './seaConstants.js';
+// Naval combat damage, scoring, win conditions, Naval Academy, 8v8 Sea Token War, and Sea scenario managers.
+import { WORLD_W, WORLD_H, clamp } from './constants.js';
+import { SEA_SURFACE_Y, CARRIER_BLUE, SEA_FFA_CALLSIGNS, getShipDef } from './seaConstants.js';
 import { audio } from './audio.js';
-import { state, resetEntities, pushEventToast } from './state.js';
+import { state, resetEntities, pushEventToast, recordKillstreakKill, syncKillstreakAffordability, SEA_TOKEN_COSTS } from './state.js';
 import { createPlane } from './entities.js';
 import { createShip } from './seaEntities.js';
 import { spawnExplosion, endMatch } from './combat.js';
@@ -111,6 +111,7 @@ export function destroyShip(victim, killer, weaponLabel = 'SUNK') {
       else state.match.redScore++;
 
       if (killer && killer.isPlayer) {
+        recordKillstreakKill(killer);
         pushEventToast(`SUNK ${victim.def.name} [${weaponLabel}]!`, 'text-amber-300 border-amber-400');
       } else if (victim.isPlayer) {
         pushEventToast(`WARSHIP SUNK [${weaponLabel}]`, 'text-rose-300 border-rose-400');
@@ -138,6 +139,12 @@ export function checkSeaWinConditions() {
     } else if (state.match.redScore >= 12) {
       endMatch(false, `Red Armada took control of the seas (${state.match.redScore} - ${state.match.blueScore}).`);
     }
+  } else if (state.selectedMode === 'sea_token_war') {
+    if (state.match.blueScore >= 30) {
+      endMatch(true, `8v8 Sea Token War Victory! (${state.match.blueScore} - ${state.match.redScore} • Kills: ${state.killstreak.kills} • Tokens: ${state.killstreak.tokens})`);
+    } else if (state.match.redScore >= 30) {
+      endMatch(false, `Red Armada won the 8v8 Sea Token War (${state.match.redScore} - ${state.match.blueScore}).`);
+    }
   } else if (state.selectedMode === 'sea_duel') {
     if (state.match.blueScore >= 3) {
       endMatch(true, `You sank the Red Flagship in 1v1 naval combat (${state.match.blueScore} - ${state.match.redScore})!`);
@@ -145,6 +152,201 @@ export function checkSeaWinConditions() {
       endMatch(false, `Red Flagship won the 1v1 Naval Duel (${state.match.redScore} - ${state.match.blueScore}).`);
     }
   }
+}
+
+// =========================================================================
+// 8v8 SEA TOKEN WAR — FREE WARSHIP SWITCHER & 10 / 20 / 30 TOKEN DEPLOYMENT
+// =========================================================================
+export function snapSeaCameraTo(targetX, targetY) {
+  const halfW = (state.screenW || 1280) / 2;
+  const halfH = (state.screenH || 720) / 2;
+  const cx = clamp(targetX, halfW, Math.max(halfW, WORLD_W - halfW));
+  const cy = clamp(targetY, halfH, Math.max(halfH, WORLD_H - halfH));
+  state.cam.targetX = cx;
+  state.cam.targetY = cy;
+  state.cam.x = cx;
+  state.cam.y = cy;
+}
+
+export function switchSeaShip(defId) {
+  if (state.selectedMode !== 'sea_token_war' || state.gameState !== 'PLAYING') return null;
+  const def = getShipDef(defId);
+  if (!def) return null;
+  const ks = state.killstreak;
+
+  // End any active air sortie or drone camera cleanly
+  if (state.playerPlane && state.playerPlane.isPlayer) {
+    state.playerPlane.isPlayer = false;
+    state.playerPlane.alive = false;
+    state.playerPlane = null;
+  }
+  if (state.activeDrone && state.activeDrone.alive) {
+    state.activeDrone.manualControl = false;
+    state.activeDrone = null;
+  }
+  if (state.activeGuidedMissile) state.activeGuidedMissile = null;
+  ks.activeStreak = null;
+
+  let spawnX = 3200;
+  let spawnFacing = 1;
+  const oldShip = (state.playerShip && state.playerShip.alive)
+    ? state.playerShip
+    : ((ks.savedShip && ks.savedShip.alive) ? ks.savedShip : null);
+  if (oldShip) {
+    spawnX = oldShip.x;
+    spawnFacing = oldShip.facing || 1;
+    oldShip.isPlayer = false;
+    oldShip.alive = false;
+    const idx = state.ships.indexOf(oldShip);
+    if (idx >= 0) state.ships.splice(idx, 1);
+  }
+
+  if (def.id !== 'independence_x') {
+    state.selectedShipId = def.id;
+  }
+  const nextShip = createShip({
+    defId: def.id,
+    team: 'blue',
+    isPlayer: true,
+    callsign: def.id === 'independence_x' ? 'INDEPENDENCE-X' : 'BLUE-1',
+    x: spawnX,
+    facing: spawnFacing
+  });
+  state.playerShip = nextShip;
+  ks.savedShip = nextShip;
+  snapSeaCameraTo(nextShip.x + nextShip.facing * 230, nextShip.isSubmarine ? (nextShip.y - 90) : (SEA_SURFACE_Y - 175));
+  pushEventToast(`⚓ DEPLOYED ${def.name} (FREE • ${ks.tokens} TKN)`, 'text-cyan-300 border-cyan-400');
+  return nextShip;
+}
+
+export function activateSeaTokenVehicle(tier = null) {
+  if (state.selectedMode !== 'sea_token_war' || state.gameState !== 'PLAYING') return false;
+  const ks = state.killstreak;
+
+  // Return to warship (FREE)
+  if (tier === 'ship' || (ks.activeStreak && tier === null)) {
+    if (state.playerPlane && state.playerPlane.isPlayer) {
+      state.playerPlane.isPlayer = false;
+      state.playerPlane.alive = false;
+      state.playerPlane = null;
+    }
+    if (state.activeDrone && state.activeDrone.alive) {
+      state.activeDrone.manualControl = false;
+      state.activeDrone = null;
+    }
+    ks.activeStreak = null;
+    if (ks.savedShip && ks.savedShip.alive) {
+      ks.savedShip.isPlayer = true;
+      state.playerShip = ks.savedShip;
+    } else {
+      state.playerShip = createShip({
+        defId: state.selectedShipId || 'arleigh',
+        team: 'blue',
+        isPlayer: true,
+        callsign: 'BLUE-1',
+        x: 3200,
+        facing: 1
+      });
+      ks.savedShip = state.playerShip;
+    }
+    snapSeaCameraTo(state.playerShip.x + state.playerShip.facing * 230, SEA_SURFACE_Y - 175);
+    pushEventToast(`⚓ RETURNED TO ${state.playerShip.def.name} (${ks.tokens} TKN)`, 'text-cyan-300 border-cyan-400');
+    return true;
+  }
+
+  let chosen = tier;
+  if (!chosen) {
+    if (ks.tokens >= SEA_TOKEN_COSTS.seahawk_plane) chosen = 'seahawk_plane';
+    else if (ks.tokens >= SEA_TOKEN_COSTS.independence_x) chosen = 'independence_x';
+    else if (ks.tokens >= SEA_TOKEN_COSTS.seaplane) chosen = 'seaplane';
+  }
+  if (!chosen || SEA_TOKEN_COSTS[chosen] === undefined) {
+    pushEventToast(`TOKENS: ${ks.tokens} TKN (+5/KILL) • 10=SEAPLANE • 20=INDEPENDENCE X • 30=SEA HAWK [K]`, 'text-slate-300 border-slate-500');
+    return false;
+  }
+
+  const cost = SEA_TOKEN_COSTS[chosen];
+  if (ks.tokens < cost) {
+    const label = chosen === 'seahawk_plane' ? 'SEA HAWK PLANE' : (chosen === 'independence_x' ? 'INDEPENDENCE X' : 'SEAPLANE');
+    pushEventToast(`NEED ${cost} TOKENS FOR ${label}! (YOU HAVE ${ks.tokens} TKN • +5/KILL)`, 'text-amber-300 border-amber-400');
+    return false;
+  }
+
+  // Deduct tokens & update flags
+  ks.tokens -= cost;
+  syncKillstreakAffordability();
+
+  if (state.activeDrone && state.activeDrone.alive) {
+    state.activeDrone.manualControl = false;
+    state.activeDrone = null;
+  }
+  if (state.activeGuidedMissile) state.activeGuidedMissile = null;
+
+  if (chosen === 'independence_x') {
+    if (state.playerPlane && state.playerPlane.isPlayer) {
+      state.playerPlane.isPlayer = false;
+      state.playerPlane.alive = false;
+      state.playerPlane = null;
+    }
+    let spawnX = 3400;
+    let spawnFacing = 1;
+    const oldShip = (state.playerShip && state.playerShip.alive)
+      ? state.playerShip
+      : ((ks.savedShip && ks.savedShip.alive) ? ks.savedShip : null);
+    if (oldShip) {
+      spawnX = oldShip.x;
+      spawnFacing = oldShip.facing || 1;
+      oldShip.isPlayer = false;
+      oldShip.alive = false;
+      const idx = state.ships.indexOf(oldShip);
+      if (idx >= 0) state.ships.splice(idx, 1);
+    }
+    ks.activeStreak = 'independence_x';
+    state.playerShip = createShip({
+      defId: 'independence_x',
+      team: 'blue',
+      isPlayer: true,
+      callsign: 'INDEPENDENCE-X',
+      x: spawnX,
+      facing: spawnFacing
+    });
+    ks.savedShip = state.playerShip;
+    snapSeaCameraTo(state.playerShip.x + state.playerShip.facing * 230, SEA_SURFACE_Y - 175);
+    pushEventToast(`🚢 SPENT ${cost} TKN → LCS-X INDEPENDENCE X DEPLOYED! ARTILLERY + 10x ASM + 8x TORP + MQ-9 REAPER [U/I] (${ks.tokens} TKN LEFT)`, 'text-emerald-300 border-emerald-400');
+    return true;
+  }
+
+  // Save current ship while airborne in Seaplane (10) or Sea Hawk Plane (30)!
+  if (state.playerShip && state.playerShip.alive) {
+    ks.savedShip = state.playerShip;
+    state.playerShip.isPlayer = false;
+    state.playerShip = null;
+  }
+  if (state.playerPlane && state.playerPlane.isPlayer) {
+    state.playerPlane.alive = false;
+    state.playerPlane = null;
+  }
+
+  ks.activeStreak = chosen;
+  const isHawk = chosen === 'seahawk_plane';
+  state.playerPlane = createPlane({
+    defId: chosen,
+    team: 'blue',
+    isPlayer: true,
+    callsign: isHawk ? 'SEA-HAWK-1' : 'SEAPLANE-1',
+    x: CARRIER_BLUE.x + (isHawk ? 540 : 480),
+    y: SEA_SURFACE_Y - (isHawk ? 760 : 560),
+    angle: 0,
+    airborne: true
+  });
+  snapSeaCameraTo(state.playerPlane.x + 145, state.playerPlane.y + 35);
+  pushEventToast(
+    isHawk
+      ? `👻 SPENT ${cost} TKN → F-35X SEA HAWK AIRBORNE! 8x FIRE-AND-FORGET + STEALTH [T] + 25mm CANNON (${ks.tokens} TKN LEFT)`
+      : `✈ SPENT ${cost} TKN → PBY-X SEAPLANE AIRBORNE! 4x TORP + DUAL CANNONS + 2x ASM + 10x FLARES (${ks.tokens} TKN LEFT)`,
+    isHawk ? 'text-cyan-300 border-cyan-400' : 'text-amber-300 border-amber-400'
+  );
+  return true;
 }
 
 // =========================================================================
@@ -339,6 +541,8 @@ export function startSeaMission() {
     document.getElementById('gameover-modal').classList.add('hidden');
     document.getElementById('flight-hud').classList.remove('hidden');
     document.getElementById('academy-banner').classList.add('hidden');
+    const tokModal = document.getElementById('token-menu-modal');
+    if (tokModal) tokModal.classList.add('hidden');
     if (state.isTouchDevice || state.mobileControlsForced) {
       document.getElementById('touch-ui').classList.remove('hidden');
     }
@@ -357,6 +561,41 @@ export function startSeaMission() {
     });
     spawnSeaBomberWave(1);
     pushEventToast('CARRIER STRIKE! BOMB ENEMY FLEET — LAND ON BLUE CARRIER TO REARM!', 'text-amber-300 border-amber-400');
+  } else if (state.selectedMode === 'sea_token_war') {
+    state.playerShip = createShip({
+      defId: state.selectedShipId,
+      team: 'blue',
+      isPlayer: true,
+      callsign: 'BLUE-1',
+      x: 3200,
+      facing: 1
+    });
+    state.killstreak.savedShip = state.playerShip;
+    const bluePool = state.submarinesEnabled
+      ? ['arleigh', 'kraken', 'viper', 'titan', 'virginia', 'arleigh', 'kraken']
+      : ['arleigh', 'kraken', 'viper', 'titan', 'arleigh', 'kraken', 'viper'];
+    for (let i = 0; i < 7; i++) {
+      createShip({
+        defId: bluePool[i % bluePool.length],
+        team: 'blue',
+        callsign: `BLUE-${i + 2}`,
+        x: 1500 + i * 320,
+        facing: 1
+      });
+    }
+    const redPool = state.submarinesEnabled
+      ? ['arleigh', 'kraken', 'viper', 'titan', 'virginia', 'ohio', 'arleigh', 'titan']
+      : ['arleigh', 'kraken', 'viper', 'titan', 'arleigh', 'kraken', 'viper', 'titan'];
+    for (let i = 0; i < 8; i++) {
+      createShip({
+        defId: redPool[i % redPool.length],
+        team: 'red',
+        callsign: `RED-${i + 1}`,
+        x: WORLD_W - 1500 - i * 340,
+        facing: -1
+      });
+    }
+    pushEventToast('🪙 8v8 SEA TOKEN WAR! +5 TOKENS/KILL • [K] MENU: 10=SEAPLANE • 20=INDEPENDENCE X • 30=SEA HAWK!', 'text-amber-300 border-amber-400');
   } else if (state.selectedMode === 'sea_dogfight') {
     state.playerShip = createShip({
       defId: state.selectedShipId,
@@ -512,8 +751,26 @@ export function maintainSeaSpawns(dt) {
     return;
   }
 
-  // Ship PvP & Naval Academy player respawn
-  const playerShipActive = state.playerShip && state.playerShip.alive;
+  // Ship PvP, 8v8 Sea Token War & Naval Academy player respawn
+  const usingSeaTokenAir = Boolean(
+    state.selectedMode === 'sea_token_war' &&
+    (state.killstreak.activeStreak === 'seaplane' || state.killstreak.activeStreak === 'seahawk_plane') &&
+    state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned
+  );
+  if (
+    state.selectedMode === 'sea_token_war' &&
+    (state.killstreak.activeStreak === 'seaplane' || state.killstreak.activeStreak === 'seahawk_plane') &&
+    !usingSeaTokenAir
+  ) {
+    state.killstreak.activeStreak = null;
+    if (state.killstreak.savedShip && state.killstreak.savedShip.alive) {
+      state.killstreak.savedShip.isPlayer = true;
+      state.playerShip = state.killstreak.savedShip;
+      snapSeaCameraTo(state.playerShip.x + state.playerShip.facing * 230, SEA_SURFACE_Y - 175);
+      pushEventToast(`AIR SORTIE ENDED — BACK ABOARD ${state.playerShip.def.name}!`, 'text-cyan-300 border-cyan-400');
+    }
+  }
+  const playerShipActive = usingSeaTokenAir || (state.playerShip && state.playerShip.alive);
   if (!playerShipActive) {
     state.match.respawnTimer -= dt;
     if (state.match.respawnTimer <= 0) {
@@ -561,6 +818,16 @@ export function maintainSeaSpawns(dt) {
         x: spawnEast ? clamp(px + 2800 + Math.random() * 2400, 2600, WORLD_W - 1000) : clamp(px - 2800 - Math.random() * 2400, 1000, WORLD_W - 2600),
         facing: spawnEast ? -1 : 1
       });
+    }
+  } else if (state.selectedMode === 'sea_token_war') {
+    const blueAI = state.ships.filter((s) => s.team === 'blue' && !s.isPlayer && s.alive).length;
+    const redAI = state.ships.filter((s) => s.team === 'red' && s.alive).length;
+    const pool = state.submarinesEnabled ? ['arleigh', 'kraken', 'viper', 'titan', 'virginia'] : ['arleigh', 'kraken', 'viper', 'titan'];
+    if (blueAI < 7) {
+      createShip({ defId: pool[Math.floor(Math.random() * pool.length)], team: 'blue', callsign: `BLUE-${blueAI + 2}`, x: 1400 + Math.random() * 1800, facing: 1 });
+    }
+    if (redAI < 8) {
+      createShip({ defId: pool[Math.floor(Math.random() * pool.length)], team: 'red', callsign: `RED-${redAI + 1}`, x: WORLD_W - 1400 - Math.random() * 1800, facing: -1 });
     }
   } else if (state.selectedMode === 'sea_dogfight') {
     const blueAI = state.ships.filter((s) => s.team === 'blue' && !s.isPlayer && s.alive).length;

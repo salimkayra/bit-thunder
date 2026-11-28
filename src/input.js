@@ -1,10 +1,10 @@
 // Keyboard, mouse, touch, and menu/HUD input bindings.
 import { audio } from './audio.js';
-import { state, resizeCanvases, TOKEN_COSTS } from './state.js';
-import { BOMBER_DEFS } from './seaConstants.js';
+import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS } from './state.js';
+import { BOMBER_DEFS, SHIP_DEFS, SUBMARINE_DEFS } from './seaConstants.js';
 import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
 import { HELI_DEFS } from './heliConstants.js';
-import { cyclePlayerRadarMode, cycleRadarRange, toggleSteerMode, swapPlayerWeapon } from './entities.js';
+import { cyclePlayerRadarMode, cycleRadarRange, toggleSteerMode, swapPlayerWeapon, togglePlaneStealth } from './entities.js';
 import { lockOrCycleRadarTarget } from './avionics.js';
 import { fireMissile, deployCountermeasures, ejectPilot } from './weapons.js';
 import {
@@ -23,6 +23,7 @@ import {
   deployTankFlares
 } from './groundEntities.js';
 import { isGroundStrikeMode, activateGroundKillstreak, switchGroundVehicle } from './groundCombat.js';
+import { activateSeaTokenVehicle, switchSeaShip } from './seaCombat.js';
 import {
   launchOrToggleShipDrone,
   cycleShipDroneOrder,
@@ -227,7 +228,19 @@ export function toggleLobbyModal(forceOpen = null) {
 export function renderTokenMenuUI(statusMsg = '') {
   if (typeof document === 'undefined') return;
   const ks = state.killstreak;
+  const isSea = state.selectedMode === 'sea_token_war';
   const balEl = document.getElementById('token-balance-display');
+  const sec1Title = document.getElementById('token-section1-title');
+  const sec2Title = document.getElementById('token-section2-title');
+  const c1Title = document.getElementById('token-card1-title');
+  const c1Cost = document.getElementById('token-card1-cost');
+  const c1Desc = document.getElementById('token-card1-desc');
+  const c2Title = document.getElementById('token-card2-title');
+  const c2Cost = document.getElementById('token-card2-cost');
+  const c2Desc = document.getElementById('token-card2-desc');
+  const c3Title = document.getElementById('token-card3-title');
+  const c3Cost = document.getElementById('token-card3-cost');
+  const c3Desc = document.getElementById('token-card3-desc');
   const groundGrid = document.getElementById('token-ground-grid');
   const bomberSel = document.getElementById('token-bomber-select');
   const heliSel = document.getElementById('token-heli-select');
@@ -240,7 +253,39 @@ export function renderTokenMenuUI(statusMsg = '') {
   if (balEl) balEl.textContent = `🪙 ${ks.tokens} TKN`;
   if (statusEl) statusEl.textContent = statusMsg;
 
-  if (bomberSel) {
+  if (isSea) {
+    if (sec1Title) sec1Title.textContent = '1. SWITCH WARSHIP / SUBMARINE (FREE • 0 TOKENS)';
+    if (sec2Title) sec2Title.textContent = '2. SPEND TOKENS FOR ELITE NAVAL UNITS';
+    if (c1Title) c1Title.textContent = '✈ SEAPLANE';
+    if (c1Cost) c1Cost.textContent = `${SEA_TOKEN_COSTS.seaplane} TKN`;
+    if (c1Desc) c1Desc.textContent = '4x MK-48 Torpedoes • Dual Cannons • 2x Missiles • 10x Flares!';
+    if (c2Title) c2Title.textContent = '🚢 INDEPENDENCE X';
+    if (c2Cost) c2Cost.textContent = `${SEA_TOKEN_COSTS.independence_x} TKN`;
+    if (c2Desc) c2Desc.textContent = 'Explosive Artillery Cannon • 10x Missiles • 8x Torpedoes • 3-Mode MQ-9 Reaper (Attack / Defend 5km / Artillery Call)!';
+    if (c3Title) c3Title.textContent = '👻 SEA HAWK PLANE';
+    if (c3Cost) c3Cost.textContent = `${SEA_TOKEN_COSTS.seahawk_plane} TKN`;
+    if (c3Desc) c3Desc.textContent = '8x Fire-and-Forget Missiles • Radar Stealth Mode [T] • Heavy 25mm Cannon!';
+    if (bomberSel) bomberSel.classList.add('hidden');
+    if (heliSel) heliSel.classList.add('hidden');
+    if (btnReturn) btnReturn.textContent = '⚓ RETURN TO WARSHIP (FREE)';
+  } else {
+    if (sec1Title) sec1Title.textContent = '1. SWITCH GROUND VEHICLE (FREE • 0 TOKENS)';
+    if (sec2Title) sec2Title.textContent = '2. SPEND TOKENS FOR AIR SUPPORT';
+    if (c1Title) c1Title.textContent = '✈ BOMBER';
+    if (c1Cost) c1Cost.textContent = `${TOKEN_COSTS.bomber} TKN`;
+    if (c1Desc) c1Desc.textContent = 'Heavy Laser-Guided Bombs (LGBs) + Flares.';
+    if (c2Title) c2Title.textContent = '⚡ A-10C';
+    if (c2Cost) c2Cost.textContent = `${TOKEN_COSTS.a10} TKN`;
+    if (c2Desc) c2Desc.textContent = 'A-10C Warthog: GAU-8 30mm BRRRT + 8x LGBs + 4x IR!';
+    if (c3Title) c3Title.textContent = '🚁 HELI';
+    if (c3Cost) c3Cost.textContent = `${TOKEN_COSTS.heli} TKN`;
+    if (c3Desc) c3Desc.textContent = 'Hover Gunship: Chain Gun + Hellfire ATGMs + Stingers.';
+    if (bomberSel) bomberSel.classList.remove('hidden');
+    if (heliSel) heliSel.classList.remove('hidden');
+    if (btnReturn) btnReturn.textContent = '🛡 RETURN TO GROUND TANK (FREE)';
+  }
+
+  if (bomberSel && !isSea) {
     if (bomberSel.children.length === 0) {
       BOMBER_DEFS.forEach((b) => {
         const opt = document.createElement('option');
@@ -252,7 +297,7 @@ export function renderTokenMenuUI(statusMsg = '') {
     bomberSel.value = state.selectedBomberId || BOMBER_DEFS[0].id;
   }
 
-  if (heliSel) {
+  if (heliSel && !isSea) {
     if (heliSel.children.length === 0) {
       HELI_DEFS.forEach((h) => {
         const opt = document.createElement('option');
@@ -266,50 +311,84 @@ export function renderTokenMenuUI(statusMsg = '') {
 
   if (groundGrid) {
     groundGrid.innerHTML = '';
-    const pool = state.artilleryEnabled
-      ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS]
-      : [...TANK_DEFS, ...AA_VEHICLE_DEFS];
-    const activeGroundId = (!ks.activeStreak && state.playerTank && state.playerTank.alive)
-      ? state.playerTank.def.id
-      : null;
-
-    pool.forEach((def) => {
-      const isCurrent = def.id === activeGroundId;
-      const btn = document.createElement('button');
-      btn.className = `btn-retro text-left px-2 py-1.5 rounded border ${isCurrent ? 'bg-sky-500 text-slate-950 border-white' : 'bg-slate-950/90 text-white border-slate-700 hover:border-sky-400'}`;
-      const tag = def.isArtillery ? 'ARTY' : (def.isAA ? 'AA' : 'TANK');
-      btn.innerHTML = `
-        <div class="font-pixel text-[9px] truncate">${def.name}</div>
-        <div class="text-[9px] ${isCurrent ? 'text-slate-900 font-bold' : 'text-sky-300'}">${tag} • ${isCurrent ? 'ACTIVE' : 'FREE'}</div>
-      `;
-      btn.addEventListener('click', () => {
-        audio.init();
-        audio.beep(660, 0.06, 0.04, 'square');
-        switchGroundVehicle(def.id);
-        toggleTokenMenuModal(false);
+    if (isSea) {
+      const pool = state.submarinesEnabled ? [...SHIP_DEFS, ...SUBMARINE_DEFS] : SHIP_DEFS;
+      const activeShipId = (state.playerShip && state.playerShip.alive) ? state.playerShip.def.id : null;
+      pool.forEach((def) => {
+        const isCurrent = def.id === activeShipId;
+        const btn = document.createElement('button');
+        btn.className = `btn-retro text-left px-2 py-1.5 rounded border ${isCurrent ? 'bg-cyan-400 text-slate-950 border-white' : 'bg-slate-950/90 text-white border-slate-700 hover:border-cyan-400'}`;
+        const tag = def.isSubmarine ? 'SUB' : 'SHIP';
+        btn.innerHTML = `
+          <div class="font-pixel text-[9px] truncate">${def.name}</div>
+          <div class="text-[9px] ${isCurrent ? 'text-slate-900 font-bold' : 'text-cyan-300'}">${tag} • ${isCurrent ? 'ACTIVE' : 'FREE'}</div>
+        `;
+        btn.addEventListener('click', () => {
+          audio.init();
+          audio.beep(660, 0.06, 0.04, 'square');
+          switchSeaShip(def.id);
+          toggleTokenMenuModal(false);
+        });
+        groundGrid.appendChild(btn);
       });
-      groundGrid.appendChild(btn);
-    });
+    } else {
+      const pool = state.artilleryEnabled
+        ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS]
+        : [...TANK_DEFS, ...AA_VEHICLE_DEFS];
+      const activeGroundId = (!ks.activeStreak && state.playerTank && state.playerTank.alive)
+        ? state.playerTank.def.id
+        : null;
+
+      pool.forEach((def) => {
+        const isCurrent = def.id === activeGroundId;
+        const btn = document.createElement('button');
+        btn.className = `btn-retro text-left px-2 py-1.5 rounded border ${isCurrent ? 'bg-sky-500 text-slate-950 border-white' : 'bg-slate-950/90 text-white border-slate-700 hover:border-sky-400'}`;
+        const tag = def.isArtillery ? 'ARTY' : (def.isAA ? 'AA' : 'TANK');
+        btn.innerHTML = `
+          <div class="font-pixel text-[9px] truncate">${def.name}</div>
+          <div class="text-[9px] ${isCurrent ? 'text-slate-900 font-bold' : 'text-sky-300'}">${tag} • ${isCurrent ? 'ACTIVE' : 'FREE'}</div>
+        `;
+        btn.addEventListener('click', () => {
+          audio.init();
+          audio.beep(660, 0.06, 0.04, 'square');
+          switchGroundVehicle(def.id);
+          toggleTokenMenuModal(false);
+        });
+        groundGrid.appendChild(btn);
+      });
+    }
   }
 
-  const canBomber = ks.tokens >= TOKEN_COSTS.bomber;
-  const canA10 = ks.tokens >= TOKEN_COSTS.a10;
-  const canHeli = ks.tokens >= TOKEN_COSTS.heli;
+  const cost1 = isSea ? SEA_TOKEN_COSTS.seaplane : TOKEN_COSTS.bomber;
+  const cost2 = isSea ? SEA_TOKEN_COSTS.independence_x : TOKEN_COSTS.a10;
+  const cost3 = isSea ? SEA_TOKEN_COSTS.seahawk_plane : TOKEN_COSTS.heli;
+  const can1 = ks.tokens >= cost1;
+  const can2 = ks.tokens >= cost2;
+  const can3 = ks.tokens >= cost3;
 
   if (btnBomber) {
-    btnBomber.textContent = canBomber ? `SPAWN BOMBER (${TOKEN_COSTS.bomber}) [1]` : `NEED ${TOKEN_COSTS.bomber - ks.tokens} MORE TKN`;
-    btnBomber.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${canBomber ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
+    btnBomber.textContent = can1
+      ? (isSea ? `SPAWN SEAPLANE (${cost1}) [1]` : `SPAWN BOMBER (${cost1}) [1]`)
+      : `NEED ${cost1 - ks.tokens} MORE TKN`;
+    btnBomber.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${can1 ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
   }
   if (btnA10) {
-    btnA10.textContent = canA10 ? `SPAWN A-10 (${TOKEN_COSTS.a10}) [2]` : `NEED ${TOKEN_COSTS.a10 - ks.tokens} MORE TKN`;
-    btnA10.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${canA10 ? 'bg-orange-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
+    btnA10.textContent = can2
+      ? (isSea ? `SPAWN INDEPENDENCE X (${cost2}) [2]` : `SPAWN A-10 (${cost2}) [2]`)
+      : `NEED ${cost2 - ks.tokens} MORE TKN`;
+    btnA10.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${can2 ? 'bg-orange-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
   }
   if (btnHeli) {
-    btnHeli.textContent = canHeli ? `SPAWN HELI (${TOKEN_COSTS.heli}) [3]` : `NEED ${TOKEN_COSTS.heli - ks.tokens} MORE TKN`;
-    btnHeli.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${canHeli ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
+    btnHeli.textContent = can3
+      ? (isSea ? `SPAWN SEA HAWK (${cost3}) [3]` : `SPAWN HELI (${cost3}) [3]`)
+      : `NEED ${cost3 - ks.tokens} MORE TKN`;
+    btnHeli.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${can3 ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
   }
   if (btnReturn) {
-    if (ks.activeStreak) btnReturn.classList.remove('hidden');
+    const showReturn = isSea
+      ? Boolean(state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned)
+      : Boolean(ks.activeStreak);
+    if (showReturn) btnReturn.classList.remove('hidden');
     else btnReturn.classList.add('hidden');
   }
 }
@@ -318,7 +397,8 @@ export function toggleTokenMenuModal(forceOpen = null) {
   if (typeof document === 'undefined') return false;
   const modal = document.getElementById('token-menu-modal');
   if (!modal) return false;
-  if (forceOpen !== false && (state.selectedMode !== 'ground_killstreak' || state.gameState !== 'PLAYING')) {
+  const isTokenMode = state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war';
+  if (forceOpen !== false && (!isTokenMode || state.gameState !== 'PLAYING')) {
     modal.classList.add('hidden');
     return false;
   }
@@ -381,6 +461,7 @@ function isHeliModeActive() {
 }
 
 function isShipModeActive() {
+  if (state.theater === 'SEA' && state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) return false;
   return (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive);
 }
 
@@ -406,7 +487,7 @@ export function handleKeyDown(e) {
     toggleHelpModal();
     return;
   }
-  if (code === 'KeyK' && state.selectedMode === 'ground_killstreak' && state.gameState === 'PLAYING') {
+  if (code === 'KeyK' && (state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') && state.gameState === 'PLAYING') {
     toggleTokenMenuModal();
     return;
   }
@@ -432,6 +513,9 @@ export function handleKeyDown(e) {
   } else if (state.selectedMode === 'ground_killstreak' && (code === 'Digit1' || code === 'Digit2' || code === 'Digit3')) {
     const tier = code === 'Digit1' ? 'bomber' : (code === 'Digit2' ? 'a10' : 'heli');
     activateGroundKillstreak(tier);
+  } else if (state.selectedMode === 'sea_token_war' && (code === 'Digit1' || code === 'Digit2' || code === 'Digit3')) {
+    const tier = code === 'Digit1' ? 'seaplane' : (code === 'Digit2' ? 'independence_x' : 'seahawk_plane');
+    activateSeaTokenVehicle(tier);
   } else if (isHeliModeActive()) {
     if (code === 'KeyR') lockOrCycleHeliTarget(state.playerHeli);
     else if (code === 'KeyV') cycleHeliRadarMode();
@@ -461,13 +545,16 @@ export function handleKeyDown(e) {
     else if (code === 'KeyF') deployTankFlares(state.playerTank);
   } else {
     const isBomberMode = state.selectedMode === 'sea_bomber' || isGroundStrikeMode() || Boolean(state.playerPlane && state.playerPlane.isBomber);
+    const isFafPlane = Boolean(state.playerPlane && state.playerPlane.def && state.playerPlane.def.isFireAndForget);
+    const isSeaplane = Boolean(state.playerPlane && state.playerPlane.def && state.playerPlane.def.isSeaplane);
     if (code === 'KeyR') lockOrCycleRadarTarget(state.playerPlane);
     else if (code === 'KeyV') cyclePlayerRadarMode();
     else if (code === 'KeyQ') swapPlayerWeapon();
     else if (code === 'KeyX') fireMissile(state.playerPlane, null);
     else if (code === 'KeyB') dropBomberBomb(state.playerPlane);
-    else if (code === 'KeyZ') fireMissile(state.playerPlane, state.selectedMode === 'sea_bomber' ? 'TORP' : (isBomberMode ? 'BOMB' : 'IR'));
-    else if (code === 'KeyE') fireMissile(state.playerPlane, state.selectedMode === 'sea_bomber' ? 'ASM' : 'SARH');
+    else if (code === 'KeyZ') fireMissile(state.playerPlane, isFafPlane ? 'ASM' : ((state.selectedMode === 'sea_bomber' || isSeaplane) ? 'TORP' : (isBomberMode ? 'BOMB' : 'IR')));
+    else if (code === 'KeyE') fireMissile(state.playerPlane, (state.selectedMode === 'sea_bomber' || isFafPlane || isSeaplane) ? 'ASM' : 'SARH');
+    else if (code === 'KeyT' && state.playerPlane && state.playerPlane.isStealthPlane) togglePlaneStealth(state.playerPlane);
     else if (code === 'KeyF') deployCountermeasures(state.playerPlane);
     else if (code === 'KeyC') ejectPilot(state.playerPlane);
   }
@@ -675,6 +762,11 @@ export function bindInputs() {
   if (btnTokenResume) btnTokenResume.addEventListener('click', () => toggleTokenMenuModal(false));
   if (btnTokenBomber) {
     btnTokenBomber.addEventListener('click', () => {
+      if (state.selectedMode === 'sea_token_war') {
+        if (activateSeaTokenVehicle('seaplane')) toggleTokenMenuModal(false);
+        else renderTokenMenuUI(`NEED ${SEA_TOKEN_COSTS.seaplane} TOKENS FOR SEAPLANE (HAVE ${state.killstreak.tokens} TKN • +5/KILL)`);
+        return;
+      }
       const sel = document.getElementById('token-bomber-select');
       const pick = sel ? sel.value : 'intruder';
       if (activateGroundKillstreak('bomber', pick)) {
@@ -687,6 +779,11 @@ export function bindInputs() {
   }
   if (btnTokenA10) {
     btnTokenA10.addEventListener('click', () => {
+      if (state.selectedMode === 'sea_token_war') {
+        if (activateSeaTokenVehicle('independence_x')) toggleTokenMenuModal(false);
+        else renderTokenMenuUI(`NEED ${SEA_TOKEN_COSTS.independence_x} TOKENS FOR INDEPENDENCE X (HAVE ${state.killstreak.tokens} TKN • +5/KILL)`);
+        return;
+      }
       if (activateGroundKillstreak('a10')) {
         toggleTokenMenuModal(false);
       } else {
@@ -696,6 +793,11 @@ export function bindInputs() {
   }
   if (btnTokenHeli) {
     btnTokenHeli.addEventListener('click', () => {
+      if (state.selectedMode === 'sea_token_war') {
+        if (activateSeaTokenVehicle('seahawk_plane')) toggleTokenMenuModal(false);
+        else renderTokenMenuUI(`NEED ${SEA_TOKEN_COSTS.seahawk_plane} TOKENS FOR SEA HAWK PLANE (HAVE ${state.killstreak.tokens} TKN • +5/KILL)`);
+        return;
+      }
       const sel = document.getElementById('token-heli-select');
       const pick = sel ? sel.value : 'apache';
       if (activateGroundKillstreak('heli', pick)) {
@@ -708,7 +810,8 @@ export function bindInputs() {
   }
   if (btnTokenReturnTank) {
     btnTokenReturnTank.addEventListener('click', () => {
-      activateGroundKillstreak('tank');
+      if (state.selectedMode === 'sea_token_war') activateSeaTokenVehicle('ship');
+      else activateGroundKillstreak('tank');
       toggleTokenMenuModal(false);
     });
   }
@@ -786,10 +889,13 @@ export function bindInputs() {
   bindTapButton('t-flare', () => (isHeliModeActive() ? deployHeliFlares(state.playerHeli) : (isShipModeActive() ? deployShipCountermeasures(state.playerShip) : (isTankModeActive() ? deployTankFlares(state.playerTank) : deployCountermeasures(state.playerPlane)))));
   bindTapButton('t-eject', () => ejectPilot(state.playerPlane));
   bindTapButton('t-msl', () => (isHeliModeActive() ? fireHeliMissile(state.playerHeli, null) : (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : (isTankModeActive() ? fireTankATGM(state.playerTank) : fireMissile(state.playerPlane, null)))));
-  bindTapButton('t-cram', () => { if (isShipModeActive()) toggleShipCRAM(state.playerShip); });
+  bindTapButton('t-cram', () => {
+    if (isShipModeActive()) toggleShipCRAM(state.playerShip);
+    else if (state.playerPlane && state.playerPlane.isStealthPlane) togglePlaneStealth(state.playerPlane);
+  });
   bindTapButton('t-drone', () => { if (isShipModeActive()) launchOrToggleShipDrone(state.playerShip); else if (isTankModeActive()) launchTankAttackDrone(state.playerTank); });
   bindTapButton('t-order', () => { if (isShipModeActive()) cycleShipDroneOrder(state.playerShip); });
-  bindTapButton('t-streak', () => { if (state.selectedMode === 'ground_killstreak') toggleTokenMenuModal(); });
+  bindTapButton('t-streak', () => { if (state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') toggleTokenMenuModal(); });
 
   window.addEventListener('touchstart', () => {
     state.isTouchDevice = true;

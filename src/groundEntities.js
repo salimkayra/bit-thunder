@@ -164,6 +164,9 @@ export function evaluateTankRadarDetection(scanner, target) {
   if (!scanner || !scanner.alive || !target || !target.alive) {
     return { detected: false, reason: 'DEAD' };
   }
+  if (target.stealthActive) {
+    return { detected: false, reason: 'STEALTH' };
+  }
   const mode = getTankRadarMode(scanner);
   if (mode === 'OFF') return { detected: false, reason: 'OFF' };
 

@@ -75,6 +75,80 @@ export function fireCannon(p) {
     return;
   }
 
+  // F-35X Sea Hawk High-Velocity Heavy 25mm Autocannon!
+  if (p.def && p.def.hasHeavyCannon) {
+    p.gunAmmo = Math.max(0, p.gunAmmo - 2);
+    p.gunCooldown = 0.055;
+    const muzzleX = p.x + Math.cos(p.angle) * 28;
+    const muzzleY = p.y + Math.sin(p.angle) * 28;
+    for (let k = -0.5; k <= 0.5; k += 1) {
+      const ang = p.angle + k * 0.016 + (Math.random() - 0.5) * 0.01;
+      state.bullets.push({
+        team: p.team,
+        owner: p,
+        x: muzzleX,
+        y: muzzleY,
+        vx: p.vx * 0.35 + Math.cos(ang) * 1380,
+        vy: p.vy * 0.35 + Math.sin(ang) * 1380,
+        life: 1.75,
+        dmg: 24,
+        isHyper: false
+      });
+    }
+    state.particles.push({
+      x: muzzleX,
+      y: muzzleY,
+      vx: p.vx,
+      vy: p.vy,
+      size: 7,
+      color: '#38bdf8',
+      life: 0.06,
+      maxLife: 0.06
+    });
+    if (state.gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - state.cam.x, p.y - state.cam.y) < 1100)) {
+      audio.playCannon();
+    }
+    return;
+  }
+
+  // PBY-X Seaplane Twin Wing-Mounted Dual Cannons!
+  if (p.def && p.def.isDualCannon) {
+    p.gunAmmo = Math.max(0, p.gunAmmo - 2);
+    p.gunCooldown = 0.072;
+    const perpX = -Math.sin(p.angle) * 8;
+    const perpY = Math.cos(p.angle) * 8;
+    const baseX = p.x + Math.cos(p.angle) * 24;
+    const baseY = p.y + Math.sin(p.angle) * 24;
+    for (const side of [-1, 1]) {
+      const ang = p.angle + (Math.random() - 0.5) * 0.022;
+      state.bullets.push({
+        team: p.team,
+        owner: p,
+        x: baseX + perpX * side,
+        y: baseY + perpY * side,
+        vx: p.vx * 0.35 + Math.cos(ang) * 1100,
+        vy: p.vy * 0.35 + Math.sin(ang) * 1100,
+        life: 1.5,
+        dmg: 15,
+        isHyper: false
+      });
+    }
+    state.particles.push({
+      x: baseX,
+      y: baseY,
+      vx: p.vx,
+      vy: p.vy,
+      size: 7,
+      color: '#fde047',
+      life: 0.06,
+      maxLife: 0.06
+    });
+    if (state.gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - state.cam.x, p.y - state.cam.y) < 1000)) {
+      audio.playCannon();
+    }
+    return;
+  }
+
   p.gunAmmo--;
   p.gunCooldown = 0.075;
 

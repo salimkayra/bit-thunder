@@ -20,20 +20,18 @@ export function updateSeaCamera(dt) {
     const focus = state.ships.find((s) => s.alive) || { x: WORLD_W / 2, vx: 0 };
     state.cam.targetX = focus.x + focus.vx * 0.4;
     state.cam.targetY = SEA_SURFACE_Y - 170;
-  } else if (state.selectedMode === 'sea_bomber') {
-    if (state.playerPilot && state.playerPilot.alive) {
-      state.cam.targetX = state.playerPilot.x;
-      state.cam.targetY = state.playerPilot.y - 60;
-    } else if (state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) {
-      state.cam.targetX = state.playerPlane.x + Math.cos(state.playerPlane.angle) * 145;
-      state.cam.targetY = state.playerPlane.y + Math.sin(state.playerPlane.angle) * 85 + 35;
-    }
+  } else if (state.playerPilot && state.playerPilot.alive) {
+    state.cam.targetX = state.playerPilot.x;
+    state.cam.targetY = state.playerPilot.y - 60;
+  } else if (state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) {
+    state.cam.targetX = state.playerPlane.x + Math.cos(state.playerPlane.angle) * 145;
+    state.cam.targetY = state.playerPlane.y + Math.sin(state.playerPlane.angle) * 85 + 35;
   } else if (state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
     state.cam.targetX = state.activeGuidedMissile.x + Math.cos(state.activeGuidedMissile.angle) * 120;
     state.cam.targetY = state.activeGuidedMissile.y + Math.sin(state.activeGuidedMissile.angle) * 60;
   } else if (state.activeDrone && state.activeDrone.alive) {
-    state.cam.targetX = state.activeDrone.x + state.activeDrone.facing * 120;
-    state.cam.targetY = state.activeDrone.y;
+    state.cam.targetX = state.activeDrone.x + state.activeDrone.facing * 140;
+    state.cam.targetY = state.activeDrone.y + 50;
   } else if (state.playerShip && state.playerShip.alive) {
     state.cam.targetX = state.playerShip.x + state.playerShip.facing * 230;
     state.cam.targetY = state.playerShip.isSubmarine ? (state.playerShip.y - 90) : (SEA_SURFACE_Y - 175);
@@ -504,9 +502,26 @@ export function renderSeaWorld(dt) {
     }
   }
 
-  // 10. Particles
+  // 10. Particles & Expanding Naval Artillery Shockwave Rings
   for (const pt of state.particles) {
     const a = clamp(pt.life / pt.maxLife, 0, 1);
+    if (pt.isShockwave) {
+      const rad = Math.max(8, Math.round((1 - a) * (pt.maxRadius || 180)));
+      skyCtx.save();
+      skyCtx.globalAlpha = a * 0.48;
+      skyCtx.fillStyle = pt.innerColor || '#fef08a';
+      skyCtx.beginPath();
+      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), Math.round(rad * 0.55), 0, Math.PI * 2);
+      skyCtx.fill();
+      skyCtx.globalAlpha = a * 0.92;
+      skyCtx.strokeStyle = pt.color || '#fb923c';
+      skyCtx.lineWidth = Math.max(2, Math.round(6 * a));
+      skyCtx.beginPath();
+      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), rad, 0, Math.PI * 2);
+      skyCtx.stroke();
+      skyCtx.restore();
+      continue;
+    }
     skyCtx.globalAlpha = a;
     skyCtx.fillStyle = pt.color;
     const sz = Math.max(2, Math.round(pt.size * (0.6 + 0.4 * a)));
@@ -514,16 +529,17 @@ export function renderSeaWorld(dt) {
   }
   skyCtx.globalAlpha = 1;
 
-  // 11. Next-Gen Heavy Explosive Shells
+  // 11. Next-Gen Heavy Explosive & Naval Artillery Shells
   for (const sh of state.shells) {
-    skyCtx.strokeStyle = sh.isHyper ? '#38bdf8' : '#fb923c';
-    skyCtx.lineWidth = sh.isHyper ? 5 : 4;
+    skyCtx.strokeStyle = sh.isHyper ? '#38bdf8' : (sh.isArtillery ? '#ef4444' : '#fb923c');
+    skyCtx.lineWidth = sh.isHyper ? 5 : (sh.isArtillery ? 5.5 : 4);
     skyCtx.beginPath();
     skyCtx.moveTo(sh.x, sh.y);
-    skyCtx.lineTo(sh.x - sh.vx * 0.045, sh.y - sh.vy * 0.045);
+    skyCtx.lineTo(sh.x - sh.vx * (sh.isArtillery ? 0.036 : 0.045), sh.y - sh.vy * (sh.isArtillery ? 0.036 : 0.045));
     skyCtx.stroke();
     skyCtx.fillStyle = '#fef08a';
-    skyCtx.fillRect(Math.round(sh.x - 3), Math.round(sh.y - 3), 6, 6);
+    const r = sh.isArtillery ? 4 : 3;
+    skyCtx.fillRect(Math.round(sh.x - r), Math.round(sh.y - r), r * 2, r * 2);
   }
 
   // 12. Carrier Bomber Naval Bombs
@@ -619,8 +635,22 @@ export function renderSeaWorld(dt) {
     }
     const w = sprite.width * 3;
     const h = sprite.height * 3;
+    if (p.stealthActive) {
+      skyCtx.globalAlpha = 0.68;
+      skyCtx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+      skyCtx.lineWidth = 2;
+      skyCtx.setLineDash([4, 3]);
+      skyCtx.strokeRect(-Math.round(w * 0.5), -Math.round(h * 0.56), w + 4, h + 4);
+      skyCtx.setLineDash([]);
+    }
     skyCtx.drawImage(sprite, -Math.round(w * 0.46), -Math.round(h * 0.52), w, h);
     skyCtx.restore();
+    if (p.stealthActive && p.isPlayer) {
+      skyCtx.font = 'bold 10px "JetBrains Mono", monospace';
+      skyCtx.fillStyle = '#22d3ee';
+      skyCtx.textAlign = 'center';
+      skyCtx.fillText('👻 STEALTH ACTIVE', Math.round(p.x), Math.round(p.y - 26));
+    }
   }
 
   // 16b. Tactical Ship Drones
@@ -631,7 +661,7 @@ export function renderSeaWorld(dt) {
     if (state.playerShip && state.playerShip.alive && !state.playerShip.isSubmarine) {
       drawShipBallisticReticle(skyCtx, state.playerShip, viewX, viewY);
     } else if (state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) {
-      drawBomberCCIPSight(skyCtx, state.playerPlane);
+      if (state.playerPlane.bombCap > 0) drawBomberCCIPSight(skyCtx, state.playerPlane);
       drawWorldAvionicsReticles(state.playerPlane, viewX, viewY);
     }
   }
@@ -928,9 +958,11 @@ export function updateShipHUD(dt) {
       rowSarh.firstElementChild.textContent = s.isOverpowered ? '4x TORP-X' : 'MK-48 TORP';
       pill.textContent = s.isOverpowered
         ? '⚡ 4x HYPER ASM-84X SWARM + 5x RAIL-HE [SPACE/X/G] ⚡'
-        : (s.radarTarget
-          ? 'ASM-84 HARPOON: RADAR LOCKED — READY! [X fire • Q swap]'
-          : 'ACTIVE: ASM-84 ANTI-SHIP [LOCK WITH R • Q FOR TORP]');
+        : (s.def.hasNavalReaper
+          ? 'INDEPENDENCE X: EXPLOSIVE ARTILLERY [SPC] • 10x ASM / 8x TORP • MQ-9 REAPER [U] / [I] (ATK/DEF 5km/ARTY CALL)'
+          : (s.radarTarget
+            ? 'ASM-84 HARPOON: RADAR LOCKED — READY! [X fire • Q swap]'
+            : 'ACTIVE: ASM-84 ANTI-SHIP [LOCK WITH R • Q FOR TORP]'));
       pill.className = 'bg-slate-950/80 border border-emerald-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-emerald-300';
     } else {
       rowIr.className = 'flex justify-between gap-2 px-1 rounded';
@@ -976,6 +1008,10 @@ export function updateShipHUD(dt) {
     leftEl.textContent = `BLUE: ${state.match.blueScore}/12`;
     modeEl.textContent = '4v4 FLEET';
     rightEl.textContent = `RED: ${state.match.redScore}/12`;
+  } else if (state.selectedMode === 'sea_token_war') {
+    leftEl.textContent = `BLUE: ${state.match.blueScore}/30`;
+    modeEl.textContent = `8v8 • 🪙 ${state.killstreak.tokens} TKN [K]`;
+    rightEl.textContent = `RED: ${state.match.redScore}/30`;
   } else if (state.selectedMode === 'sea_ffa') {
     leftEl.textContent = `YOU: ${state.match.blueScore}`;
     modeEl.textContent = 'SEA FFA • ∞';

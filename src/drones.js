@@ -6,11 +6,14 @@ import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 import { solvePredictiveBallisticAim } from './ballistics.js';
 import { TANK_SHELL_GRAVITY, fireTankCannon } from './groundEntities.js';
+import { SHELL_GRAVITY, fireShipCannon } from './seaEntities.js';
 import { spawnExplosion, applyDamage } from './combat.js';
 import { applyShipDamage } from './seaCombat.js';
 import { applyTankDamage, applyGroundTargetDamage } from './groundCombat.js';
 
 export const SHIP_DRONE_MODES = ['SCOUT', 'ATTACK', 'DEFEND', 'PILOT'];
+export const NAVAL_REAPER_MODES = ['ATTACK', 'DEFEND', 'ARTILLERY CALL'];
+export const NAVAL_REAPER_DEFEND_RANGE_M = 5000; // 5 km ship defense ring for Independence X MQ-9 Reaper!
 
 function getWorldLimitX() {
   if (state.theater === 'GROUND' && (state.selectedMode === 'ground_artillery' || state.artilleryEnabled)) {
@@ -105,13 +108,77 @@ export function fireDroneMissile(drone, explicitTarget = null) {
 
   if (state.gameState === 'PLAYING' && drone.owner && drone.owner.isPlayer) {
     audio.playMissileLaunch(true);
-    pushEventToast(`MH-60R SEAHAWK MISSILE AWAY AT ${target.callsign || 'HOSTILE'}! (${drone.missileAmmo} LEFT)`, 'text-cyan-300 border-cyan-400');
+    const droneTag = drone.type === 'naval_reaper' ? 'MQ-9 REAPER' : 'MH-60R SEAHAWK';
+    pushEventToast(`${droneTag} MISSILE AWAY AT ${target.callsign || 'HOSTILE'}! (${drone.missileAmmo} LEFT)`, 'text-cyan-300 border-cyan-400');
   }
   return true;
 }
 
+export function launchOrToggleNavalReaper(ship = state.playerShip) {
+  if (!ship || !ship.alive || !ship.def || !ship.def.hasNavalReaper) return null;
+  const existing = getOwnedDrone(ship, 'naval_reaper');
+  if (existing) {
+    if (existing.returningToShip) {
+      if (ship.isPlayer) {
+        pushEventToast('🛸 MQ-9 REAPER RETURNING TO INDEPENDENCE X TO RELOAD (0/4 MISSILES)...', 'text-amber-300 border-amber-400');
+      }
+      return existing;
+    }
+    const enteringCall = existing.mode !== 'ARTILLERY CALL';
+    existing.mode = enteringCall ? 'ARTILLERY CALL' : 'DEFEND';
+    existing.manualControl = enteringCall;
+    state.activeDrone = enteringCall ? existing : null;
+    if (ship.isPlayer) {
+      audio.beep(enteringCall ? 1160 : 640, 0.07, 0.05, 'square');
+      pushEventToast(
+        enteringCall
+          ? '🎯 MQ-9 REAPER: ARTILLERY CALL — FLY FORWARD & PRESS [SPACE] TO FIRE ARTILLERY REMOTELY! ([I] MODES • [U] BRIDGE)'
+          : `🛸 MQ-9 REAPER SET TO DEFEND (5KM • ${existing.missileAmmo}/4 MISSILES) — BACK ON BRIDGE!`,
+        'text-emerald-300 border-emerald-400'
+      );
+    }
+    return existing;
+  }
+
+  const reaper = {
+    id: state.nextEntityId++,
+    entityType: 'drone',
+    type: 'naval_reaper',
+    team: ship.team,
+    owner: ship,
+    callsign: 'MQ-9 REAPER',
+    alive: true,
+    x: ship.x + ship.facing * 24,
+    y: ship.y - 72,
+    vx: ship.facing * 240,
+    vy: -40,
+    angle: ship.facing === 1 ? -0.1 : Math.PI + 0.1,
+    facing: ship.facing,
+    speed: 520,
+    hp: 115,
+    hpMax: 115,
+    missileAmmo: 4,
+    missileMax: 4,
+    mslCooldown: 0.4,
+    mode: 'ATTACK', // 'ATTACK' | 'DEFEND' | 'ARTILLERY CALL'
+    returningToShip: false,
+    manualControl: false,
+    spotTarget: null,
+    life: 600.0
+  };
+  state.drones.push(reaper);
+  if (ship.isPlayer) {
+    audio.beep(1120, 0.08, 0.05, 'triangle');
+    pushEventToast('🛸 INDEPENDENCE X MQ-9 REAPER LAUNCHED (4x MSL • ATTACK)! [I] ATTACK/DEFEND(5km)/ARTILLERY CALL • [U] PILOT', 'text-emerald-300 border-emerald-400');
+  }
+  return reaper;
+}
+
 export function launchOrToggleShipDrone(ship = state.playerShip) {
   if (!ship || !ship.alive) return null;
+  if (ship.def && ship.def.hasNavalReaper) {
+    return launchOrToggleNavalReaper(ship);
+  }
   const existing = getOwnedDrone(ship, 'ship_drone');
   if (existing) {
     existing.manualControl = !existing.manualControl;
@@ -165,6 +232,30 @@ export function launchOrToggleShipDrone(ship = state.playerShip) {
 
 export function cycleShipDroneOrder(ship = state.playerShip) {
   if (!ship || !ship.alive) return null;
+  if (ship.def && ship.def.hasNavalReaper) {
+    const d = getOwnedDrone(ship, 'naval_reaper') || launchOrToggleNavalReaper(ship);
+    if (!d) return null;
+    if (d.returningToShip) {
+      if (ship.isPlayer) {
+        pushEventToast('🛸 MQ-9 REAPER RETURNING TO RELOAD — REDEPLOY ONCE DOCKED!', 'text-amber-300 border-amber-400');
+      }
+      return 'RTB_RELOAD';
+    }
+    const idx = NAVAL_REAPER_MODES.indexOf(d.mode);
+    d.mode = NAVAL_REAPER_MODES[(idx + 1) % NAVAL_REAPER_MODES.length];
+    d.manualControl = d.mode === 'ARTILLERY CALL';
+    state.activeDrone = d.manualControl ? d : null;
+    if (ship.isPlayer) {
+      audio.beep(920, 0.06, 0.04, 'square');
+      const desc = d.mode === 'ATTACK'
+        ? `ATTACK (${d.missileAmmo}/4 MISSILES)`
+        : (d.mode === 'DEFEND'
+          ? `DEFEND — ENGAGES SHIPS <= 5KM (${d.missileAmmo}/4 MISSILES)`
+          : 'ARTILLERY CALL — FLY FORWARD & PRESS [SPACE] FOR REMOTE ARTILLERY!');
+      pushEventToast(`🛸 MQ-9 REAPER ORDER: ${desc}`, 'text-emerald-300 border-emerald-400');
+    }
+    return d.mode;
+  }
   const d = getOwnedDrone(ship, 'ship_drone') || launchOrToggleShipDrone(ship);
   if (!d) return null;
   const idx = SHIP_DRONE_MODES.indexOf(d.mode);
@@ -434,6 +525,142 @@ export function updateDrones(dt) {
       d.x = clamp(d.x + d.vx * dt, 120, maxW - 120);
       d.y = clamp(d.y + d.vy * dt, 220, getDroneFloorY(d.x) - 85);
       d.angle = Math.atan2(d.vy, Math.abs(d.vx) > 20 ? d.vx : d.facing * 60);
+    } else if (d.type === 'naval_reaper') {
+      const ship = d.owner;
+      // After spending all 4 missiles in ATTACK or DEFEND, automatically return to Independence X to reload!
+      if (!d.returningToShip && (d.mode === 'ATTACK' || d.mode === 'DEFEND') && d.missileAmmo <= 0) {
+        d.returningToShip = true;
+        d.manualControl = false;
+        if (state.activeDrone === d) state.activeDrone = null;
+        if (ship.isPlayer) {
+          pushEventToast('🛸 MQ-9 REAPER OUT OF MISSILES (0/4) — RETURNING TO INDEPENDENCE X TO RELOAD!', 'text-amber-300 border-amber-400');
+        }
+      }
+
+      if (d.returningToShip) {
+        const dockX = ship.x;
+        const dockY = ship.y - 46;
+        const distHome = Math.hypot(dockX - d.x, dockY - d.y);
+        const ang = Math.atan2(dockY - d.y, dockX - d.x);
+        const rtbSpeed = d.speed * 1.18;
+        d.vx = Math.cos(ang) * rtbSpeed;
+        d.vy = Math.sin(ang) * rtbSpeed;
+        d.facing = dockX >= d.x ? 1 : -1;
+        d.x = clamp(d.x + d.vx * dt, 120, maxW - 120);
+        d.y = clamp(d.y + d.vy * dt, 200, SEA_SURFACE_Y - 36);
+        d.angle = Math.atan2(d.vy, Math.abs(d.vx) > 20 ? d.vx : d.facing * 60);
+
+        if (distHome < 95) {
+          d.alive = false;
+          d.missileAmmo = d.missileMax || 4;
+          if (state.activeDrone === d) state.activeDrone = null;
+          ship.reaperReloadCount = (ship.reaperReloadCount || 0) + 1;
+          if (ship.isPlayer) {
+            audio.playRepairChime();
+            pushEventToast('🛸 MQ-9 REAPER RELOADED (4/4 MISSILES) ON INDEPENDENCE X — PRESS [U] TO REDEPLOY!', 'text-emerald-300 border-emerald-400');
+          }
+          state.drones.splice(i, 1);
+          continue;
+        }
+      } else if (d.mode === 'ARTILLERY CALL' || isPlayerPilot) {
+        const left = state.keys['ArrowLeft'] || state.keys['KeyA'] || state.touchState.ccw;
+        const right = state.keys['ArrowRight'] || state.keys['KeyD'] || state.touchState.cw;
+        const up = state.keys['ArrowUp'] || state.keys['KeyW'] || state.touchState.up;
+        const down = state.keys['ArrowDown'] || state.keys['KeyS'] || state.touchState.down;
+        if (left) { d.facing = -1; d.vx = -d.speed; }
+        else if (right) { d.facing = 1; d.vx = d.speed; }
+        else d.vx *= Math.max(0, 1 - 2.4 * dt);
+        d.vy = up ? -240 : (down ? 240 : d.vy * Math.max(0, 1 - 3.5 * dt));
+
+        d.x = clamp(d.x + d.vx * dt, 160, maxW - 160);
+        d.y = clamp(d.y + d.vy * dt, 220, SEA_SURFACE_Y - 120);
+        d.angle = Math.atan2(d.vy, Math.abs(d.vx) > 20 ? d.vx : d.facing * 80);
+
+        // Spot closest hostile warship/target under the Reaper!
+        const hostiles = state.ships
+          .filter((s) => s.alive && s.team !== d.team && (!s.isSubmerged || Math.abs(s.x - d.x) * PX_TO_M <= DEEP_SEA_RADAR_MAX_M))
+          .sort((a, b) => Math.abs(a.x - d.x) - Math.abs(b.x - d.x));
+        d.spotTarget = hostiles.length > 0 && Math.abs(hostiles[0].x - d.x) < 3800 ? hostiles[0] : null;
+
+        const aimX = d.spotTarget ? d.spotTarget.x : clamp(d.x + d.facing * 120, 260, maxW - 260);
+        const aimY = d.spotTarget ? (d.spotTarget.y - 12) : SEA_SURFACE_Y;
+        const aimVx = d.spotTarget ? (d.spotTarget.vx || 0) : 0;
+        if (d.spotTarget) ship.radarTarget = d.spotTarget;
+
+        const dirToAim = aimX >= ship.x ? 1 : -1;
+        const fcc = solvePredictiveBallisticAim({
+          muzzleX: ship.x + dirToAim * (ship.hullW * 0.28),
+          muzzleY: ship.y - ship.hullH * 0.62,
+          shooterVx: ship.vx,
+          vxCarry: 0.25,
+          targetX: aimX,
+          targetY: aimY,
+          targetVx: aimVx,
+          speed: ship.isOverpowered ? 1500 : ship.def.shellSpeed,
+          gravity: SHELL_GRAVITY,
+          minElev: 0.08,
+          maxElev: 1.28,
+          currentElevRad: ship.turretElev,
+          shooterFacing: dirToAim,
+          worldW: maxW
+        });
+        ship.facing = dirToAim;
+        ship.turretElev = fcc.elevRad;
+        ship.aimAngle = fcc.aimAngle;
+
+        if (isPlayerPilot && (state.keys['Space'] || state.touchState.gun)) {
+          if (fireShipCannon(ship)) {
+            const distKm = ((Math.abs(aimX - ship.x) * PX_TO_M) / 1000).toFixed(1);
+            pushEventToast(`🎯 MQ-9 ARTILLERY CALL! ${distKm}km EXPLOSIVE SALVO INBOUND!`, 'text-emerald-300 border-emerald-400');
+          }
+        }
+      } else if (d.mode === 'ATTACK') {
+        const foe = state.ships
+          .filter((s) => s.alive && s.team !== d.team && (!s.isSubmerged || Math.abs(s.x - d.x) * PX_TO_M <= DEEP_SEA_RADAR_MAX_M))
+          .sort((a, b) => Math.abs(a.x - d.x) - Math.abs(b.x - d.x))[0] || null;
+        if (foe) {
+          const targetX = foe.x - Math.sign(foe.x - d.x || 1) * 560;
+          const targetY = SEA_SURFACE_Y - 380;
+          const ang = Math.atan2(targetY - d.y, targetX - d.x);
+          d.vx += (Math.cos(ang) * d.speed - d.vx) * Math.min(1, 3.2 * dt);
+          d.vy += (Math.sin(ang) * 200 - d.vy) * Math.min(1, 3.2 * dt);
+          d.facing = foe.x >= d.x ? 1 : -1;
+          if (Math.abs(foe.x - d.x) < 2600 && d.missileAmmo > 0 && d.mslCooldown <= 0) {
+            fireDroneMissile(d, foe);
+          }
+        } else {
+          const orbitX = ship.x + Math.sin(state.match.timeSec * 1.2) * 520;
+          d.vx += (clamp((orbitX - d.x) * 1.8, -d.speed, d.speed) - d.vx) * Math.min(1, 3.0 * dt);
+          d.vy += (clamp((SEA_SURFACE_Y - 360 - d.y) * 2.0, -180, 180) - d.vy) * Math.min(1, 3.0 * dt);
+          d.facing = d.vx >= 0 ? 1 : -1;
+        }
+        d.x = clamp(d.x + d.vx * dt, 120, maxW - 120);
+        d.y = clamp(d.y + d.vy * dt, 220, SEA_SURFACE_Y - 110);
+        d.angle = Math.atan2(d.vy, Math.abs(d.vx) > 20 ? d.vx : d.facing * 60);
+      } else {
+        // DEFEND mode: orbit Independence X and shoot 4x missiles at ANY enemy ship within 5 km (5000m) of the ship!
+        const orbitX = ship.x + Math.sin(state.match.timeSec * 1.45) * 420;
+        const orbitY = SEA_SURFACE_Y - 310;
+        d.vx += (clamp((orbitX - d.x) * 2.1, -d.speed, d.speed) - d.vx) * Math.min(1, 3.8 * dt);
+        d.vy += (clamp((orbitY - d.y) * 2.1, -180, 180) - d.vy) * Math.min(1, 3.8 * dt);
+        d.facing = d.vx >= 0 ? 1 : -1;
+
+        const intruder = state.ships
+          .filter((s) =>
+            s.alive &&
+            s.team !== d.team &&
+            Math.abs(s.x - ship.x) * PX_TO_M <= NAVAL_REAPER_DEFEND_RANGE_M &&
+            (!s.isSubmerged || Math.abs(s.x - d.x) * PX_TO_M <= DEEP_SEA_RADAR_MAX_M)
+          )
+          .sort((a, b) => Math.abs(a.x - ship.x) - Math.abs(b.x - ship.x))[0] || null;
+        if (intruder && d.missileAmmo > 0 && d.mslCooldown <= 0) {
+          fireDroneMissile(d, intruder);
+        }
+
+        d.x = clamp(d.x + d.vx * dt, 120, maxW - 120);
+        d.y = clamp(d.y + d.vy * dt, 220, SEA_SURFACE_Y - 110);
+        d.angle = Math.atan2(d.vy, Math.abs(d.vx) > 20 ? d.vx : d.facing * 60);
+      }
     } else if (d.type === 'mq9_reaper') {
       if (isPlayerPilot) {
         const left = state.keys['ArrowLeft'] || state.keys['KeyA'] || state.touchState.ccw;
@@ -567,8 +794,8 @@ export function renderDrones(skyCtx) {
     const dx = Math.round(d.x);
     const dy = Math.round(d.y);
 
-    // MQ-9 Reaper green laser designator beam to >20km target!
-    if (d.type === 'mq9_reaper' && d.spotTarget && d.spotTarget.alive) {
+    // MQ-9 Reaper green laser designator beam (Ground >20km OR Independence X Naval Artillery Call!)
+    if ((d.type === 'mq9_reaper' || (d.type === 'naval_reaper' && d.mode === 'ARTILLERY CALL')) && d.spotTarget && d.spotTarget.alive) {
       skyCtx.strokeStyle = 'rgba(74, 222, 128, 0.75)';
       skyCtx.lineWidth = 2;
       skyCtx.setLineDash([6, 4]);
@@ -588,8 +815,8 @@ export function renderDrones(skyCtx) {
     skyCtx.translate(dx, dy);
     skyCtx.scale(d.facing || 1, 1);
 
-    if (d.type === 'mq9_reaper') {
-      // Sleek white/gray MQ-9 Reaper UAV silhouette
+    if (d.type === 'mq9_reaper' || d.type === 'naval_reaper') {
+      // Sleek white/gray MQ-9 Reaper UAV silhouette (+ underwing missile pips on Naval Reaper!)
       skyCtx.fillStyle = '#cbd5e1';
       skyCtx.fillRect(-16, -3, 32, 5);
       skyCtx.fillStyle = '#e2e8f0';
@@ -598,6 +825,12 @@ export function renderDrones(skyCtx) {
       skyCtx.fillRect(10, -2, 6, 3); // Sensor dome
       skyCtx.fillStyle = '#4ade80';
       skyCtx.fillRect(7, 2, 4, 3); // Targeting pod
+      if (d.type === 'naval_reaper' && d.missileAmmo > 0) {
+        skyCtx.fillStyle = '#f97316';
+        for (let m = 0; m < Math.min(4, d.missileAmmo); m++) {
+          skyCtx.fillRect(-6 + m * 4, 4, 3, 2);
+        }
+      }
     } else if (d.type === 'ship_drone') {
       // MH-60R SEAHAWK Naval Helicopter Drone with animated main + tail rotors & dipping sonar!
       const mainSpan = Math.round(16 + Math.abs(Math.cos(d.rotorPhase || 0)) * 16);
@@ -644,11 +877,12 @@ export function renderDrones(skyCtx) {
 
     skyCtx.font = 'bold 9px "JetBrains Mono", monospace';
     skyCtx.textAlign = 'center';
-    skyCtx.fillStyle = d.type === 'tank_kamikaze' ? '#fb923c' : (d.type === 'mq9_reaper' ? '#4ade80' : '#38bdf8');
-    skyCtx.fillText(
-      d.type === 'ship_drone' ? `${d.callsign} [${d.mode}]` : d.callsign,
-      dx,
-      dy - 14
-    );
+    skyCtx.fillStyle = d.type === 'tank_kamikaze' ? '#fb923c' : ((d.type === 'mq9_reaper' || d.type === 'naval_reaper') ? '#4ade80' : '#38bdf8');
+    const tagTxt = d.type === 'ship_drone'
+      ? `${d.callsign} [${d.mode}]`
+      : (d.type === 'naval_reaper'
+        ? `${d.callsign} [${d.returningToShip ? 'RTB RELOAD' : `${d.mode} ${d.missileAmmo}/4`}]`
+        : d.callsign);
+    skyCtx.fillText(tagTxt, dx, dy - 14);
   }
 }

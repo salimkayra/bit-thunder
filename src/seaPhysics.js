@@ -19,6 +19,7 @@ import {
 } from './seaEntities.js';
 import { spawnExplosion, applyDamage } from './combat.js';
 import { spawnWaterPlume, applyShipDamage } from './seaCombat.js';
+import { spawnArtilleryExplosion } from './groundPhysics.js';
 
 function fireNavalSAM(ship, targetPlane) {
   if (!ship || !ship.alive || !targetPlane || !targetPlane.alive) return;
@@ -174,12 +175,26 @@ export function updateShipAI(s, dt) {
       if (dist < 2100 && dist > 550 && s.shellCooldown <= 0 && Math.random() < 0.022) {
         fireShipCannon(s);
       }
-      // Surface-to-Air Missile (SAM) when bomber is radar-locked (easily evadable with flares!)
-      if (s.radarTarget === bomber && dist > 1100 && dist < 3900 && s.samCooldown <= 0 && Math.random() < 0.015) {
+      // Surface-to-Air Missile (SAM) when bomber is radar-locked (stealth planes cannot be radar-locked!)
+      if (!bomber.stealthActive && s.radarTarget === bomber && dist > 1100 && dist < 3900 && s.samCooldown <= 0 && Math.random() < 0.015) {
         fireNavalSAM(s, bomber);
       }
     }
     return;
+  }
+
+  // In Sea Token War, enemy ships also fire radar SAMs at non-stealth player aircraft (never at Stealth Sea Hawk!)
+  if (state.selectedMode === 'sea_token_war' && s.team === 'red' && !s.isSubmarine) {
+    const airFoe = state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned && !state.playerPlane.stealthActive
+      ? state.playerPlane
+      : null;
+    if (airFoe && s.samCooldown <= 0) {
+      const distAir = Math.hypot(airFoe.x - s.x, airFoe.y - s.y);
+      const detAir = evaluateShipRadarDetection(s, airFoe);
+      if (detAir.detected && distAir > 900 && distAir < 3600 && Math.random() < 0.014) {
+        fireNavalSAM(s, airFoe);
+      }
+    }
   }
 
   // Ship PvP AI: find nearest hostile warship
@@ -473,15 +488,21 @@ export function updateSeaProjectiles(dt) {
       }
     }
 
-    // Water splash detonation
+    // Water splash detonation (Independence X Naval Artillery triggers massive explosive shockwave!)
     const hitWater = sh.y >= SEA_SURFACE_Y;
     if (detonate || hitWater || sh.life <= 0 || sh.x < 0 || sh.x > WORLD_W) {
       const impY = hitWater ? SEA_SURFACE_Y : sh.y;
       if (directShip || hitWater) {
-        spawnExplosion(sh.x, impY - 6, Boolean(directShip || sh.isHyper));
-        if (hitWater) spawnWaterPlume(sh.x, SEA_SURFACE_Y, Boolean(sh.isHyper || sh.dmg >= 50));
+        if (sh.isArtillery) {
+          spawnArtilleryExplosion(sh.x, impY - 4, sh.splash || 185);
+          spawnWaterPlume(sh.x, SEA_SURFACE_Y, true);
+        } else {
+          spawnExplosion(sh.x, impY - 6, Boolean(directShip || sh.isHyper));
+          if (hitWater) spawnWaterPlume(sh.x, SEA_SURFACE_Y, Boolean(sh.isHyper || sh.dmg >= 50));
+        }
 
-        const label = sh.isHyper ? 'HYPER RAIL-HE' : 'HE SHELL';
+        const label = sh.isHyper ? 'HYPER RAIL-HE' : (sh.isArtillery ? 'NAVAL ARTILLERY HE' : 'HE SHELL');
+        const splashMult = sh.isArtillery ? 0.9 : 0.72;
         for (const s of state.ships) {
           if (!s.alive || s.team === sh.team) continue;
           const dist = Math.hypot(s.x - sh.x, (s.y - 14) - impY);
@@ -489,7 +510,7 @@ export function updateSeaProjectiles(dt) {
             applyShipDamage(s, sh.dmg, sh.owner, sh.x, impY, label);
           } else if (dist < sh.splash) {
             const falloff = 1 - dist / sh.splash;
-            applyShipDamage(s, sh.dmg * 0.72 * falloff, sh.owner, sh.x, impY, label);
+            applyShipDamage(s, sh.dmg * splashMult * falloff, sh.owner, sh.x, impY, label);
           }
         }
       }
