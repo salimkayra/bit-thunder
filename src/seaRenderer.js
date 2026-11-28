@@ -165,10 +165,11 @@ export function drawShipBallisticReticle(skyCtx, s, viewX, viewY) {
 export function drawBomberCCIPSight(skyCtx, p) {
   if (!p || !p.alive || p.abandoned || p.onGround || p.bombAmmo <= 0) return;
   const impX = computeBombImpactX(p);
-  const alignedOnShip = state.ships.some((s) => s.alive && s.team !== p.team && Math.abs(s.x - impX) < s.hullW * 0.65);
+  const splashR = p.def.bombSplash || 120;
+  const alignedOnShip = state.ships.some((s) => s.alive && s.team !== p.team && Math.abs(s.x - impX) < s.hullW * 0.65 + splashR * 0.55);
 
-  skyCtx.strokeStyle = alignedOnShip ? 'rgba(244, 63, 94, 0.7)' : 'rgba(251, 191, 36, 0.45)';
-  skyCtx.lineWidth = 1.5;
+  skyCtx.strokeStyle = alignedOnShip ? 'rgba(74, 222, 128, 0.85)' : 'rgba(251, 191, 36, 0.55)';
+  skyCtx.lineWidth = alignedOnShip ? 2 : 1.5;
   skyCtx.setLineDash([5, 5]);
   skyCtx.beginPath();
   skyCtx.moveTo(p.x, p.y + 10);
@@ -176,15 +177,22 @@ export function drawBomberCCIPSight(skyCtx, p) {
   skyCtx.stroke();
   skyCtx.setLineDash([]);
 
-  skyCtx.strokeStyle = alignedOnShip ? '#fb7185' : '#fde047';
-  skyCtx.lineWidth = alignedOnShip ? 2.5 : 2;
+  // Show outer splash radius preview ring so aiming bombs is effortless!
+  skyCtx.strokeStyle = alignedOnShip ? 'rgba(74, 222, 128, 0.42)' : 'rgba(253, 224, 71, 0.25)';
+  skyCtx.lineWidth = 1.5;
   skyCtx.beginPath();
-  skyCtx.arc(Math.round(impX), SEA_SURFACE_Y - 2, alignedOnShip ? 18 : 13, 0, Math.PI * 2);
+  skyCtx.arc(Math.round(impX), SEA_SURFACE_Y - 2, Math.round(splashR * 0.5), 0, Math.PI * 2);
   skyCtx.stroke();
-  skyCtx.font = 'bold 10px "JetBrains Mono", monospace';
-  skyCtx.fillStyle = alignedOnShip ? '#fda4af' : '#fde047';
+
+  skyCtx.strokeStyle = alignedOnShip ? '#4ade80' : '#fde047';
+  skyCtx.lineWidth = alignedOnShip ? 3 : 2;
+  skyCtx.beginPath();
+  skyCtx.arc(Math.round(impX), SEA_SURFACE_Y - 2, alignedOnShip ? 20 : 14, 0, Math.PI * 2);
+  skyCtx.stroke();
+  skyCtx.font = 'bold 11px "JetBrains Mono", monospace';
+  skyCtx.fillStyle = alignedOnShip ? '#4ade80' : '#fde047';
   skyCtx.textAlign = 'center';
-  skyCtx.fillText(alignedOnShip ? 'DROP!' : 'CCIP', Math.round(impX), SEA_SURFACE_Y + 18);
+  skyCtx.fillText(alignedOnShip ? '✓ DROP NOW!' : 'CCIP', Math.round(impX), SEA_SURFACE_Y + 20);
 }
 
 function drawSeaOffscreenIndicators(skyCtx, viewX, viewY) {

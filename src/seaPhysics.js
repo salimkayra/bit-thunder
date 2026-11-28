@@ -21,7 +21,7 @@ import { spawnWaterPlume, applyShipDamage } from './seaCombat.js';
 
 function fireNavalSAM(ship, targetPlane) {
   if (!ship || !ship.alive || !targetPlane || !targetPlane.alive) return;
-  ship.samCooldown = 4.2 + Math.random() * 2.5;
+  ship.samCooldown = 6.8 + Math.random() * 3.2;
   const ang = Math.atan2(targetPlane.y - (ship.y - 34), targetPlane.x - ship.x);
   state.missiles.push({
     id: state.nextEntityId++,
@@ -31,14 +31,14 @@ function fireNavalSAM(ship, targetPlane) {
     target: targetPlane,
     x: ship.x,
     y: ship.y - ship.hullH * 0.85,
-    vx: Math.cos(ang) * 260,
-    vy: Math.sin(ang) * 260,
+    vx: Math.cos(ang) * 230,
+    vy: Math.sin(ang) * 230,
     angle: ang,
-    speed: 480,
-    maxSpeed: 840,
-    accel: 420,
-    turnRate: 3.4,
-    life: 9.5,
+    speed: 410,
+    maxSpeed: 690,
+    accel: 320,
+    turnRate: 2.35,
+    life: 8.5,
     lostLock: false,
     smokeAcc: 0
   });
@@ -114,18 +114,18 @@ export function updateShipAI(s, dt) {
       const leadY = bomber.y + bomber.vy * leadT;
       s.aimAngle = Math.atan2(leadY - (s.y - 28), leadX - s.x);
 
-      // CIWS Gatling fire when bomber dives within 1500px!
-      if (dist < 1550 && bomber.y < SEA_SURFACE_Y - 30) {
-        if (Math.random() < 0.55) {
-          fireShipGatling(s, s.aimAngle + (Math.random() - 0.5) * 0.08);
+      // Forgiving AA CIWS bursts when bomber dives low inside 1150px
+      if (dist < 1150 && bomber.y < SEA_SURFACE_Y - 30) {
+        if (Math.random() < 0.22) {
+          fireShipGatling(s, s.aimAngle + (Math.random() - 0.5) * 0.16);
         }
       }
-      // AA Flak explosive shells at medium altitude/range
-      if (dist < 2400 && dist > 450 && s.shellCooldown <= 0 && Math.random() < 0.05) {
+      // Occasional AA Flak explosive bursts at medium altitude/range
+      if (dist < 2100 && dist > 550 && s.shellCooldown <= 0 && Math.random() < 0.022) {
         fireShipCannon(s);
       }
-      // Surface-to-Air Missile (SAM) when bomber is radar-locked!
-      if (s.radarTarget === bomber && dist > 950 && dist < 4400 && s.samCooldown <= 0 && Math.random() < 0.03) {
+      // Surface-to-Air Missile (SAM) when bomber is radar-locked (easily evadable with flares!)
+      if (s.radarTarget === bomber && dist > 1100 && dist < 3900 && s.samCooldown <= 0 && Math.random() < 0.015) {
         fireNavalSAM(s, bomber);
       }
     }
@@ -369,8 +369,8 @@ export function updateSeaProjectiles(dt) {
     // Check direct/proximity AA flak hit on aircraft (Bomber Mode!)
     for (const p of state.planes) {
       if (!p.alive || p.team === sh.team) continue;
-      if (Math.hypot(p.x - sh.x, p.y - sh.y) < (sh.isHyper ? 52 : 34)) {
-        applyDamage(p, sh.dmg * 0.55, sh.owner, sh.x, sh.y, 'AA FLAK');
+      if (Math.hypot(p.x - sh.x, p.y - sh.y) < (sh.isHyper ? 52 : 28)) {
+        applyDamage(p, sh.dmg * 0.34, sh.owner, sh.x, sh.y, 'AA FLAK');
         detonate = true;
         break;
       }

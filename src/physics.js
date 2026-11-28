@@ -130,7 +130,7 @@ export function updatePlanes(dt) {
         p.onGround = false;
       }
 
-      if (onFriendlyRunwayX && p.speed < 135 && !p.abandoned) {
+      if (onFriendlyRunwayX && p.speed < (isCarrierBase ? 175 : 135) && !p.abandoned) {
         const needsService =
           p.hp < p.hpMax ||
           p.comp.radar < 1 || p.comp.wings < 1 || p.comp.engine < 1 || p.comp.tail < 1 ||
@@ -138,7 +138,7 @@ export function updatePlanes(dt) {
 
         if (needsService) {
           p.repairTimer += dt;
-          if (p.repairTimer >= 0.85) {
+          if (p.repairTimer >= (isCarrierBase ? 0.45 : 0.85)) {
             p.repairTimer = 0;
             p.hp = p.hpMax;
             p.comp.radar = 1.0;
@@ -207,13 +207,13 @@ export function updatePlanes(dt) {
       const centripetalG = (omega * p.speed) / 95;
       p.gLoad = clamp(1.0 - centripetalG * p.upright, -3.5, 9.8);
 
-      if (onFriendlyRunwayX && p.y >= base.y - 13 && p.vy >= -10) {
+      if (onFriendlyRunwayX && p.y >= base.y - 16 && p.vy >= -10) {
         const levelDiff = Math.min(Math.abs(wrapAngle(p.angle)), Math.abs(wrapAngle(p.angle - Math.PI)));
-        if (p.vy < (isCarrierBase ? 190 : 165) && levelDiff < (isCarrierBase ? 0.55 : 0.48) && !p.abandoned) {
+        if (p.vy < (isCarrierBase ? 245 : 165) && levelDiff < (isCarrierBase ? 0.72 : 0.48) && !p.abandoned) {
           p.onGround = true;
           p.y = base.y - 11;
           p.vy = 0;
-          if (isCarrierBase) p.speed = Math.min(p.speed, 110); // Tailhook wire arrest!
+          if (isCarrierBase) p.speed = Math.min(p.speed, 95); // Generous tailhook wire arrest!
           p.angle = Math.cos(p.angle) >= 0 ? 0 : Math.PI;
           if (p.isPlayer) {
             pushEventToast(
@@ -733,7 +733,7 @@ export function updateProjectilesAndMissiles(dt) {
           : (m.isHyper
             ? (m.type === 'SARH' ? 'AIM-54X HYPER' : 'AIM-9X SWARM')
             : (m.type === 'SARH' ? 'AIM-7B SARH' : 'AIM-9P IR'));
-        const dmg = m.type === 'SAM' ? 68 : (m.isHyper ? 280 : (m.type === 'SARH' ? 115 : 96));
+        const dmg = m.type === 'SAM' ? 44 : (m.isHyper ? 280 : (m.type === 'SARH' ? 115 : 96));
         spawnExplosion(m.x, m.y, true);
         applyDamage(p, dmg, m.shooter, m.x, m.y, label);
 
