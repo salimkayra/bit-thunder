@@ -363,6 +363,36 @@ console.log(JSON.stringify({ beforeCount, afterCount: state.planes.length, remai
         self.assertEqual(result["beforeCount"], 2)
         self.assertEqual(result["afterCount"], 1)
 
+    def test_academy_lesson_1_respawns_drone_if_destroyed_early(self) -> None:
+        result = run_node_module_test(
+            """
+const scheduled = [];
+globalThis.setTimeout = (fn, ms) => { scheduled.push({ fn, ms }); return scheduled.length; };
+
+const { state } = await mod('src/state.js');
+const { startMission } = await mod('src/scenarios.js');
+const { destroyPlane } = await mod('src/combat.js');
+
+state.selectedMode = 'academy';
+startMission();
+const drone = state.planes.find((p) => p.team === 'red' && p.alive);
+destroyPlane(drone, state.playerPlane, 'CANNON');
+const timerCount = scheduled.length;
+scheduled.forEach((t) => t.fn());
+const respawnedDrone = state.planes.find((p) => p.team === 'red' && p.alive);
+console.log(JSON.stringify({
+  step: state.match.academyStep,
+  timerCount,
+  respawned: Boolean(respawnedDrone),
+  callsign: respawnedDrone ? respawnedDrone.callsign : null,
+}));
+"""
+        )
+        self.assertEqual(result["step"], 1)
+        self.assertGreaterEqual(result["timerCount"], 1)
+        self.assertTrue(result["respawned"])
+        self.assertEqual(result["callsign"], "DRONE-1")
+
 
 if __name__ == "__main__":
     unittest.main()

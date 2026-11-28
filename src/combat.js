@@ -258,7 +258,10 @@ export function setupAcademyStep(step) {
 
 export function handleAcademyKill(victim, killer, weaponLabel) {
   if (victim.team !== 'red') return;
-  if (state.match.academyStep === 2) {
+  if (state.match.academyStep === 1) {
+    pushEventToast('LOCK DRONE WITH RADAR [R] BEFORE DESTROYING IT!', 'text-amber-300 border-amber-400');
+    setTimeout(() => { if (state.gameState === 'PLAYING' && state.selectedMode === 'academy') setupAcademyStep(1); }, 1000);
+  } else if (state.match.academyStep === 2) {
     if (weaponLabel === 'AIM-7B SARH') {
       pushEventToast('EXCELLENT BVR FOX-1 SPLASH!', 'text-emerald-300 border-emerald-400');
       setTimeout(() => { if (state.gameState === 'PLAYING' && state.selectedMode === 'academy') setupAcademyStep(3); }, 1200);
