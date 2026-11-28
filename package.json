@@ -1,0 +1,7 @@
+{
+  "name": "bit-thunder",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BIT THUNDER — Classic 2D Pixel Radar & Missile Dogfight"
+}

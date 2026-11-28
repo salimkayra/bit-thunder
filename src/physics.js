@@ -1,0 +1,605 @@
+// Flight aerodynamics, subsystem physics, runway repair, parachuting pilots, projectiles & missiles.
+import { WORLD_W, BASES, SUN_POS, getSurfaceY, isWaterAt, hasLineOfSight, wrapAngle, clamp } from './constants.js';
+import { audio } from './audio.js';
+import { state, pushEventToast } from './state.js';
+import { createPlane, getRadarMode } from './entities.js';
+import { evaluateRadarDetection, updateIRSeeker, updatePlayerRWR } from './avionics.js';
+import { fireCannon } from './weapons.js';
+import { spawnExplosion, applyDamage, destroyPlane } from './combat.js';
+import { updatePlaneAI } from './ai.js';
+
+export function updatePlanes(dt) {
+  for (const p of state.planes) {
+    if (!p.alive) continue;
+
+    if (p.spawnGrace > 0) p.spawnGrace = Math.max(0, p.spawnGrace - dt);
+    if (p.gunCooldown > 0) p.gunCooldown -= dt;
+    if (p.mslCooldown > 0) p.mslCooldown -= dt;
+    if (p.cmCooldown > 0) p.cmCooldown -= dt;
+
+    const prevAngle = p.angle;
+
+    // 1. Controls (Player vs Abandoned vs AI)
+    if (p.abandoned) {
+      p.throttle = Math.max(0, p.throttle - 30 * dt);
+      p.angle += 0.55 * p.upright * dt;
+    } else if (p.isPlayer && state.gameState === 'PLAYING') {
+      if (p.isOverpowered) {
+        p.gunAmmo = 9999;
+        p.irAmmo = 99;
+        p.sarhAmmo = 99;
+        p.cmAmmo = 99;
+        p.hp = Math.min(p.hpMax, p.hp + 45 * dt);
+        p.comp.radar = 1.0;
+        p.comp.wings = 1.0;
+        p.comp.engine = 1.0;
+        p.comp.tail = 1.0;
+      }
+
+      const thrUp = state.keys['ArrowUp'] || state.keys['KeyW'] || state.touchState.up;
+      const thrDown = state.keys['ArrowDown'] || state.keys['KeyS'] || state.touchState.down;
+      const pitchCCW = state.keys['ArrowLeft'] || state.keys['KeyA'] || state.touchState.ccw;
+      const pitchCW = state.keys['ArrowRight'] || state.keys['KeyD'] || state.touchState.cw;
+
+      const maxThrAllowed = p.isOverpowered ? 140 : (p.comp.engine < 0.35 ? 68 : (p.comp.engine < 0.7 ? 94 : 110));
+      if (thrUp) {
+        p.throttle = Math.min(maxThrAllowed, p.throttle + (p.isOverpowered ? 110 : 68) * dt);
+      } else if (thrDown) {
+        p.throttle = Math.max(0, p.throttle - 78 * dt);
+      } else if (p.throttle > 100) {
+        p.throttle = Math.max(100, p.throttle - 45 * dt);
+      }
+
+      const ctrlAuth = clamp(p.speed / 155, 0.25, p.isOverpowered ? 1.38 : 1.12) * (0.45 + 0.55 * p.comp.tail) * (0.55 + 0.45 * p.comp.wings);
+      const turnRate = p.def.turnRate * ctrlAuth;
+
+      if (pitchCCW || pitchCW) {
+        if (pitchCCW) p.angle -= turnRate * dt;
+        if (pitchCW) p.angle += turnRate * dt;
+      } else if (state.steerMode === 'MOUSE' && !p.onGround) {
+        const worldMX = state.cam.x - state.screenW / 2 + state.mouseState.clientX;
+        const worldMY = state.cam.y - state.screenH / 2 + state.mouseState.clientY;
+        const targetAng = Math.atan2(worldMY - p.y, worldMX - p.x);
+        const diff = wrapAngle(targetAng - p.angle);
+        p.angle += clamp(diff * 5.0, -turnRate, turnRate) * dt;
+      }
+
+      if (state.keys['Space'] || state.touchState.gun || (state.steerMode === 'MOUSE' && state.mouseState.down)) {
+        fireCannon(p);
+      }
+    } else {
+      updatePlaneAI(p, dt);
+    }
+
+    p.angle = wrapAngle(p.angle);
+
+    const cosA = Math.cos(p.angle);
+    if (cosA > 0.1) p.upright = 1;
+    else if (cosA < -0.1) p.upright = -1;
+
+    // 2. Aerodynamics & Runway Ground Roll
+    const base = BASES[p.team] || BASES.blue;
+    const onFriendlyRunwayX = p.x >= base.x1 - 24 && p.x <= base.x2 + 24;
+
+    if (p.onGround) {
+      p.y = base.y - 11;
+      p.vy = 0;
+      const engPower = (p.throttle / 100) * p.def.accel * (0.4 + 0.6 * p.comp.engine);
+      const dirSign = Math.cos(p.angle) >= 0 ? 1 : -1;
+
+      const levelAng = dirSign === 1 ? 0 : Math.PI;
+      const relPitch = wrapAngle(p.angle - levelAng);
+      const noseUp = dirSign === 1 ? (relPitch < -0.06 && relPitch > -0.75) : (relPitch > 0.06 && relPitch < 0.75);
+
+      if (!noseUp) {
+        p.angle = levelAng;
+      }
+
+      if (p.throttle > 12) {
+        p.speed = Math.min(p.def.maxSpeed * 0.85, p.speed + (engPower - p.speed * 0.22) * dt);
+      } else {
+        p.speed = Math.max(0, p.speed - 145 * dt);
+      }
+
+      p.vx = Math.cos(p.angle) * p.speed;
+      p.vy = Math.sin(p.angle) * p.speed;
+      p.x += p.vx * dt;
+      p.gLoad = 1.0;
+      p.stalling = false;
+
+      if (p.speed > 165 && noseUp) {
+        p.onGround = false;
+        p.y -= 5;
+        p.vy = -65;
+      } else if (!onFriendlyRunwayX) {
+        p.onGround = false;
+      }
+
+      if (onFriendlyRunwayX && p.speed < 135 && !p.abandoned) {
+        const needsService =
+          p.hp < p.hpMax ||
+          p.comp.radar < 1 || p.comp.wings < 1 || p.comp.engine < 1 || p.comp.tail < 1 ||
+          p.gunAmmo < p.def.gunMax || p.irAmmo < p.def.irMax || p.sarhAmmo < p.sarhCap || p.cmAmmo < p.def.cmMax;
+
+        if (needsService) {
+          p.repairTimer += dt;
+          if (p.repairTimer >= 0.85) {
+            p.repairTimer = 0;
+            p.hp = p.hpMax;
+            p.comp.radar = 1.0;
+            p.comp.wings = 1.0;
+            p.comp.engine = 1.0;
+            p.comp.tail = 1.0;
+            p.gunAmmo = p.def.gunMax;
+            p.irAmmo = p.def.irMax;
+            p.sarhAmmo = p.sarhCap;
+            p.cmAmmo = p.def.cmMax;
+            if (p.isPlayer) {
+              audio.playRepairChime();
+              pushEventToast('AIRFRAME REPAIRED & WEAPONS RELOADED!', 'text-emerald-300 border-emerald-400');
+            }
+          }
+        }
+      }
+    } else {
+      const targetTopSpeed = p.throttle > 100
+        ? p.def.maxSpeed + (p.def.wepSpeed - p.def.maxSpeed) * ((p.throttle - 100) / 10)
+        : p.def.maxSpeed * (0.28 + 0.72 * (p.throttle / 100));
+
+      const effectiveMax = targetTopSpeed * (0.45 + 0.55 * p.comp.engine);
+      const thrust = (p.throttle / 100) * p.def.accel * (0.45 + 0.55 * p.comp.engine);
+
+      const climbTax = Math.sin(p.angle) * (p.isOverpowered ? 75 : 145);
+      const drag = (p.speed * p.speed) / Math.max(180, effectiveMax * (p.isOverpowered ? 1.85 : 1.45));
+      p.speed = clamp(p.speed + (thrust + climbTax - drag * 0.55) * dt, 65, p.def.wepSpeed * (p.isOverpowered ? 1.45 : 1.18));
+
+      const stallSpeed = 148 * (1.28 - 0.28 * p.comp.wings);
+      p.stalling = (p.isPlayer && p.isOverpowered) ? false : (p.speed < stallSpeed || p.y < 105);
+
+      const liftFactor = (p.isPlayer && p.isOverpowered)
+        ? 1.0
+        : clamp((p.speed - 75) / (stallSpeed * 0.95), 0, 1) * (0.45 + 0.55 * p.comp.wings);
+      const uncompensatedGravity = (1 - liftFactor) * 265;
+
+      if (p.y < 110) {
+        const pushDown = (110 - p.y) * 0.03 * dt;
+        p.angle = wrapAngle(p.angle + (Math.cos(p.angle) >= 0 ? pushDown : -pushDown));
+      }
+
+      if (p.x < 95 && Math.cos(p.angle) < 0) {
+        const turnIn = wrapAngle(0 - p.angle);
+        p.angle = wrapAngle(p.angle + clamp(turnIn * 5, -4.2, 4.2) * dt);
+      } else if (p.x > WORLD_W - 95 && Math.cos(p.angle) > 0) {
+        const turnIn = wrapAngle(Math.PI - p.angle);
+        p.angle = wrapAngle(p.angle + clamp(turnIn * 5, -4.2, 4.2) * dt);
+      }
+
+      const desiredVx = Math.cos(p.angle) * p.speed;
+      const desiredVy = Math.sin(p.angle) * p.speed + uncompensatedGravity;
+      const blend = clamp(6.5 * liftFactor * dt, 0.08, 0.85);
+      p.vx += (desiredVx - p.vx) * blend;
+      p.vy += (desiredVy - p.vy) * blend;
+      if (p.stalling) p.vy += 180 * dt;
+
+      p.x = clamp(p.x + p.vx * dt, 20, WORLD_W - 20);
+      p.y += p.vy * dt;
+
+      const omega = wrapAngle(p.angle - prevAngle) / Math.max(dt, 0.001);
+      const centripetalG = (omega * p.speed) / 95;
+      p.gLoad = clamp(1.0 - centripetalG * p.upright, -3.5, 9.8);
+
+      if (onFriendlyRunwayX && p.y >= base.y - 13 && p.vy >= -10) {
+        const levelDiff = Math.min(Math.abs(wrapAngle(p.angle)), Math.abs(wrapAngle(p.angle - Math.PI)));
+        if (p.vy < 165 && levelDiff < 0.48 && !p.abandoned) {
+          p.onGround = true;
+          p.y = base.y - 11;
+          p.vy = 0;
+          p.angle = Math.cos(p.angle) >= 0 ? 0 : Math.PI;
+          if (p.isPlayer) {
+            pushEventToast('TOUCHDOWN! THROTTLE DOWN TO BRAKE & REARM', 'text-sky-300 border-sky-400');
+          }
+        } else {
+          destroyPlane(p, null, 'HARD LANDING');
+          continue;
+        }
+      } else {
+        const surfY = getSurfaceY(p.x);
+        if (p.y >= surfY - 8) {
+          destroyPlane(p, null, isWaterAt(p.x) ? 'DITCHED' : 'TERRAIN');
+          continue;
+        }
+      }
+    }
+
+    // 3. Engine WEP Plume & Damage Smoke Particles
+    p.smokeTimer -= dt;
+    if (p.smokeTimer <= 0) {
+      if (p.hp < p.hpMax * 0.55 || p.comp.engine < 0.65 || p.abandoned) {
+        p.smokeTimer = 0.045;
+        const tailX = p.x - Math.cos(p.angle) * 20;
+        const tailY = p.y - Math.sin(p.angle) * 20;
+        state.particles.push({
+          x: tailX,
+          y: tailY,
+          vx: (Math.random() - 0.5) * 24,
+          vy: -15 - Math.random() * 20,
+          size: 5 + Math.random() * 4,
+          color: p.hp < p.hpMax * 0.28 ? '#ef4444' : '#334155',
+          life: 0.55,
+          maxLife: 0.55
+        });
+      } else if (p.throttle > 100 && !p.onGround) {
+        p.smokeTimer = 0.035;
+        const tailX = p.x - Math.cos(p.angle) * 24;
+        const tailY = p.y - Math.sin(p.angle) * 24;
+        state.particles.push({
+          x: tailX,
+          y: tailY,
+          vx: -Math.cos(p.angle) * 65 + (Math.random() - 0.5) * 16,
+          vy: -Math.sin(p.angle) * 65 + (Math.random() - 0.5) * 16,
+          size: 4,
+          color: Math.random() < 0.5 ? '#fde047' : '#fb923c',
+          life: 0.14,
+          maxLife: 0.14
+        });
+      }
+    }
+
+    // 4. Maintain Radar Lock Validity & ACM Auto-Lock
+    const rMode = getRadarMode(p);
+    if (rMode === 'OFF') {
+      p.radarTarget = null;
+    } else if (rMode === 'ACM' && !p.radarTarget) {
+      for (const enemy of state.planes) {
+        if (enemy.team === p.team || !enemy.alive) continue;
+        const det = evaluateRadarDetection(p, enemy);
+        if (det.detected) {
+          p.radarTarget = enemy;
+          if (p.isPlayer) audio.beep(1240, 0.07, 0.045, 'square');
+          break;
+        }
+      }
+    } else if (p.radarTarget) {
+      const det = evaluateRadarDetection(p, p.radarTarget);
+      if (!det.detected) {
+        p.radarTarget = null;
+        if (p.isPlayer) audio.beep(310, 0.08, 0.035, 'sawtooth');
+      }
+    }
+
+    // 5. Update Player IR Seeker & RWR Contacts
+    if (p.isPlayer) {
+      updateIRSeeker(p);
+      updatePlayerRWR(p);
+    }
+  }
+}
+
+export function updatePilots(dt) {
+  for (let i = state.pilots.length - 1; i >= 0; i--) {
+    const pl = state.pilots[i];
+    if (!pl.alive) {
+      state.pilots.splice(i, 1);
+      continue;
+    }
+
+    const base = BASES[pl.team] || BASES.blue;
+
+    if (!pl.onGround) {
+      pl.chuteTimer -= dt;
+      if (pl.chuteTimer <= 0 && pl.vy > -30) {
+        pl.chuteOpen = true;
+      }
+
+      if (pl.chuteOpen) {
+        let steer = 0;
+        if (pl.isPlayer && state.gameState === 'PLAYING') {
+          if (state.keys['ArrowLeft'] || state.keys['KeyA'] || state.touchState.ccw) steer = -1;
+          if (state.keys['ArrowRight'] || state.keys['KeyD'] || state.touchState.cw) steer = 1;
+        } else {
+          steer = base.hangarX > pl.x ? 1 : -1;
+        }
+        pl.vx += (steer * 85 - pl.vx) * 3.0 * dt;
+        pl.vy += (76 - pl.vy) * 4.0 * dt;
+      } else {
+        pl.vy += 380 * dt;
+      }
+
+      pl.x = clamp(pl.x + pl.vx * dt, 30, WORLD_W - 30);
+      pl.y += pl.vy * dt;
+
+      const surfY = getSurfaceY(pl.x);
+      if (pl.y >= surfY - 6) {
+        pl.y = surfY - 6;
+        pl.onGround = true;
+        pl.chuteOpen = false;
+        pl.vx = 0;
+        pl.vy = 0;
+        if (pl.isPlayer) {
+          pushEventToast('SAFELY ON GROUND! SPRINTING TO BARN ([ENTER] QUICK FERRY)', 'text-emerald-300 border-emerald-400');
+        }
+      }
+    } else {
+      const dir = base.hangarX > pl.x ? 1 : -1;
+      const onWater = isWaterAt(pl.x);
+      const moveSpd = onWater ? 135 : 230;
+      pl.x += dir * moveSpd * dt;
+      pl.y = getSurfaceY(pl.x) - 6;
+      pl.animPhase += dt * 14;
+
+      if (pl.isPlayer && state.keys['Enter']) {
+        pl.x = base.hangarX;
+      }
+
+      if (Math.abs(pl.x - base.hangarX) < 28) {
+        pl.alive = false;
+        const newJet = createPlane({
+          defId: pl.isPlayer ? state.selectedPlaneId : pl.planeDefId,
+          team: pl.team,
+          isPlayer: pl.isPlayer,
+          callsign: pl.isPlayer ? 'VIPER-1' : 'WINGMAN',
+          x: pl.team === 'blue' ? base.x1 + 85 : base.x2 - 85,
+          y: base.y - 11,
+          angle: base.dir === 1 ? 0 : Math.PI,
+          airborne: false
+        });
+        newJet.throttle = 100;
+        if (pl.isPlayer) {
+          state.playerPlane = newJet;
+          state.playerPilot = null;
+          audio.playRepairChime();
+          pushEventToast('ENTERED HANGAR BARN — FRESH JET ROLLED OUT!', 'text-amber-300 border-amber-400');
+        }
+      }
+    }
+  }
+}
+
+export function updateProjectilesAndMissiles(dt) {
+  // 1. Cannon Bullets
+  for (let i = state.bullets.length - 1; i >= 0; i--) {
+    const b = state.bullets[i];
+    b.life -= dt;
+    b.vy += 45 * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+
+    if (b.life <= 0 || b.x < 0 || b.x > WORLD_W || b.y >= getSurfaceY(b.x)) {
+      if (b.y >= getSurfaceY(b.x)) {
+        state.particles.push({
+          x: b.x,
+          y: getSurfaceY(b.x) - 2,
+          vx: (Math.random() - 0.5) * 40,
+          vy: -30 - Math.random() * 40,
+          size: 3,
+          color: isWaterAt(b.x) ? '#bae6fd' : '#eab308',
+          life: 0.2,
+          maxLife: 0.2
+        });
+      }
+      state.bullets.splice(i, 1);
+      continue;
+    }
+
+    let hit = false;
+    const hitRadius = b.isHyper ? 34 : 20;
+    for (const p of state.planes) {
+      if (!p.alive || p.team === b.team) continue;
+      if (Math.hypot(p.x - b.x, p.y - b.y) < hitRadius) {
+        if (b.isHyper) {
+          spawnExplosion(b.x, b.y, false);
+        }
+        applyDamage(p, b.dmg, b.owner, b.x, b.y, b.isHyper ? 'PLASMA GATLING' : 'CANNON');
+        hit = true;
+        break;
+      }
+    }
+    if (hit) state.bullets.splice(i, 1);
+  }
+
+  // 2. Countermeasures (Flares & Chaff)
+  for (let i = state.countermeasures.length - 1; i >= 0; i--) {
+    const cm = state.countermeasures[i];
+    cm.life -= dt;
+    if (cm.life <= 0) {
+      cm.alive = false;
+      state.countermeasures.splice(i, 1);
+      continue;
+    }
+    if (cm.type === 'flare') {
+      cm.vx *= 1 - 1.1 * dt;
+      cm.vy += 125 * dt;
+      cm.x += cm.vx * dt;
+      cm.y += cm.vy * dt;
+      if (cm.y >= getSurfaceY(cm.x)) {
+        cm.life = 0;
+        cm.alive = false;
+      } else if (Math.random() < 0.45) {
+        state.particles.push({
+          x: cm.x,
+          y: cm.y,
+          vx: (Math.random() - 0.5) * 14,
+          vy: -12,
+          size: 3,
+          color: '#f8fafc',
+          life: 0.28,
+          maxLife: 0.28
+        });
+      }
+    } else {
+      cm.x += cm.vx * dt;
+      cm.y += cm.vy * dt;
+      cm.radius = Math.min(54, cm.radius + 10 * dt);
+    }
+  }
+
+  // 3. Guided Missiles (AIM-9P IR & AIM-7B SARH)
+  for (let i = state.missiles.length - 1; i >= 0; i--) {
+    const m = state.missiles[i];
+    m.life -= dt;
+    if (m.life <= 0 || m.x < 0 || m.x > WORLD_W || m.y >= getSurfaceY(m.x)) {
+      spawnExplosion(m.x, Math.min(m.y, getSurfaceY(m.x) - 3), false);
+      state.missiles.splice(i, 1);
+      continue;
+    }
+
+    if (m.life > 1.5) {
+      m.speed = Math.min(m.maxSpeed, m.speed + m.accel * dt);
+    } else {
+      m.speed = Math.max(380, m.speed - 95 * dt);
+    }
+
+    if (!m.lostLock && m.target) {
+      if (m.type === 'IR') {
+        if (!m.isHyper && !m.target.isSun && m.target.type !== 'flare') {
+          for (const cm of state.countermeasures) {
+            if (cm.type !== 'flare' || cm.life <= 0) continue;
+            const dFlare = Math.hypot(cm.x - m.x, cm.y - m.y);
+            if (dFlare < 520) {
+              const angFlare = Math.atan2(cm.y - m.y, cm.x - m.x);
+              if (Math.abs(wrapAngle(angFlare - m.angle)) < 0.42) {
+                const throttlePenalty = m.target.throttle > 100 ? 0.35 : 0.85;
+                if (Math.random() < 3.2 * throttlePenalty * dt) {
+                  m.target = cm;
+                  if (cm.owner && cm.owner.isPlayer) {
+                    pushEventToast('IR MISSILE DECOYED BY FLARE!', 'text-sky-300 border-sky-400');
+                  }
+                  break;
+                }
+              }
+            }
+          }
+
+          const sunAng = Math.atan2(SUN_POS.y - m.y, SUN_POS.x - m.x);
+          if (Math.abs(wrapAngle(sunAng - m.angle)) < 0.11 && hasLineOfSight(m.x, m.y, SUN_POS.x, SUN_POS.y)) {
+            m.target = { isSun: true, x: SUN_POS.x, y: SUN_POS.y, vx: 0, vy: 0, alive: true };
+          }
+        }
+
+        if (!m.target.alive) {
+          if (m.isHyper) {
+            m.target = state.planes.find((o) => o.alive && !o.abandoned && o.team !== m.team && Math.hypot(o.x - m.x, o.y - m.y) < 3800) || null;
+            if (!m.target) m.lostLock = true;
+          } else {
+            m.lostLock = true;
+          }
+        } else {
+          const losAng = Math.atan2(m.target.y - m.y, m.target.x - m.x);
+          const gimbalMax = m.isHyper ? 2.1 : 0.75;
+          if (Math.abs(wrapAngle(losAng - m.angle)) > gimbalMax || !hasLineOfSight(m.x, m.y, m.target.x, m.target.y)) {
+            if (!m.isHyper) m.lostLock = true;
+          }
+        }
+      } else if (m.type === 'SARH') {
+        if (m.activeRadar) {
+          if (!m.target.alive) {
+            m.target = state.planes.find((o) => o.alive && !o.abandoned && o.team !== m.team) || null;
+            if (!m.target) m.lostLock = true;
+          }
+        } else {
+          const shooterValid =
+            m.shooter &&
+            m.shooter.alive &&
+            !m.shooter.abandoned &&
+            m.shooter.radarTarget === m.target &&
+            m.target.alive &&
+            hasLineOfSight(m.shooter.x, m.shooter.y, m.target.x, m.target.y);
+
+          if (!shooterValid) {
+            m.lostLock = true;
+          } else {
+            const smode = getRadarMode(m.shooter);
+            if (smode !== 'PD') {
+              for (const cm of state.countermeasures) {
+                if (cm.type !== 'chaff' || cm.life <= 0) continue;
+                if (Math.hypot(cm.x - m.target.x, cm.y - m.target.y) < cm.radius * 2.1) {
+                  if (Math.random() < 2.2 * dt) {
+                    m.target = cm;
+                    m.shooter.radarTarget = null;
+                    if (cm.owner && cm.owner.isPlayer) {
+                      pushEventToast('SARH MISSILE SPOOFED BY CHAFF!', 'text-sky-300 border-sky-400');
+                    }
+                    break;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (!m.lostLock && m.target && m.target.alive) {
+        const dx = m.target.x - m.x;
+        const dy = m.target.y - m.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const tIntercept = Math.min(1.4, dist / m.speed);
+        const leadX = m.target.x + (m.target.vx || 0) * tIntercept;
+        const leadY = m.target.y + (m.target.vy || 0) * tIntercept;
+        const desired = Math.atan2(leadY - m.y, leadX - m.x);
+        const diff = wrapAngle(desired - m.angle);
+        m.angle = wrapAngle(m.angle + clamp(diff * 6.5, -m.turnRate, m.turnRate) * dt);
+      }
+    }
+
+    m.vx = Math.cos(m.angle) * m.speed;
+    m.vy = Math.sin(m.angle) * m.speed;
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+
+    m.smokeAcc += dt;
+    if (m.smokeAcc >= 0.022 && m.life > 1.2) {
+      m.smokeAcc = 0;
+      state.particles.push({
+        x: m.x - Math.cos(m.angle) * 10,
+        y: m.y - Math.sin(m.angle) * 10,
+        vx: (Math.random() - 0.5) * 12,
+        vy: (Math.random() - 0.5) * 12,
+        size: m.type === 'SARH' ? 5 : 4,
+        color: m.type === 'SARH' ? '#e2e8f0' : '#f8fafc',
+        life: 0.65,
+        maxLife: 0.65
+      });
+    }
+
+    let detonated = false;
+    const proxRadius = m.isHyper ? 56 : 34;
+    for (const p of state.planes) {
+      if (!p.alive || p.team === m.team) continue;
+      const d = Math.hypot(p.x - m.x, p.y - m.y);
+      if (d < proxRadius) {
+        const label = m.isHyper
+          ? (m.type === 'SARH' ? 'AIM-54X HYPER' : 'AIM-9X SWARM')
+          : (m.type === 'SARH' ? 'AIM-7B SARH' : 'AIM-9P IR');
+        const dmg = m.isHyper ? 280 : (m.type === 'SARH' ? 115 : 96);
+        spawnExplosion(m.x, m.y, true);
+        applyDamage(p, dmg, m.shooter, m.x, m.y, label);
+
+        if (m.isHyper) {
+          for (const splashTarget of state.planes) {
+            if (splashTarget === p || !splashTarget.alive || splashTarget.team === m.team) continue;
+            if (Math.hypot(splashTarget.x - m.x, splashTarget.y - m.y) < 145) {
+              applyDamage(splashTarget, 140, m.shooter, splashTarget.x, splashTarget.y, label);
+            }
+          }
+        }
+        detonated = true;
+        break;
+      }
+    }
+    if (detonated) {
+      state.missiles.splice(i, 1);
+    }
+  }
+
+  // 4. Particles
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const pt = state.particles[i];
+    pt.life -= dt;
+    if (pt.life <= 0) {
+      state.particles.splice(i, 1);
+      continue;
+    }
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+  }
+}

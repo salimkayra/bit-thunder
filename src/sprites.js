@@ -1,0 +1,53 @@
+// Offscreen pixel-art aircraft sprite compiler & cloud generator.
+import { AIRCRAFT_DEFS, PALETTES, WORLD_W } from './constants.js';
+
+export const SPRITE_CACHE = {};
+export const CLOUDS = [];
+
+export function disableCanvasSmoothing(ctx) {
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.webkitImageSmoothingEnabled = false;
+}
+
+export function compilePlaneSprites() {
+  if (typeof document === 'undefined') return;
+  AIRCRAFT_DEFS.forEach((def) => {
+    SPRITE_CACHE[def.id] = {};
+    Object.keys(PALETTES).forEach((teamKey) => {
+      const pal = PALETTES[teamKey];
+      const rows = def.art.length;
+      const cols = def.art[0].length;
+      const c = document.createElement('canvas');
+      c.width = cols;
+      c.height = rows;
+      const cx = c.getContext('2d');
+      disableCanvasSmoothing(cx);
+      for (let r = 0; r < rows; r++) {
+        const line = def.art[r];
+        for (let col = 0; col < cols; col++) {
+          const ch = line[col];
+          if (ch !== '.' && pal[ch]) {
+            cx.fillStyle = pal[ch];
+            cx.fillRect(col, r, 1, 1);
+          }
+        }
+      }
+      SPRITE_CACHE[def.id][teamKey] = c;
+    });
+  });
+}
+
+export function initClouds() {
+  CLOUDS.length = 0;
+  for (let i = 0; i < 76; i++) {
+    CLOUDS.push({
+      x: Math.random() * WORLD_W,
+      y: 180 + Math.random() * 2450,
+      w: 95 + Math.floor(Math.random() * 165),
+      h: 24 + Math.floor(Math.random() * 32),
+      speed: 8 + Math.random() * 16,
+      layer: Math.random() < 0.5 ? 0 : 1
+    });
+  }
+}

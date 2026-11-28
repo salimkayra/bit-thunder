@@ -1,0 +1,152 @@
+// Aircraft creation and player cockpit mode/weapon toggles.
+import { BASES, WORLD_W, BASE_Y, RADAR_RANGES, getDef } from './constants.js';
+import { audio } from './audio.js';
+import { state, pushEventToast } from './state.js';
+
+export function createPlane({
+  defId,
+  team,
+  paletteKey = null,
+  isPlayer = false,
+  isDrone = false,
+  isOverpowered = false,
+  callsign = 'VIPER-1',
+  x,
+  y,
+  angle,
+  airborne = true
+}) {
+  const def = getDef(defId);
+  // STRICT PLAYER-ONLY OP GUARANTEE: AI aircraft can NEVER be Overpowered!
+  const opMode = Boolean(isPlayer && state.selectedMode === 'overpowered');
+  const standardEnemyInOp = Boolean(!isPlayer && team !== 'blue' && state.selectedMode === 'overpowered');
+
+  const base = BASES[team] || (x !== undefined && x > WORLD_W / 2 ? BASES.red : BASES.blue);
+  const spawnX = x !== undefined ? x : (airborne ? base.x1 + 420 * base.dir : (team === 'blue' ? base.x1 + 95 : base.x2 - 95));
+  const spawnY = y !== undefined ? y : (airborne ? BASE_Y - 880 : base.y - 11);
+  const spawnAngle = angle !== undefined ? angle : (base.dir === 1 ? 0 : Math.PI);
+  const initSpeed = airborne ? def.maxSpeed * (opMode ? 1.05 : 0.78) : 0;
+
+  const sarhCount = opMode
+    ? 99
+    : (standardEnemyInOp ? 0 : ((isPlayer && state.selectedMode === 'academy') ? Math.max(2, def.sarhMax) : def.sarhMax));
+  const irCount = opMode ? 99 : (standardEnemyInOp ? Math.min(1, def.irMax) : def.irMax);
+  const totalHp = opMode ? def.hpMax * 6 : def.hpMax;
+
+  const p = {
+    id: state.nextEntityId++,
+    def,
+    team,
+    paletteKey: paletteKey || (opMode ? 'gold' : null),
+    isPlayer,
+    isDrone,
+    isOverpowered: opMode,
+    radarModes: opMode ? ['PD', 'ACM', 'SRC', 'OFF'] : def.radarModes,
+    callsign,
+    alive: true,
+    abandoned: false,
+    x: spawnX,
+    y: spawnY,
+    vx: Math.cos(spawnAngle) * initSpeed,
+    vy: Math.sin(spawnAngle) * initSpeed,
+    speed: initSpeed,
+    angle: spawnAngle,
+    upright: Math.cos(spawnAngle) >= 0 ? 1 : -1,
+    throttle: airborne ? (opMode ? 115 : 85) : 0,
+    onGround: !airborne,
+    gLoad: 1.0,
+    stalling: false,
+
+    hp: totalHp,
+    hpMax: totalHp,
+    comp: {
+      radar: 1.0,
+      wings: 1.0,
+      engine: 1.0,
+      tail: 1.0
+    },
+
+    radarModeIdx: 0,
+    radarTarget: null,
+    activeWeapon: 'IR',
+    irLockedTarget: null,
+    irSunGlare: false,
+    irState: 0,
+    rwrState: 0,
+    rwrContacts: [],
+
+    gunAmmo: opMode ? 9999 : def.gunMax,
+    irAmmo: irCount,
+    sarhAmmo: sarhCount,
+    sarhCap: sarhCount,
+    cmAmmo: opMode ? 99 : def.cmMax,
+    ammoRegenTimer: 0,
+
+    gunCooldown: 0,
+    mslCooldown: 0,
+    cmCooldown: 0,
+    repairTimer: 0,
+    smokeTimer: 0,
+    spawnGrace: 2.0,
+
+    ai: {
+      thinkTimer: Math.random() * 0.4,
+      target: null,
+      evadeTimer: 0,
+      flareReaction: 0,
+      preferClimb: 0,
+      aggression: (state.selectedMode === 'duel' || state.selectedMode === 'ffa') ? 1.0 : 0.78
+    }
+  };
+
+  state.planes.push(p);
+  return p;
+}
+
+export function getRadarMode(p) {
+  if (p.comp.radar < 0.22 && !p.isOverpowered) return 'OFF';
+  const modes = p.radarModes || p.def.radarModes;
+  return modes[p.radarModeIdx] || 'SRC';
+}
+
+export function cyclePlayerRadarMode() {
+  const p = state.playerPlane;
+  if (!p || !p.alive || p.abandoned) return;
+  const modes = p.radarModes || p.def.radarModes;
+  p.radarModeIdx = (p.radarModeIdx + 1) % modes.length;
+  const mode = getRadarMode(p);
+  if (mode === 'OFF') p.radarTarget = null;
+  audio.beep(880, 0.05, 0.04, 'square');
+  pushEventToast(`RADAR MODE: ${mode}`, 'text-emerald-300 border-emerald-400');
+}
+
+export function cycleRadarRange() {
+  state.radarRangeIdx = (state.radarRangeIdx + 1) % RADAR_RANGES.length;
+  if (typeof document !== 'undefined') {
+    const el = document.getElementById('radar-range-txt');
+    if (el) el.textContent = `${RADAR_RANGES[state.radarRangeIdx] / 1000}km`;
+  }
+  audio.beep(740, 0.04, 0.035, 'square');
+}
+
+export function toggleSteerMode() {
+  state.steerMode = state.steerMode === 'KB' ? 'MOUSE' : 'KB';
+  if (typeof document !== 'undefined') {
+    const menuEl = document.getElementById('menu-steer-label');
+    const hudEl = document.getElementById('btn-hud-steer');
+    if (menuEl) menuEl.textContent = state.steerMode === 'KB' ? 'CLASSIC KB' : 'MOUSE-AIM';
+    if (hudEl) hudEl.textContent = state.steerMode === 'KB' ? 'KB [M]' : 'MOUSE [M]';
+  }
+  audio.init();
+  audio.beep(620, 0.05, 0.04, 'square');
+  if (state.gameState === 'PLAYING') {
+    pushEventToast(`STEERING: ${state.steerMode === 'KB' ? 'CLASSIC KEYBOARD' : 'MOUSE-AIM'}`, 'text-sky-300 border-sky-400');
+  }
+}
+
+export function swapPlayerWeapon() {
+  const p = state.playerPlane;
+  if (!p || !p.alive || p.abandoned) return;
+  p.activeWeapon = p.activeWeapon === 'IR' ? 'SARH' : 'IR';
+  audio.beep(580, 0.05, 0.04, 'triangle');
+}
