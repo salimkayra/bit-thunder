@@ -28,6 +28,7 @@ canvas {
   image-rendering: pixelated;
 }
 #sky-canvas.gfx-smooth,
+body.view-mode-2d-ultra #sky-canvas,
 body.view-mode-3d #sky-canvas {
   image-rendering: auto;
 }

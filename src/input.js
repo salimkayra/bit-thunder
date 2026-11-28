@@ -1,6 +1,7 @@
 // Keyboard, mouse, touch, and menu/HUD input bindings.
 import { audio } from './audio.js';
-import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty, setGraphicsQuality, setViewMode, cycle3DCameraMode } from './state.js';
+import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty, setGraphicsQuality, setViewMode, cycle3DCameraMode, setTrue3DView, cycleTrue3DView } from './state.js';
+import { apply3DMouseDelta, fire3DPrimaryWeapon, fire3DMissile, drop3DBomb, fire3DTorpedo, lock3DTarget } from './world3d.js';
 import { BOMBER_DEFS, SHIP_DEFS, SUBMARINE_DEFS } from './seaConstants.js';
 import { TANK_DEFS, AA_VEHICLE_DEFS, HIMARS_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
 import { HELI_DEFS } from './heliConstants.js';
@@ -454,7 +455,7 @@ export function getNormalizedKeyCode(e) {
     z: 'KeyZ', Z: 'KeyZ', e: 'KeyE', E: 'KeyE', f: 'KeyF', F: 'KeyF',
     c: 'KeyC', C: 'KeyC', g: 'KeyG', G: 'KeyG', b: 'KeyB', B: 'KeyB', t: 'KeyT', T: 'KeyT',
     u: 'KeyU', U: 'KeyU', i: 'KeyI', I: 'KeyI', k: 'KeyK', K: 'KeyK', p: 'KeyP', P: 'KeyP',
-    o: 'KeyO', O: 'KeyO', j: 'KeyJ', J: 'KeyJ',
+    o: 'KeyO', O: 'KeyO', j: 'KeyJ', J: 'KeyJ', y: 'KeyY', Y: 'KeyY',
     '1': 'Digit1', '2': 'Digit2', '3': 'Digit3',
     '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight'
   };
@@ -500,12 +501,17 @@ export function handleKeyDown(e) {
   }
   if (code === 'KeyO') {
     const mode = setViewMode(null, true);
-    audio.beep(mode === '3D' ? 980 : 620, 0.07, 0.05, 'triangle');
+    audio.beep(mode === '3D' ? 1120 : (mode === '2D_ULTRA' ? 880 : 620), 0.07, 0.05, 'triangle');
     return;
   }
-  if (code === 'KeyJ' && state.viewMode === '3D') {
+  if (code === 'KeyJ' && (state.viewMode === '2D_ULTRA' || state.viewMode === '3D')) {
     const camMode = cycle3DCameraMode(true);
-    audio.beep(camMode === 'FPV' ? 1040 : (camMode === 'CHASE' ? 860 : 720), 0.06, 0.04, 'square');
+    audio.beep(camMode === 'FPV' ? 1040 : (camMode === 'THIRD' || camMode === 'CHASE' ? 860 : 720), 0.06, 0.04, 'square');
+    return;
+  }
+  if (code === 'KeyY' && state.viewMode === '3D') {
+    cycleTrue3DView(true);
+    audio.beep(940, 0.06, 0.04, 'triangle');
     return;
   }
   if (code === 'KeyK' && (state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') && state.gameState === 'PLAYING') {
@@ -526,6 +532,29 @@ export function handleKeyDown(e) {
   }
 
   if (state.gameState !== 'PLAYING' || state.isPausedForHelp) return;
+
+  // TRUE 3D MODE Weapon, Lock & Tactical Actions
+  if (state.viewMode === '3D') {
+    if (code === 'KeyR') { lock3DTarget(); return; }
+    if (code === 'Space') { fire3DPrimaryWeapon(); return; }
+    if (code === 'KeyX') { fire3DMissile(null, null); return; }
+    if (code === 'KeyE') {
+      const isSeaOrHimars = state.theater === 'SEA' || Boolean(state.playerTank && state.playerTank.def && state.playerTank.def.isHimars);
+      fire3DMissile(null, isSeaOrHimars ? 'TV_MSL' : 'SARH');
+      return;
+    }
+    if (code === 'KeyB') {
+      const isSubCapable = state.theater === 'SEA' || Boolean(state.playerTank && state.playerTank.def && state.playerTank.def.isHimars);
+      if (isSubCapable && state.true3DView !== 'BOMBING') fire3DMissile(null, 'SUBORBITAL_MSL');
+      else drop3DBomb();
+      return;
+    }
+    if (code === 'KeyZ') {
+      if (state.theater === 'SEA' || state.true3DView === 'PERISCOPE') fire3DTorpedo();
+      else fire3DMissile(null, 'IR');
+      return;
+    }
+  }
 
   // Live TV-Guided Missile Speed Selector ([Q], [Space], [1]=Slow Precision, [2]=Cruise, [3]=Supersonic!)
   if (state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
@@ -627,9 +656,21 @@ export function bindInputs() {
   window.addEventListener('mousemove', (e) => {
     state.mouseState.clientX = e.clientX;
     state.mouseState.clientY = e.clientY;
+    if (state.viewMode === '3D' && state.gameState === 'PLAYING' && (e.movementX || e.movementY)) {
+      const locked = typeof document !== 'undefined' && document.pointerLockElement === state.skyCanvas;
+      if (locked || state.mouseState.down) {
+        apply3DMouseDelta(e.movementX || 0, e.movementY || 0);
+      }
+    }
   });
   state.skyCanvas.addEventListener('mousedown', (e) => {
     if (e.button === 0) state.mouseState.down = true;
+    else if (e.button === 2 && state.viewMode === '3D' && state.gameState === 'PLAYING') {
+      fire3DMissile(null, null);
+    }
+  });
+  state.skyCanvas.addEventListener('contextmenu', (e) => {
+    if (state.viewMode === '3D' && state.gameState === 'PLAYING') e.preventDefault();
   });
   window.addEventListener('mouseup', () => {
     state.mouseState.down = false;
@@ -706,7 +747,7 @@ export function bindInputs() {
   const toggle2D3D = () => {
     audio.init();
     const mode = setViewMode(null, true);
-    audio.beep(mode === '3D' ? 980 : 620, 0.07, 0.05, 'triangle');
+    audio.beep(mode === '3D' ? 1120 : (mode === '2D_ULTRA' ? 880 : 620), 0.07, 0.05, 'triangle');
   };
   const btnMenuView = document.getElementById('btn-menu-view');
   const btnHudView = document.getElementById('btn-hud-view');
@@ -717,8 +758,30 @@ export function bindInputs() {
     btnHudCam3D.addEventListener('click', () => {
       audio.init();
       const camMode = cycle3DCameraMode(true);
-      audio.beep(camMode === 'FPV' ? 1040 : (camMode === 'CHASE' ? 860 : 720), 0.06, 0.04, 'square');
+      audio.beep(camMode === 'FPV' ? 1040 : (camMode === 'THIRD' || camMode === 'CHASE' ? 860 : 720), 0.06, 0.04, 'square');
     });
+  }
+
+  // True 3D Tactical View Bar buttons (1ST / 3RD / BOMB / REAPER / MISSILE / SCOPE / CANNON / DECK)
+  const viewBtnMap = [
+    ['btn-3dv-fpv', 'FPV'],
+    ['btn-3dv-third', 'THIRD'],
+    ['btn-3dv-bomb', 'BOMBING'],
+    ['btn-3dv-reaper', 'REAPER_LASER'],
+    ['btn-3dv-missile', 'MISSILE'],
+    ['btn-3dv-periscope', 'PERISCOPE'],
+    ['btn-3dv-cannon', 'TANK_CANNON'],
+    ['btn-3dv-deck', 'DECK']
+  ];
+  for (const [btnId, viewId] of viewBtnMap) {
+    const b = document.getElementById(btnId);
+    if (b) {
+      b.addEventListener('click', () => {
+        audio.init();
+        setTrue3DView(viewId, true);
+        audio.beep(920, 0.05, 0.04, 'triangle');
+      });
+    }
   }
 
   // 8-Player Multiplayer Party Lobby & Quick Play Bindings
@@ -911,7 +974,8 @@ export function bindInputs() {
   });
   document.getElementById('btn-radar-range').addEventListener('click', cycleRadarRange);
   document.getElementById('btn-radar-lock').addEventListener('click', () => {
-    if (isHeliModeActive()) lockOrCycleHeliTarget(state.playerHeli);
+    if (state.viewMode === '3D') lock3DTarget();
+    else if (isHeliModeActive()) lockOrCycleHeliTarget(state.playerHeli);
     else if (isShipModeActive()) lockOrCycleShipTarget(state.playerShip);
     else if (isTankModeActive()) lockOrCycleTankTarget(state.playerTank);
     else lockOrCycleRadarTarget(state.playerPlane);

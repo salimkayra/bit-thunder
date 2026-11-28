@@ -27,13 +27,24 @@ export const state = {
   submarinesEnabled: true,
   strikeDifficulty: 'NORMAL', // 'EASY' | 'NORMAL' | 'HARD' | 'ACE' for Bomber & Strike missions!
   graphicsQuality: 'HIGH', // 'CLASSIC' (1) | 'HIGH' (2) | 'ULTRA' (3) | 'REALISTIC' (4)
-  viewMode: '2D', // '2D' | '3D'
-  cam3DMode: 'FPV', // 'FPV' (First-Person Cockpit/Bridge/Gunner) | 'CHASE' (Tail Chase) | 'TACTICAL' (3/4 View)
+  viewMode: '2D', // '2D' | '2D_ULTRA' (combined 2.5D + 1st-person on 2D plane) | '3D' (True 3D movement & 3D aiming!)
+  cam3DMode: 'FPV', // Used in 2D_ULTRA: 'FPV' | 'CHASE' | 'TACTICAL'
+  true3DView: 'FPV', // Used in TRUE 3D: 'FPV' | 'THIRD' | 'BOMBING' | 'REAPER_LASER' | 'MISSILE' | 'PERISCOPE' | 'TANK_CANNON' | 'DECK'
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
   cam: { x: WORLD_W / 2, y: BASE_Y - 950, targetX: WORLD_W / 2, targetY: BASE_Y - 950, shake: 0 },
   cam3D: { x: WORLD_W / 2, y: -(BASE_Y - 950), z: -760, tx: WORLD_W / 2, ty: -(BASE_Y - 950), tz: 0, roll: 0, init: false },
+  true3D: {
+    aimYaw: 0,
+    aimPitch: 0,
+    mouseDeltaX: 0,
+    mouseDeltaY: 0,
+    pointerLocked: false,
+    laserTarget: null,
+    laserWorldPos: { x: WORLD_W / 2, y: BASE_Y, z: 0 },
+    initialized: false
+  },
 
   planes: [],
   ships: [],
@@ -343,42 +354,81 @@ export function setGraphicsQuality(qualityId = null, announce = false) {
   return cfg;
 }
 
-export const VIEW_MODE_ORDER = ['2D', '3D'];
+export const VIEW_MODE_ORDER = ['2D', '2D_ULTRA', '3D'];
 export const CAM_3D_MODES = ['FPV', 'CHASE', 'TACTICAL'];
+export const TRUE_3D_VIEWS = ['FPV', 'THIRD', 'BOMBING', 'REAPER_LASER', 'MISSILE', 'PERISCOPE', 'TANK_CANNON', 'DECK'];
+
+const TRUE_3D_VIEW_META = {
+  FPV:          { btnId: 'btn-3dv-fpv',       short: '1ST',    label: '1ST PERSON COCKPIT / BRIDGE',  activeCls: 'bg-fuchsia-500 text-white' },
+  THIRD:        { btnId: 'btn-3dv-third',     short: '3RD',    label: '3RD PERSON 3D CHASE',          activeCls: 'bg-indigo-500 text-white' },
+  BOMBING:      { btnId: 'btn-3dv-bomb',      short: 'BOMB',   label: '3D BOMBING BAY CCIP VIEW',     activeCls: 'bg-amber-400 text-slate-950' },
+  REAPER_LASER: { btnId: 'btn-3dv-reaper',    short: 'REAPER', label: 'MQ-9 REAPER LASER TARGETING',  activeCls: 'bg-emerald-400 text-slate-950' },
+  MISSILE:      { btnId: 'btn-3dv-missile',   short: 'MSL',    label: '3D MISSILE SEEKER VIEW',       activeCls: 'bg-orange-400 text-slate-950' },
+  PERISCOPE:    { btnId: 'btn-3dv-periscope', short: 'SCOPE',  label: '3D SUBMARINE PERISCOPE VIEW',  activeCls: 'bg-cyan-400 text-slate-950' },
+  TANK_CANNON:  { btnId: 'btn-3dv-cannon',    short: 'CANNON', label: '3D TANK CANNON SIGHT VIEW',    activeCls: 'bg-lime-400 text-slate-950' },
+  DECK:         { btnId: 'btn-3dv-deck',      short: 'DECK',   label: '3D WARSHIP / CARRIER DECK VIEW', activeCls: 'bg-sky-400 text-slate-950' }
+};
 
 export function applyViewModeUI() {
-  const is3D = state.viewMode === '3D';
-  const camTag = state.cam3DMode === 'FPV' ? '1ST' : (state.cam3DMode === 'CHASE' ? 'CHASE' : '3/4');
+  const vm = state.viewMode || '2D';
+  const isUltra2D = vm === '2D_ULTRA';
+  const isTrue3D = vm === '3D';
+  const camTag = isTrue3D
+    ? (TRUE_3D_VIEW_META[state.true3DView] ? TRUE_3D_VIEW_META[state.true3DView].short : '1ST')
+    : (state.cam3DMode === 'FPV' ? '1ST' : (state.cam3DMode === 'CHASE' ? 'CHASE' : '3/4'));
+
   if (typeof document !== 'undefined') {
     if (document.body && document.body.classList) {
-      if (is3D) document.body.classList.add('view-mode-3d');
-      else document.body.classList.remove('view-mode-3d');
-      if (is3D && state.cam3DMode === 'FPV') document.body.classList.add('view-3d-fpv');
-      else document.body.classList.remove('view-3d-fpv');
+      document.body.classList.remove('view-mode-2d-ultra', 'view-mode-3d', 'view-3d-fpv');
+      if (isUltra2D) document.body.classList.add('view-mode-2d-ultra');
+      if (isTrue3D) document.body.classList.add('view-mode-3d');
+      if ((isUltra2D && state.cam3DMode === 'FPV') || (isTrue3D && state.true3DView === 'FPV')) {
+        document.body.classList.add('view-3d-fpv');
+      }
     }
     const menuBtn = document.getElementById('btn-menu-view');
     const menuLbl = document.getElementById('menu-view-label');
     const hudBtn = document.getElementById('btn-hud-view');
     const cam3dBtn = document.getElementById('btn-hud-cam3d');
-    if (menuLbl) menuLbl.textContent = is3D ? '3D 1ST ◆' : '2D';
+    const viewsBar = document.getElementById('hud-3d-views-bar');
+
+    if (menuLbl) menuLbl.textContent = isTrue3D ? '3D FULL ✦' : (isUltra2D ? '2D ULTRA ◆' : '2D');
     if (menuBtn) {
-      menuBtn.className = is3D
-        ? 'btn-retro bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-white text-xs font-extrabold px-2.5 py-2 rounded'
-        : 'btn-retro bg-indigo-700 text-white text-xs font-bold px-2.5 py-2 rounded';
-      menuBtn.title = is3D
-        ? 'First-Person 3D Mode Active — Click or press [O] to return to 2D (Press [J] to cycle 1st-Person / Chase / 3/4)'
-        : '2D Classic Side Mode — Click or press [O] to switch to First-Person 3D Mode';
+      menuBtn.className = isTrue3D
+        ? 'btn-retro bg-gradient-to-r from-cyan-400 to-fuchsia-500 text-slate-950 text-xs font-extrabold px-2.5 py-2 rounded'
+        : (isUltra2D
+          ? 'btn-retro bg-gradient-to-r from-indigo-500 to-purple-500 text-white text-xs font-extrabold px-2.5 py-2 rounded'
+          : 'btn-retro bg-indigo-700 text-white text-xs font-bold px-2.5 py-2 rounded');
+      menuBtn.title = isTrue3D
+        ? 'TRUE 3D Mode: Full 3D movement, Mouse 3D aiming, 3D L×W×H Radar & Tactical Views [O cycle • J 1st/3rd • Y views]'
+        : (isUltra2D
+          ? '2D ULTRA Mode: Combined 2.5D + First-Person Perspective on 2D Plane [O for True 3D • J camera]'
+          : 'Classic 2D Mode [Click or press O for 2D ULTRA / TRUE 3D]');
     }
     if (hudBtn) {
-      hudBtn.textContent = is3D ? '3D ◆ [O]' : '2D [O]';
-      hudBtn.className = is3D
-        ? 'pixel-panel hover:bg-fuchsia-900/70 border-fuchsia-400 text-[10px] text-fuchsia-200 font-extrabold px-2 py-1 rounded cursor-pointer'
-        : 'pixel-panel hover:bg-indigo-900/70 border-indigo-400 text-[10px] text-indigo-200 font-bold px-2 py-1 rounded cursor-pointer';
+      hudBtn.textContent = isTrue3D ? '3D FULL [O]' : (isUltra2D ? '2D ULTRA [O]' : '2D [O]');
+      hudBtn.className = isTrue3D
+        ? 'pixel-panel hover:bg-cyan-900/70 border-cyan-300 text-[10px] text-cyan-200 font-extrabold px-2 py-1 rounded cursor-pointer'
+        : (isUltra2D
+          ? 'pixel-panel hover:bg-purple-900/70 border-purple-400 text-[10px] text-purple-200 font-extrabold px-2 py-1 rounded cursor-pointer'
+          : 'pixel-panel hover:bg-indigo-900/70 border-indigo-400 text-[10px] text-indigo-200 font-bold px-2 py-1 rounded cursor-pointer');
     }
     if (cam3dBtn) {
-      cam3dBtn.textContent = `3D:${camTag} [J]`;
-      if (is3D) cam3dBtn.classList.remove('hidden');
+      cam3dBtn.textContent = isTrue3D ? `CAM:${camTag} [J]` : `2D+:${camTag} [J]`;
+      if (isUltra2D || isTrue3D) cam3dBtn.classList.remove('hidden');
       else cam3dBtn.classList.add('hidden');
+    }
+    if (viewsBar) {
+      if (isTrue3D) viewsBar.classList.remove('hidden');
+      else viewsBar.classList.add('hidden');
+      for (const [vid, meta] of Object.entries(TRUE_3D_VIEW_META)) {
+        const b = document.getElementById(meta.btnId);
+        if (!b) continue;
+        const active = state.true3DView === vid;
+        b.className = active
+          ? `${meta.activeCls} text-[9px] font-extrabold px-1.5 py-0.5 rounded cursor-pointer ring-1 ring-white`
+          : 'bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer';
+      }
     }
   }
 }
@@ -388,10 +438,12 @@ export function setViewMode(mode = null, announce = false) {
   if (mode && VIEW_MODE_ORDER.includes(String(mode).toUpperCase())) {
     state.viewMode = String(mode).toUpperCase();
   } else {
-    state.viewMode = state.viewMode === '3D' ? '2D' : '3D';
+    const idx = VIEW_MODE_ORDER.indexOf(state.viewMode || '2D');
+    state.viewMode = VIEW_MODE_ORDER[(idx + 1) % VIEW_MODE_ORDER.length];
   }
-  if (state.viewMode === '3D' && prev !== '3D') {
+  if (state.viewMode !== prev) {
     state.cam3D.init = false;
+    if (state.viewMode === '3D') state.true3D.initialized = false;
   }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -401,25 +453,49 @@ export function setViewMode(mode = null, announce = false) {
   applyViewModeUI();
   if (announce && state.gameState === 'PLAYING') {
     if (state.viewMode === '3D') {
-      const camDesc = state.cam3DMode === 'FPV' ? 'FIRST-PERSON COCKPIT' : (state.cam3DMode === 'CHASE' ? 'TAIL CHASE' : '3/4 TACTICAL');
-      pushEventToast(`🧊 3D ${camDesc} ACTIVE — [J] CAMERA • [O] 2D MODE`, 'text-fuchsia-300 border-fuchsia-400');
+      pushEventToast('🧊 TRUE 3D MODE: FULL 3D MOVEMENT + MOUSE 3D AIM + L×W×H RADAR • [J] 1ST/3RD • [Y] VIEWS', 'text-cyan-300 border-cyan-400');
+    } else if (state.viewMode === '2D_ULTRA') {
+      pushEventToast('✨ 2D ULTRA MODE: COMBINED 1ST-PERSON + 3/4 + CHASE • [J] CAMERA • [O] TRUE 3D', 'text-purple-300 border-purple-400');
     } else {
-      pushEventToast('📐 2D MODE ENABLED — PRESS [O] TO SWITCH BACK TO 3D', 'text-indigo-300 border-indigo-400');
+      pushEventToast('📐 CLASSIC 2D MODE — PRESS [O] FOR 2D ULTRA OR TRUE 3D', 'text-indigo-300 border-indigo-400');
     }
   }
   return state.viewMode;
 }
 
+export function setTrue3DView(viewId, announce = false) {
+  const key = String(viewId || 'FPV').toUpperCase();
+  if (!TRUE_3D_VIEWS.includes(key)) return state.true3DView;
+  state.true3DView = key;
+  state.cam3D.init = false;
+  applyViewModeUI();
+  if (announce && state.gameState === 'PLAYING' && state.viewMode === '3D') {
+    const meta = TRUE_3D_VIEW_META[key];
+    pushEventToast(`🎥 3D VIEW: ${meta ? meta.label : key}`, 'text-cyan-300 border-cyan-400');
+  }
+  return state.true3DView;
+}
+
+export function cycleTrue3DView(announce = false) {
+  const idx = TRUE_3D_VIEWS.indexOf(state.true3DView || 'FPV');
+  const next = TRUE_3D_VIEWS[(idx + 1) % TRUE_3D_VIEWS.length];
+  return setTrue3DView(next, announce);
+}
+
 export function cycle3DCameraMode(announce = false) {
+  if (state.viewMode === '3D') {
+    const next = state.true3DView === 'FPV' ? 'THIRD' : 'FPV';
+    return setTrue3DView(next, announce);
+  }
   const idx = CAM_3D_MODES.indexOf(state.cam3DMode || 'FPV');
   state.cam3DMode = CAM_3D_MODES[(idx + 1) % CAM_3D_MODES.length];
   state.cam3D.init = false;
   applyViewModeUI();
-  if (announce && state.gameState === 'PLAYING' && state.viewMode === '3D') {
+  if (announce && state.gameState === 'PLAYING' && state.viewMode === '2D_ULTRA') {
     const label = state.cam3DMode === 'FPV'
-      ? 'FIRST-PERSON 3D COCKPIT / BRIDGE CAM'
-      : (state.cam3DMode === 'CHASE' ? '3D TAIL CHASE CAM' : '3D 3/4 TACTICAL CAM');
-    pushEventToast(`🎥 ${label} ACTIVE [J]`, 'text-fuchsia-300 border-fuchsia-400');
+      ? '2D ULTRA FIRST-PERSON COCKPIT'
+      : (state.cam3DMode === 'CHASE' ? '2D ULTRA TAIL CHASE' : '2D ULTRA 3/4 PERSPECTIVE');
+    pushEventToast(`🎥 ${label} ACTIVE [J]`, 'text-purple-300 border-purple-400');
   }
   return state.cam3DMode;
 }
@@ -523,6 +599,10 @@ export function resetEntities() {
   state.match.academyStep = 1;
   state.match.academyDoneTimer = 0;
   state.cam3D.init = false;
+  state.true3D.initialized = false;
+  state.true3D.aimYaw = 0;
+  state.true3D.aimPitch = 0;
+  state.true3D.laserTarget = null;
 }
 
 export function pushEventToast(text, colorClass = 'text-amber-300 border-amber-400') {

@@ -87,7 +87,7 @@
         <button id="btn-menu-graphics" class="btn-retro bg-teal-700 text-white text-xs font-bold px-2.5 py-2 rounded" title="Switch Graphics Quality (1: CLASSIC / 2: HIGH / 3: ULTRA ★ / 4: REALISTIC ✦) [P]">
           GFX: <span id="menu-gfx-label">HIGH</span>
         </button>
-        <button id="btn-menu-view" class="btn-retro bg-indigo-700 text-white text-xs font-bold px-2.5 py-2 rounded" title="Switch between 2D and First-Person 3D Mode [O]">
+        <button id="btn-menu-view" class="btn-retro bg-indigo-700 text-white text-xs font-bold px-2.5 py-2 rounded" title="Switch View Mode: 2D / 2D ULTRA (2.5D+1st) / TRUE 3D (3D Movement &amp; Aim) [O]">
           VIEW: <span id="menu-view-label">2D</span>
         </button>
         <button id="btn-menu-audio" class="btn-retro bg-slate-800 text-emerald-300 text-xs font-bold px-2.5 py-2 rounded">
@@ -311,10 +311,10 @@
         <button id="btn-hud-graphics" class="pixel-panel hover:bg-teal-900/70 border-teal-400 text-[10px] text-teal-200 font-bold px-2 py-1 rounded cursor-pointer" title="Switch Graphics Quality (1: CLASSIC / 2: HIGH / 3: ULTRA ★ / 4: REALISTIC ✦) [P]">
           GFX:2:HIGH
         </button>
-        <button id="btn-hud-view" class="pixel-panel hover:bg-indigo-900/70 border-indigo-400 text-[10px] text-indigo-200 font-bold px-2 py-1 rounded cursor-pointer" title="Switch between 2D and First-Person 3D Mode [O]">
+        <button id="btn-hud-view" class="pixel-panel hover:bg-indigo-900/70 border-indigo-400 text-[10px] text-indigo-200 font-bold px-2 py-1 rounded cursor-pointer" title="Switch View Mode: 2D / 2D ULTRA / TRUE 3D [O]">
           2D [O]
         </button>
-        <button id="btn-hud-cam3d" class="hidden pixel-panel hover:bg-fuchsia-900/70 border-fuchsia-400 text-[10px] text-fuchsia-200 font-bold px-2 py-1 rounded cursor-pointer" title="Cycle 3D Camera (1st-Person Cockpit / Tail Chase / 3/4 Tactical) [J]">
+        <button id="btn-hud-cam3d" class="hidden pixel-panel hover:bg-fuchsia-900/70 border-fuchsia-400 text-[10px] text-fuchsia-200 font-bold px-2 py-1 rounded cursor-pointer" title="Toggle 1st-Person / 3rd-Person (or 2D Ultra Camera) [J]">
           3D:1ST [J]
         </button>
         <button id="btn-hud-steer" class="pixel-panel hover:bg-slate-800 text-[10px] text-sky-300 font-bold px-2 py-1 rounded cursor-pointer" title="Toggle Classic Keyboard vs Mouse-Aim [M]">
@@ -329,6 +329,18 @@
         <button id="btn-hud-menu" class="pixel-panel hover:bg-slate-800 text-[10px] text-rose-300 font-bold px-2 py-1 rounded cursor-pointer">
           MENU [ESC]
         </button>
+      </div>
+
+      <!-- True 3D Specialized Tactical Views Bar (1st / 3rd / Bombing / Reaper Laser / Missile / Periscope / Tank Cannon / Deck) -->
+      <div id="hud-3d-views-bar" class="hidden pixel-panel p-1 rounded flex flex-wrap justify-end gap-1 pointer-events-auto max-w-[380px]" role="group" aria-label="True 3D Tactical Views">
+        <button id="btn-3dv-fpv" class="bg-fuchsia-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded cursor-pointer" title="1st-Person Cockpit / Bridge / Turret [J]">1ST</button>
+        <button id="btn-3dv-third" class="bg-slate-800 text-slate-200 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer" title="3rd-Person 3D Chase View [J]">3RD</button>
+        <button id="btn-3dv-bomb" class="bg-slate-800 text-amber-300 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer" title="3D Bombing Bay CCIP View [Y]">BOMB</button>
+        <button id="btn-3dv-reaper" class="bg-slate-800 text-emerald-300 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer" title="MQ-9 Reaper Laser Targeting Pod View [Y]">REAPER</button>
+        <button id="btn-3dv-missile" class="bg-slate-800 text-orange-300 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer" title="3D Missile Seeker View [Y]">MISSILE</button>
+        <button id="btn-3dv-periscope" class="bg-slate-800 text-cyan-300 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer" title="3D Submarine Periscope View [Y]">SCOPE</button>
+        <button id="btn-3dv-cannon" class="bg-slate-800 text-lime-300 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer" title="3D Tank Cannon Sight View [Y]">CANNON</button>
+        <button id="btn-3dv-deck" class="bg-slate-800 text-sky-300 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer" title="3D Warship / Carrier Deck View [Y]">DECK</button>
       </div>
     </div>
 
@@ -573,9 +585,9 @@
         </div>
 
         <div class="bg-slate-900/90 border border-purple-700/80 p-3 rounded">
-          <div class="font-bold text-purple-300 mb-1">10. First-Person 3D Mode, Graphics Tiers &amp; Combined Arms</div>
+          <div class="font-bold text-purple-300 mb-1">10. 2D, 2D ULTRA &amp; True 3D Mode (3D Movement, Aim &amp; 3D Radar)</div>
           <p class="text-slate-300">
-            Press <b>[O]</b> anytime to switch between <b>2D</b> and <b>First-Person 3D Mode</b> (inside the jet cockpit, tank turret, warship bridge, submarine periscope, or heli cockpit — press <b>[J]</b> to cycle <b>1st-Person / Tail Chase / 3/4</b>!), or <b>[P]</b> for <b>Classic / High / Ultra / Realistic</b> graphics!
+            Press <b>[O]</b> to switch between <b>2D</b>, <b>2D ULTRA</b> (combined 2.5D 3/4 + Chase + 1st-Person), and <b>TRUE 3D</b> (full 3D <b>Length×Width×Height</b> movement, <b>Mouse 3D Aiming</b>, <b>3D Volumetric L×W×H Radar</b>)! In 3D press <b>[J]</b> for <b>1st/3rd Person</b> and <b>[Y]</b> (or HUD buttons) for <b>Bombing, MQ-9 Reaper Laser, Missile, Periscope, Tank Cannon &amp; Deck Views</b>! Press <b>[P]</b> for <b>Classic/High/Ultra/Realistic</b>!
           </p>
         </div>
       </div>

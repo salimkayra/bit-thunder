@@ -16,6 +16,7 @@ import { updateCamera, renderWorld } from './renderer.js';
 import { updateSeaCamera, renderSeaWorld } from './seaRenderer.js';
 import { updateGroundCamera, renderGroundWorld } from './groundRenderer.js';
 import { render3DWorld } from './renderer3d.js';
+import { updateTrue3DWorld, render3DRadarAndRWR } from './world3d.js';
 import { renderModeGrid, updateMenuTextForTheater, renderPlaneCards, renderRadarAndRWR, updateFlightHUD } from './hud.js';
 import { bindInputs } from './input.js';
 
@@ -23,7 +24,7 @@ let lastTimestamp = typeof performance !== 'undefined' && performance.now ? perf
 let initialized = false;
 
 function renderActiveWorld(dt) {
-  if (state.viewMode === '3D') {
+  if (state.viewMode === '2D_ULTRA' || state.viewMode === '3D') {
     render3DWorld(dt);
     return;
   }
@@ -37,7 +38,16 @@ function renderActiveWorld(dt) {
 export function stepFrame(dt) {
   if (!state.isPausedForHelp) {
     state.match.timeSec += dt;
-    if (state.theater === 'SEA') {
+    if (state.viewMode === '3D') {
+      // TRUE 3D MODE: Maintain theater spawns + full 3D movement, 3D mouse aiming, 3D ballistics & 3D LxWxH Radar!
+      if (state.theater === 'SEA') maintainSeaSpawns(dt);
+      else if (state.theater === 'COMBINED') maintainCombinedSpawns(dt);
+      else if (state.theater === 'HELI') maintainHeliSpawns(dt);
+      else if (state.theater === 'GROUND') maintainGroundSpawns(dt);
+      else maintainSquadronSpawns(dt);
+      updateTrue3DWorld(dt);
+      render3DWorld(dt);
+    } else if (state.theater === 'SEA') {
       maintainSeaSpawns(dt);
       updateShips(dt);
       updateDrones(dt);
@@ -99,7 +109,11 @@ export function stepFrame(dt) {
     renderActiveWorld(0);
   }
 
-  renderRadarAndRWR(state.isPausedForHelp ? 0 : dt);
+  if (state.viewMode === '3D') {
+    render3DRadarAndRWR(state.isPausedForHelp ? 0 : dt);
+  } else {
+    renderRadarAndRWR(state.isPausedForHelp ? 0 : dt);
+  }
   updateFlightHUD(state.isPausedForHelp ? 0 : dt);
 }
 
