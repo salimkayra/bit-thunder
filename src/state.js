@@ -28,12 +28,12 @@ export const state = {
   strikeDifficulty: 'NORMAL', // 'EASY' | 'NORMAL' | 'HARD' | 'ACE' for Bomber & Strike missions!
   graphicsQuality: 'HIGH', // 'CLASSIC' (1) | 'HIGH' (2) | 'ULTRA' (3) | 'REALISTIC' (4)
   viewMode: '2D', // '2D' | '3D'
-  cam3DMode: 'TACTICAL', // 'TACTICAL' (3/4 perspective) | 'CHASE' (behind-tail chase cam)
+  cam3DMode: 'FPV', // 'FPV' (First-Person Cockpit/Bridge/Gunner) | 'CHASE' (Tail Chase) | 'TACTICAL' (3/4 View)
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
   cam: { x: WORLD_W / 2, y: BASE_Y - 950, targetX: WORLD_W / 2, targetY: BASE_Y - 950, shake: 0 },
-  cam3D: { x: WORLD_W / 2, y: -(BASE_Y - 950), z: -760, tx: WORLD_W / 2, ty: -(BASE_Y - 950), tz: 0, init: false },
+  cam3D: { x: WORLD_W / 2, y: -(BASE_Y - 950), z: -760, tx: WORLD_W / 2, ty: -(BASE_Y - 950), tz: 0, roll: 0, init: false },
 
   planes: [],
   ships: [],
@@ -344,28 +344,30 @@ export function setGraphicsQuality(qualityId = null, announce = false) {
 }
 
 export const VIEW_MODE_ORDER = ['2D', '3D'];
-export const CAM_3D_MODES = ['TACTICAL', 'CHASE'];
+export const CAM_3D_MODES = ['FPV', 'CHASE', 'TACTICAL'];
 
 export function applyViewModeUI() {
   const is3D = state.viewMode === '3D';
-  const camTag = state.cam3DMode === 'CHASE' ? 'CHASE' : '3/4';
+  const camTag = state.cam3DMode === 'FPV' ? '1ST' : (state.cam3DMode === 'CHASE' ? 'CHASE' : '3/4');
   if (typeof document !== 'undefined') {
     if (document.body && document.body.classList) {
       if (is3D) document.body.classList.add('view-mode-3d');
       else document.body.classList.remove('view-mode-3d');
+      if (is3D && state.cam3DMode === 'FPV') document.body.classList.add('view-3d-fpv');
+      else document.body.classList.remove('view-3d-fpv');
     }
     const menuBtn = document.getElementById('btn-menu-view');
     const menuLbl = document.getElementById('menu-view-label');
     const hudBtn = document.getElementById('btn-hud-view');
     const cam3dBtn = document.getElementById('btn-hud-cam3d');
-    if (menuLbl) menuLbl.textContent = is3D ? '3D ◆' : '2D';
+    if (menuLbl) menuLbl.textContent = is3D ? '3D 1ST ◆' : '2D';
     if (menuBtn) {
       menuBtn.className = is3D
         ? 'btn-retro bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-white text-xs font-extrabold px-2.5 py-2 rounded'
         : 'btn-retro bg-indigo-700 text-white text-xs font-bold px-2.5 py-2 rounded';
       menuBtn.title = is3D
-        ? '3D Perspective Mode Active — Click or press [O] to return to 2D Mode (Press [J] for 3D Camera Angle)'
-        : '2D Classic Side Mode — Click or press [O] to switch to 3D Mode';
+        ? 'First-Person 3D Mode Active — Click or press [O] to return to 2D (Press [J] to cycle 1st-Person / Chase / 3/4)'
+        : '2D Classic Side Mode — Click or press [O] to switch to First-Person 3D Mode';
     }
     if (hudBtn) {
       hudBtn.textContent = is3D ? '3D ◆ [O]' : '2D [O]';
@@ -399,8 +401,8 @@ export function setViewMode(mode = null, announce = false) {
   applyViewModeUI();
   if (announce && state.gameState === 'PLAYING') {
     if (state.viewMode === '3D') {
-      const camDesc = state.cam3DMode === 'CHASE' ? 'TAIL CHASE' : '3/4 TACTICAL';
-      pushEventToast(`🧊 3D MODE ENABLED (${camDesc}) — PRESS [J] FOR CAMERA • [O] FOR 2D`, 'text-fuchsia-300 border-fuchsia-400');
+      const camDesc = state.cam3DMode === 'FPV' ? 'FIRST-PERSON COCKPIT' : (state.cam3DMode === 'CHASE' ? 'TAIL CHASE' : '3/4 TACTICAL');
+      pushEventToast(`🧊 3D ${camDesc} ACTIVE — [J] CAMERA • [O] 2D MODE`, 'text-fuchsia-300 border-fuchsia-400');
     } else {
       pushEventToast('📐 2D MODE ENABLED — PRESS [O] TO SWITCH BACK TO 3D', 'text-indigo-300 border-indigo-400');
     }
@@ -409,11 +411,14 @@ export function setViewMode(mode = null, announce = false) {
 }
 
 export function cycle3DCameraMode(announce = false) {
-  const idx = CAM_3D_MODES.indexOf(state.cam3DMode || 'TACTICAL');
+  const idx = CAM_3D_MODES.indexOf(state.cam3DMode || 'FPV');
   state.cam3DMode = CAM_3D_MODES[(idx + 1) % CAM_3D_MODES.length];
+  state.cam3D.init = false;
   applyViewModeUI();
   if (announce && state.gameState === 'PLAYING' && state.viewMode === '3D') {
-    const label = state.cam3DMode === 'CHASE' ? '3D TAIL CHASE CAM' : '3D 3/4 TACTICAL CAM';
+    const label = state.cam3DMode === 'FPV'
+      ? 'FIRST-PERSON 3D COCKPIT / BRIDGE CAM'
+      : (state.cam3DMode === 'CHASE' ? '3D TAIL CHASE CAM' : '3D 3/4 TACTICAL CAM');
     pushEventToast(`🎥 ${label} ACTIVE [J]`, 'text-fuchsia-300 border-fuchsia-400');
   }
   return state.cam3DMode;

@@ -368,6 +368,7 @@ function makeCtx2d() {{
     fill() {{ this.calls.push(['fill']); }}, stroke() {{ this.calls.push(['stroke']); }}, fillRect(x, y, w, h) {{ this.calls.push(['fillRect', this.fillStyle, x, y, w, h]); }}, strokeRect() {{}}, clearRect() {{}},
     fillText(txt, x, y) {{ this.calls.push(['fillText', txt, x, y]); }},
     rect() {{}},
+    clip() {{}},
     drawImage() {{ this.calls.push(['drawImage']); }},
     setLineDash(dash) {{ this.calls.push(['setLineDash', dash]); }},
     createLinearGradient() {{ this.calls.push(['linearGrad']); return {{ addColorStop() {{}} }}; }},
@@ -3238,7 +3239,7 @@ const initHudLbl = document.getElementById('btn-hud-view').textContent;
 const initCamHidden = document.getElementById('btn-hud-cam3d').classList.contains('hidden');
 const initBody3D = document.body.classList.contains('view-mode-3d');
 
-// 2. Press [O] to switch to 3D mode
+// 2. Press [O] to switch straight into FIRST-PERSON 3D mode!
 handleKeyDown({ code: 'KeyO', repeat: false });
 const afterO1Mode = state.viewMode;
 const afterO1MenuLbl = document.getElementById('menu-view-label').textContent;
@@ -3246,24 +3247,45 @@ const afterO1HudLbl = document.getElementById('btn-hud-view').textContent;
 const afterO1CamHidden = document.getElementById('btn-hud-cam3d').classList.contains('hidden');
 const afterO1CamLbl = document.getElementById('btn-hud-cam3d').textContent;
 const afterO1Body3D = document.body.classList.contains('view-mode-3d');
+const afterO1BodyFpv = document.body.classList.contains('view-3d-fpv');
 
-// 3. Render AIR in 3D TACTICAL vs 3D CHASE via [J] and verify true 3D perspective depth scaling & camera shift
+// 3. Render AIR in FIRST-PERSON 3D (FPV): verify camera sits INSIDE cockpit looking straight forward, zero gimbal lock at 90 deg vertical climb, & cockpit HUD draws!
 setTheater('AIR');
 startActiveMission();
-stepFrame(0.016);
-const camTactical = get3DCameraState();
 const pp = state.playerPlane;
-const projNear = project3DPoint(pp.x, pp.y, -100);
-const projMid = project3DPoint(pp.x, pp.y, 0);
-const projFar = project3DPoint(pp.x, pp.y, 400);
+pp.angle = 0;
+pp.upright = 1;
+state.skyCtx.calls.length = 0;
+stepFrame(0.016);
+const camFpv = get3DCameraState();
+const fpvAirTexts = state.skyCtx.calls.filter((c) => c[0] === 'fillText').map((c) => c[1]);
+const projNear = project3DPoint(pp.x + 250, pp.y, 0);
+const projFar = project3DPoint(pp.x + 1200, pp.y, 0);
 
+// Test vertical 90-degree climb (must remain finite with zero NaN / gimbal lock!)
+pp.angle = -Math.PI / 2;
+stepFrame(0.016);
+const camVertical = get3DCameraState();
+const verticalFinite = Number.isFinite(camVertical.fx) && Number.isFinite(camVertical.uy) && Number.isFinite(camVertical.rz);
+pp.angle = 0;
+
+// 4. Press [J] twice to cycle FPV -> CHASE -> TACTICAL -> FPV
 handleKeyDown({ code: 'KeyJ', repeat: false });
-const camModeAfterJ = state.cam3DMode;
-const camLblAfterJ = document.getElementById('btn-hud-cam3d').textContent;
-for (let i = 0; i < 20; i++) stepFrame(0.05);
+const camModeAfterJ1 = state.cam3DMode;
+const camLblAfterJ1 = document.getElementById('btn-hud-cam3d').textContent;
+stepFrame(0.016);
 const camChase = get3DCameraState();
 
-// 4. Verify switching back to 2D via [O] mid-battle keeps player alive & returns cleanly to 2D
+handleKeyDown({ code: 'KeyJ', repeat: false });
+const camModeAfterJ2 = state.cam3DMode;
+const camLblAfterJ2 = document.getElementById('btn-hud-cam3d').textContent;
+stepFrame(0.016);
+const camTactical = get3DCameraState();
+
+handleKeyDown({ code: 'KeyJ', repeat: false });
+const camModeAfterJ3Wrap = state.cam3DMode;
+
+// 5. Verify switching back to 2D via [O] mid-battle keeps player alive & returns cleanly to 2D
 handleKeyDown({ code: 'KeyO', repeat: false });
 const afterO2Mode = state.viewMode;
 const afterO2CamHidden = document.getElementById('btn-hud-cam3d').classList.contains('hidden');
@@ -3271,9 +3293,10 @@ const afterO2Body3D = document.body.classList.contains('view-mode-3d');
 const playerStillAlive = Boolean(state.playerPlane && state.playerPlane.alive);
 stepFrame(0.016);
 
-// 5. Switch back to 3D and render ALL 5 theaters (AIR, SEA incl. Suborbital/Carrier/Sub, GROUND incl. HIMARS, HELI, COMBINED) + ALL 4 GFX tiers!
+// 6. Switch back to FIRST-PERSON 3D and verify ALL 5 theaters + dedicated vehicle cockpits (Plane, Ship Bridge, Sub Periscope, Tank Gunner, HIMARS Cab, Heli Cockpit, Suborbital) + ALL 4 GFX tiers!
 setViewMode('3D');
 const theaterPolys = {};
+const cockpitTexts = {};
 for (const [th, modeId] of [
   ['AIR', 'dogfight'],
   ['SEA', 'sea_dogfight'],
@@ -3283,11 +3306,8 @@ for (const [th, modeId] of [
 ]) {
   setTheater(th);
   state.selectedMode = modeId;
-  if (th === 'GROUND') state.selectedTankId = 'himars';
+  if (th === 'GROUND') state.selectedTankId = 'abrams';
   startActiveMission();
-  if (th === 'SEA' && state.playerShip) {
-    fireSuborbitalMissile(state.playerShip);
-  }
   state.particles.push({ x: state.cam.x, y: state.cam.y, vx: 0, vy: 0, size: 12, color: '#fb923c', life: 0.9, maxLife: 1.0 });
   state.skyCtx.calls.length = 0;
   stepFrame(0.016);
@@ -3295,9 +3315,31 @@ for (const [th, modeId] of [
     fills: state.skyCtx.calls.filter((c) => c[0] === 'fill').length,
     total: state.skyCtx.calls.length
   };
+  cockpitTexts[th] = state.skyCtx.calls.filter((c) => c[0] === 'fillText').map((c) => c[1]).join(' | ');
 }
 
-// Verify all 4 graphics tiers render cleanly in 3D mode (including REALISTIC!)
+// Verify HIMARS Cab + Submerged Submarine Periscope + Suborbital Nose-Cam in First-Person 3D!
+setTheater('GROUND');
+state.selectedMode = 'ground_duel';
+state.selectedTankId = 'himars';
+startActiveMission();
+state.skyCtx.calls.length = 0;
+stepFrame(0.016);
+const himarsCabText = state.skyCtx.calls.filter((c) => c[0] === 'fillText').map((c) => c[1]).join(' | ');
+
+setTheater('SEA');
+state.selectedMode = 'sea_dogfight';
+state.selectedShipId = 'ohio';
+startActiveMission();
+state.playerShip.isSubmerged = true;
+state.playerShip.depth = 65;
+state.skyCtx.calls.length = 0;
+stepFrame(0.016);
+const subPeriscopeText = state.skyCtx.calls.filter((c) => c[0] === 'fillText').map((c) => c[1]).join(' | ');
+fireSuborbitalMissile(state.playerShip);
+stepFrame(0.016);
+
+// Verify all 4 graphics tiers render cleanly in First-Person 3D mode (including REALISTIC!)
 const rendered3DTiers = [];
 for (const q of GRAPHICS_QUALITY_ORDER) {
   setGraphicsQuality(q);
@@ -3305,7 +3347,6 @@ for (const q of GRAPHICS_QUALITY_ORDER) {
   rendered3DTiers.push(q);
 }
 
-// Verify paused-for-help also renders cleanly in 3D
 state.isPausedForHelp = true;
 stepFrame(0.016);
 state.isPausedForHelp = false;
@@ -3322,18 +3363,28 @@ console.log(JSON.stringify({
   afterO1CamHidden,
   afterO1CamLbl,
   afterO1Body3D,
+  afterO1BodyFpv,
+  camFpv,
+  playerX: pp.x,
+  fpvAirTexts: fpvAirTexts.join(' | '),
   projNear,
-  projMid,
   projFar,
-  camModeAfterJ,
-  camLblAfterJ,
+  verticalFinite,
+  camModeAfterJ1,
+  camLblAfterJ1,
+  camChaseX: camChase.cx,
+  camModeAfterJ2,
+  camLblAfterJ2,
   camTacticalZ: camTactical.cz,
-  camChaseZ: camChase.cz,
+  camModeAfterJ3Wrap,
   afterO2Mode,
   afterO2CamHidden,
   afterO2Body3D,
   playerStillAlive,
   theaterPolys,
+  cockpitTexts,
+  himarsCabText,
+  subPeriscopeText,
   rendered3DTiers,
 }));
 """
@@ -3344,24 +3395,35 @@ console.log(JSON.stringify({
         self.assertTrue(result["initCamHidden"])
         self.assertFalse(result["initBody3D"])
 
+        # Switching to 3D enters FIRST-PERSON (FPV) by default!
         self.assertEqual(result["afterO1Mode"], "3D")
-        self.assertEqual(result["afterO1MenuLbl"], "3D ◆")
+        self.assertEqual(result["afterO1MenuLbl"], "3D 1ST ◆")
         self.assertEqual(result["afterO1HudLbl"], "3D ◆ [O]")
         self.assertFalse(result["afterO1CamHidden"])
-        self.assertEqual(result["afterO1CamLbl"], "3D:3/4 [J]")
+        self.assertEqual(result["afterO1CamLbl"], "3D:1ST [J]")
         self.assertTrue(result["afterO1Body3D"])
+        self.assertTrue(result["afterO1BodyFpv"])
 
-        # True 3D perspective foreshortening: closer points project larger than farther points
+        # First-Person camera sits INSIDE the cockpit (z≈0, x≈playerX) looking straight forward along nose (+X)!
+        self.assertEqual(result["camFpv"]["mode"], "FPV")
+        self.assertLess(abs(result["camFpv"]["cz"]), 5.0)
+        self.assertLess(abs(result["camFpv"]["cx"] - result["playerX"]), 40.0)
+        self.assertGreater(abs(result["camFpv"]["fx"]), 0.9)
+        self.assertIn("HDG", result["fpvAirTexts"])
+        self.assertTrue(result["verticalFinite"])
+
+        # True 3D perspective foreshortening straight downrange: closer target projects larger than distant target
         self.assertTrue(result["projNear"]["visible"])
-        self.assertTrue(result["projMid"]["visible"])
         self.assertTrue(result["projFar"]["visible"])
-        self.assertGreater(result["projNear"]["scale"], result["projMid"]["scale"])
-        self.assertGreater(result["projMid"]["scale"], result["projFar"]["scale"])
+        self.assertGreater(result["projNear"]["scale"], result["projFar"]["scale"])
 
-        # [J] switches from 3/4 TACTICAL to tighter CHASE camera (smaller |cz|)
-        self.assertEqual(result["camModeAfterJ"], "CHASE")
-        self.assertEqual(result["camLblAfterJ"], "3D:CHASE [J]")
-        self.assertGreater(result["camChaseZ"], result["camTacticalZ"])
+        # [J] cycles cleanly: FPV -> CHASE -> TACTICAL -> FPV
+        self.assertEqual(result["camModeAfterJ1"], "CHASE")
+        self.assertEqual(result["camLblAfterJ1"], "3D:CHASE [J]")
+        self.assertEqual(result["camModeAfterJ2"], "TACTICAL")
+        self.assertEqual(result["camLblAfterJ2"], "3D:3/4 [J]")
+        self.assertLess(result["camTacticalZ"], -400)
+        self.assertEqual(result["camModeAfterJ3Wrap"], "FPV")
 
         # Pressing [O] switches seamlessly back to 2D mid-battle
         self.assertEqual(result["afterO2Mode"], "2D")
@@ -3369,9 +3431,14 @@ console.log(JSON.stringify({
         self.assertFalse(result["afterO2Body3D"])
         self.assertTrue(result["playerStillAlive"])
 
-        # All 5 theaters draw rich 3D polygons & all 4 graphics tiers render cleanly in 3D!
+        # All 5 theaters draw rich 3D meshes + dedicated First-Person cockpits/bridges/optics!
         for th in ("AIR", "SEA", "GROUND", "HELI", "COMBINED"):
-            self.assertGreater(result["theaterPolys"][th]["fills"], 25, msg=f"3D {th} should render shaded 3D meshes")
+            self.assertGreater(result["theaterPolys"][th]["fills"], 25, msg=f"First-Person 3D {th} should render shaded 3D meshes")
+        self.assertIn("BRIDGE", result["cockpitTexts"]["SEA"])
+        self.assertIn("GUNNER OPTIC", result["cockpitTexts"]["GROUND"])
+        self.assertIn("IHADSS", result["cockpitTexts"]["HELI"])
+        self.assertIn("M142 HIMARS CAB", result["himarsCabText"])
+        self.assertIn("PERISCOPE", result["subPeriscopeText"])
         self.assertEqual(result["rendered3DTiers"], ["CLASSIC", "HIGH", "ULTRA", "REALISTIC"])
 
 

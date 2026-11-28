@@ -505,7 +505,7 @@ export function handleKeyDown(e) {
   }
   if (code === 'KeyJ' && state.viewMode === '3D') {
     const camMode = cycle3DCameraMode(true);
-    audio.beep(camMode === 'CHASE' ? 860 : 720, 0.06, 0.04, 'square');
+    audio.beep(camMode === 'FPV' ? 1040 : (camMode === 'CHASE' ? 860 : 720), 0.06, 0.04, 'square');
     return;
   }
   if (code === 'KeyK' && (state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') && state.gameState === 'PLAYING') {
@@ -717,7 +717,7 @@ export function bindInputs() {
     btnHudCam3D.addEventListener('click', () => {
       audio.init();
       const camMode = cycle3DCameraMode(true);
-      audio.beep(camMode === 'CHASE' ? 860 : 720, 0.06, 0.04, 'square');
+      audio.beep(camMode === 'FPV' ? 1040 : (camMode === 'CHASE' ? 860 : 720), 0.06, 0.04, 'square');
     });
   }
 
