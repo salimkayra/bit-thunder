@@ -1,0 +1,262 @@
+// Ground theater constants, rough multi-ridge terrain heightmap, 4 playable tanks, and ground target specs.
+import { WORLD_W, BASE_Y, clamp } from './constants.js';
+
+export const GROUND_BASE_Y = BASE_Y;
+export const GROUND_RED_BASE_Y = BASE_Y - 60;
+
+export const GROUND_BLUE_BASE = {
+  team: 'blue',
+  x1: 480,
+  x2: 1280,
+  y: GROUND_BASE_Y,
+  hangarX: 370,
+  radarX: 270,
+  sockX: 1300,
+  dir: 1
+};
+
+export const GROUND_RED_BASE = {
+  team: 'red',
+  x1: 13650,
+  x2: 15550,
+  y: GROUND_RED_BASE_Y,
+  centerX: 14600
+};
+
+export const TANK_FFA_CALLSIGNS = [
+  'IRON-1', 'PANZER', 'SABOT', 'ANVIL', 'RHINO', 'MAMBA', 'GOLIATH', 'BASTION'
+];
+
+export const TANK_PALETTES = {
+  blue:    { O: '#091526', B: '#3b82f6', L: '#93c5fd', D: '#1d4ed8', T: '#334155', W: '#94a3b8', Y: '#facc15', R: '#38bdf8' },
+  red:     { O: '#24080e', B: '#e11d48', L: '#fda4af', D: '#881337', T: '#334155', W: '#94a3b8', Y: '#fde047', R: '#fb7185' },
+  drone:   { O: '#1f160d', B: '#f97316', L: '#fed7aa', D: '#9a3412', T: '#44403c', W: '#a8a29e', Y: '#fef08a', R: '#fb923c' },
+  emerald: { O: '#052e16', B: '#10b981', L: '#a7f3d0', D: '#047857', T: '#334155', W: '#94a3b8', Y: '#fef08a', R: '#34d399' },
+  purple:  { O: '#2e1065', B: '#a855f7', L: '#e9d5ff', D: '#6b21a8', T: '#334155', W: '#94a3b8', Y: '#facc15', R: '#c084fc' },
+  gold:    { O: '#271c04', B: '#eab308', L: '#fef08a', D: '#a16207', T: '#44403c', W: '#f8fafc', Y: '#f97316', R: '#38bdf8' },
+  cyan:    { O: '#083344', B: '#06b6d4', L: '#cffafe', D: '#0e7490', T: '#334155', W: '#94a3b8', Y: '#fb7185', R: '#22d3ee' }
+};
+
+// Rough multi-ridge battlefield terrain heightmap (hills, craters, ridges, valleys & flat staging plateaus)
+export const groundTerrainHeights = new Float32Array(WORLD_W + 1);
+
+export function buildGroundTerrainProfile() {
+  for (let x = 0; x <= WORLD_W; x++) {
+    let h = GROUND_BASE_Y;
+    if (x <= 1500) {
+      h = GROUND_BASE_Y;
+    } else if (x < 13500) {
+      const t = (x - 1500) / (13500 - 1500);
+      const env = Math.sin(t * Math.PI);
+      const majorRidges = -Math.pow(Math.sin(t * Math.PI * 5.0), 2) * 340 * env;
+      const steepHills = Math.sin(t * Math.PI * 11.0) * 115 * env;
+      const roughBumps = Math.sin(t * Math.PI * 29.0) * 38 * env + Math.cos(t * Math.PI * 61.0) * 16 * env;
+      const baseRise = t * (GROUND_RED_BASE_Y - GROUND_BASE_Y);
+      h = GROUND_BASE_Y + baseRise + majorRidges + steepHills + roughBumps;
+    } else {
+      h = GROUND_RED_BASE_Y;
+    }
+
+    if (x > 1500 && x < 13500) {
+      h = Math.round(h / 3) * 3;
+    }
+    groundTerrainHeights[x] = h;
+  }
+}
+buildGroundTerrainProfile();
+
+export function getGroundTerrainY(x) {
+  const cx = clamp(x, 0, WORLD_W);
+  const i = Math.floor(cx);
+  const frac = cx - i;
+  const h0 = groundTerrainHeights[i];
+  const h1 = groundTerrainHeights[Math.min(WORLD_W, i + 1)];
+  return h0 + (h1 - h0) * frac;
+}
+
+export function getGroundSlope(x, span = 22) {
+  const y1 = getGroundTerrainY(x - span);
+  const y2 = getGroundTerrainY(x + span);
+  return Math.atan2(y2 - y1, span * 2);
+}
+
+export function hasGroundLineOfSight(x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 24) return true;
+  const steps = Math.ceil(dist / 26);
+  for (let s = 1; s < steps; s++) {
+    const t = s / steps;
+    const px = x1 + dx * t;
+    const py = y1 + dy * t;
+    if (py > getGroundTerrainY(px) - 2) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// 4 Playable Pixel Tanks (28x12 pixel art, facing right)
+export const TANK_DEFS = [
+  {
+    id: 'abrams',
+    name: 'M1A2 ABRAMS',
+    code: 'M1',
+    role: 'MAIN BATTLE TANK',
+    avionicsNote: 'PD RADAR (10.5km) • 120mm HE-MP • 2x TOW ATGM • 18x FLARES',
+    radarModes: ['SRC', 'ACM', 'PD', 'OFF'],
+    hasPD: true,
+    maxRadarM: 10500,
+    maxSpeed: 132,
+    accel: 125,
+    hpMax: 290,
+    shellMax: 90,
+    shellDmg: 62,
+    shellSplash: 70,
+    shellSpeed: 780,
+    shellBurst: 1,
+    shellCooldown: 1.05,
+    mgMax: 700,
+    mgCooldown: 0.075,
+    atgmMax: 2,
+    cmMax: 18,
+    hullW: 78,
+    hullH: 34,
+    art: [
+      '...........ORRO.............',
+      '.........OOLLLLOO...........',
+      '.......OOBBBBBBBBO..........',
+      '......OOBBBBBBBBBBOO........',
+      '.....OOBBBYYBBBBBBBBO.......',
+      '...OOBBBBBBBBBBBBBBBBBBOO...',
+      '.OOBBBBBBBBBBBBBBBBBBBBBBO..',
+      '.ODDDDDDDDDDDDDDDDDDDDDDDO..',
+      '.OTTTTTTTTTTTTTTTTTTTTTTTO..',
+      '.OTWWTTWWTTWWTTWWTTWWTTWTO..',
+      '..OTTTTTTTTTTTTTTTTTTTTTO...',
+      '...OOOOOOOOOOOOOOOOOOOOO....'
+    ]
+  },
+  {
+    id: 't90m',
+    name: 'T-90M PRORYV',
+    code: '90',
+    role: 'ASSAULT ERA MBT',
+    avionicsNote: 'BATTLEFIELD RADAR (9.2km) • 125mm HEAVY HE • 2x KORNET ATGM • 20x FLARES',
+    radarModes: ['SRC', 'ACM', 'OFF'],
+    hasPD: false,
+    maxRadarM: 9200,
+    maxSpeed: 122,
+    accel: 118,
+    hpMax: 330,
+    shellMax: 85,
+    shellDmg: 72,
+    shellSplash: 78,
+    shellSpeed: 790,
+    shellBurst: 1,
+    shellCooldown: 1.2,
+    mgMax: 650,
+    mgCooldown: 0.08,
+    atgmMax: 2,
+    cmMax: 20,
+    hullW: 76,
+    hullH: 34,
+    art: [
+      '............OO..............',
+      '..........ORRRRO............',
+      '........OOBBBBBBOO..........',
+      '.......OBBYYYYBBBBO.........',
+      '......OBBBBBBBBBBBBO........',
+      '..OOOBBBBBBBBBBBBBBBBBBOO...',
+      '.OBBBBBBBBBBBBBBBBBBBBBBBBO.',
+      '.ODDDDDDDDDDDDDDDDDDDDDDDDO.',
+      '.OTTTTTTTTTTTTTTTTTTTTTTTTO.',
+      '.OTWWTTWWTTWWTTWWTTWWTTWWTO.',
+      '..OTTTTTTTTTTTTTTTTTTTTTTO..',
+      '...OOOOOOOOOOOOOOOOOOOOOO...'
+    ]
+  },
+  {
+    id: 'leopard',
+    name: 'LEO-2A7V',
+    code: 'L2',
+    role: 'LONG-RANGE SNIPER MBT',
+    avionicsNote: 'LONG PD RADAR (12.5km) • 120mm L/55 HYPER-HE • 1x SPIKE ATGM • 16x FLARES',
+    radarModes: ['SRC', 'ACM', 'PD', 'OFF'],
+    hasPD: true,
+    maxRadarM: 12500,
+    maxSpeed: 138,
+    accel: 132,
+    hpMax: 275,
+    shellMax: 85,
+    shellDmg: 78,
+    shellSplash: 66,
+    shellSpeed: 890,
+    shellBurst: 1,
+    shellCooldown: 1.15,
+    mgMax: 600,
+    mgCooldown: 0.08,
+    atgmMax: 1,
+    cmMax: 16,
+    hullW: 80,
+    hullH: 34,
+    art: [
+      '..........ORRO..............',
+      '........OOLLLLOOO...........',
+      '.......OOBBBBBBBBOO.........',
+      '......OOBBYYYYBBBBBO........',
+      '.....OOBBBBBBBBBBBBBO.......',
+      '..OOBBBBBBBBBBBBBBBBBBBBOO..',
+      '.OOBBBBBBBBBBBBBBBBBBBBBBBO.',
+      '.ODDDDDDDDDDDDDDDDDDDDDDDDO.',
+      '.OTTTTTTTTTTTTTTTTTTTTTTTTO.',
+      '.OTWWTTWWTTWWTTWWTTWWTTWWTO.',
+      '..OTTTTTTTTTTTTTTTTTTTTTTO..',
+      '...OOOOOOOOOOOOOOOOOOOOOO...'
+    ]
+  },
+  {
+    id: 'bradley',
+    name: 'M3A4 BRADLEY',
+    code: 'BR',
+    role: 'FAST ATGM RECON IFV',
+    avionicsNote: 'RECON PD RADAR (11.2km) • 2x 30mm HE BURST • 2x TOW ATGM • 24x FLARES',
+    radarModes: ['SRC', 'ACM', 'PD', 'OFF'],
+    hasPD: true,
+    maxRadarM: 11200,
+    maxSpeed: 174,
+    accel: 165,
+    hpMax: 220,
+    shellMax: 160,
+    shellDmg: 30,
+    shellSplash: 50,
+    shellSpeed: 760,
+    shellBurst: 2,
+    shellCooldown: 0.56,
+    mgMax: 900,
+    mgCooldown: 0.06,
+    atgmMax: 2,
+    cmMax: 24,
+    hullW: 70,
+    hullH: 34,
+    art: [
+      '..........OO................',
+      '.........ORRO...............',
+      '........OBBBBO..............',
+      '.......OOBYYBBO.............',
+      '....OOOBBBBBBBBOOO..........',
+      '..OOBBBBBBBBBBBBBBBBOO......',
+      '.OOBBBBBBBBBBBBBBBBBBBBO....',
+      '.ODDDDDDDDDDDDDDDDDDDDDDO...',
+      '.OTTTTTTTTTTTTTTTTTTTTTTO...',
+      '.OTWWTTWWTTWWTTWWTTWWTTTO...',
+      '..OTTTTTTTTTTTTTTTTTTTTO....',
+      '...OOOOOOOOOOOOOOOOOOOO.....'
+    ]
+  }
+];
+
+export function getTankDef(id) {
+  return TANK_DEFS.find((d) => d.id === id) || TANK_DEFS[0];
+}

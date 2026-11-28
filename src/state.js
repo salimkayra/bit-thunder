@@ -15,11 +15,12 @@ export const state = {
 
   gameState: 'MENU', // 'MENU' | 'PLAYING' | 'GAMEOVER'
   isPausedForHelp: false,
-  theater: 'AIR', // 'AIR' | 'SEA'
-  selectedMode: 'dogfight', // Air: dogfight|ffa|overpowered|duel|survival|academy; Sea: sea_bomber|sea_dogfight|sea_duel|sea_ffa|sea_overpowered|sea_academy
+  theater: 'AIR', // 'AIR' | 'SEA' | 'GROUND'
+  selectedMode: 'dogfight',
   selectedPlaneId: 'sabre',
   selectedShipId: 'arleigh',
   selectedBomberId: 'intruder',
+  selectedTankId: 'abrams',
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
@@ -27,6 +28,8 @@ export const state = {
 
   planes: [],
   ships: [],
+  tanks: [],
+  groundTargets: [],
   pilots: [],
   bullets: [],
   shells: [],
@@ -56,6 +59,7 @@ export const state = {
 
   playerPlane: null,
   playerShip: null,
+  playerTank: null,
   playerPilot: null,
 
   keys: {},
@@ -105,6 +109,8 @@ export function resizeCanvases() {
 export function resetEntities() {
   state.planes = [];
   state.ships = [];
+  state.tanks = [];
+  state.groundTargets = [];
   state.pilots = [];
   state.bullets = [];
   state.shells = [];
@@ -115,6 +121,7 @@ export function resetEntities() {
   state.particles = [];
   state.playerPlane = null;
   state.playerShip = null;
+  state.playerTank = null;
   state.playerPilot = null;
   state.match.blueScore = 0;
   state.match.redScore = 0;
