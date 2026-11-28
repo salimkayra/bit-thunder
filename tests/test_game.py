@@ -786,6 +786,60 @@ console.log(JSON.stringify({
         self.assertEqual(result["academyStep"], 1)
         self.assertTrue(result["academyTargetRespawned"])
 
+    def test_predictive_ballistic_fire_control_calculator(self) -> None:
+        result = run_node_module_test(
+            """
+const { solvePredictiveBallisticAim } = await mod('src/ballistics.js');
+
+const muzzleX = 2000;
+const muzzleY = 3130;
+const speed = 820;
+const gravity = 240;
+
+// Stationary target vs receding target vs approaching target
+const stationary = solvePredictiveBallisticAim({
+  muzzleX, muzzleY, targetX: 4000, targetY: 3148, targetVx: 0, speed, gravity, currentElevRad: 0.2, shooterFacing: 1
+});
+const receding = solvePredictiveBallisticAim({
+  muzzleX, muzzleY, targetX: 4000, targetY: 3148, targetVx: 110, speed, gravity, currentElevRad: 0.2, shooterFacing: 1
+});
+const approaching = solvePredictiveBallisticAim({
+  muzzleX, muzzleY, targetX: 4000, targetY: 3148, targetVx: -110, speed, gravity, currentElevRad: 0.2, shooterFacing: 1
+});
+
+// Verify projectile launched at receding.aimAngle actually lands on moving target position!
+let x = muzzleX;
+let y = muzzleY;
+let vx = Math.cos(receding.aimAngle) * speed;
+let vy = Math.sin(receding.aimAngle) * speed;
+let tx = 4000;
+const dt = 0.005;
+for (let step = 0; step < 2000; step++) {
+  vy += gravity * dt;
+  x += vx * dt;
+  y += vy * dt;
+  tx += 110 * dt;
+  if (y >= 3148 && step > 10) break;
+}
+
+console.log(JSON.stringify({
+  stationaryElev: stationary.elevDeg,
+  recedingElev: receding.elevDeg,
+  approachingElev: approaching.elevDeg,
+  recedingLeadAhead: receding.leadX > 4000,
+  approachingLeadCloser: approaching.leadX < 4000,
+  impactMissPx: Math.abs(x - tx),
+  cueHasElev: receding.cueText.includes('EL '),
+}));
+"""
+        )
+        self.assertGreater(result["recedingElev"], result["stationaryElev"])
+        self.assertLess(result["approachingElev"], result["stationaryElev"])
+        self.assertTrue(result["recedingLeadAhead"])
+        self.assertTrue(result["approachingLeadCloser"])
+        self.assertLess(result["impactMissPx"], 25)
+        self.assertTrue(result["cueHasElev"])
+
 
 if __name__ == "__main__":
     unittest.main()

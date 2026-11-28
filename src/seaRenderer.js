@@ -11,6 +11,7 @@ import {
   computeBallisticSplashX,
   computeBombImpactX
 } from './seaEntities.js';
+import { solvePredictiveBallisticAim } from './ballistics.js';
 import { drawWorldAvionicsReticles } from './renderer.js';
 
 export function updateSeaCamera(dt) {
@@ -147,7 +148,7 @@ export function drawShipBallisticReticle(skyCtx, s, viewX, viewY) {
     skyCtx.stroke();
   }
 
-  // Green CRT STT Radar Lock Box on Locked Ship/Target
+  // Green CRT STT Radar Lock Box + Predictive Ballistic Fire-Control Solution!
   if (s.radarTarget && s.radarTarget.alive) {
     const rt = s.radarTarget;
     const distM = Math.hypot(rt.x - s.x, rt.y - s.y) * PX_TO_M;
@@ -155,10 +156,58 @@ export function drawShipBallisticReticle(skyCtx, s, viewX, viewY) {
     skyCtx.strokeStyle = '#4ade80';
     skyCtx.lineWidth = 2;
     skyCtx.strokeRect(Math.round(rt.x - boxW), Math.round(rt.y - 46), boxW * 2, 54);
+
+    const fcc = solvePredictiveBallisticAim({
+      muzzleX,
+      muzzleY,
+      shooterVx: s.vx,
+      vxCarry: 0.25,
+      targetX: rt.x,
+      targetY: rt.y - 12,
+      targetVx: rt.vx || 0,
+      targetVy: rt.vy || 0,
+      speed,
+      gravity: SHELL_GRAVITY,
+      minElev: 0.08,
+      maxElev: 1.28,
+      currentElevRad: s.turretElev,
+      shooterFacing: s.facing
+    });
+
+    // Ghost recommended turret elevation guide line from cannon muzzle
+    skyCtx.strokeStyle = fcc.onTarget ? 'rgba(74, 222, 128, 0.9)' : 'rgba(56, 189, 248, 0.72)';
+    skyCtx.lineWidth = 2;
+    skyCtx.setLineDash([4, 4]);
+    skyCtx.beginPath();
+    skyCtx.moveTo(Math.round(muzzleX), Math.round(muzzleY));
+    skyCtx.lineTo(Math.round(muzzleX + Math.cos(fcc.aimAngle) * 76), Math.round(muzzleY + Math.sin(fcc.aimAngle) * 76));
+    skyCtx.stroke();
+
+    // Velocity lead vector & predicted impact crosshair on moving target!
+    skyCtx.strokeStyle = '#38bdf8';
+    skyCtx.lineWidth = 1.5;
+    skyCtx.beginPath();
+    skyCtx.moveTo(Math.round(rt.x), Math.round(rt.y - 12));
+    skyCtx.lineTo(Math.round(fcc.leadX), Math.round(fcc.leadY));
+    skyCtx.stroke();
+    skyCtx.setLineDash([]);
+
+    const lx = Math.round(fcc.leadX);
+    const ly = Math.round(fcc.leadY);
+    skyCtx.strokeStyle = fcc.onTarget ? '#4ade80' : '#38bdf8';
+    skyCtx.lineWidth = 2;
+    skyCtx.beginPath();
+    skyCtx.arc(lx, ly, 10, 0, Math.PI * 2);
+    skyCtx.moveTo(lx - 14, ly);
+    skyCtx.lineTo(lx + 14, ly);
+    skyCtx.moveTo(lx, ly - 14);
+    skyCtx.lineTo(lx, ly + 14);
+    skyCtx.stroke();
+
     skyCtx.font = 'bold 11px "JetBrains Mono", monospace';
-    skyCtx.fillStyle = '#6ee7b7';
+    skyCtx.fillStyle = fcc.onTarget ? '#4ade80' : '#6ee7b7';
     skyCtx.textAlign = 'center';
-    skyCtx.fillText(`STT ${(distM / 1000).toFixed(1)}km`, Math.round(rt.x), Math.round(rt.y + 22));
+    skyCtx.fillText(`STT ${(distM / 1000).toFixed(1)}km • ${fcc.cueText}`, Math.round(rt.x), Math.round(rt.y + 24));
   }
 }
 
@@ -665,8 +714,23 @@ export function renderShipRadarAndRWR(dt) {
     const sttTextEl = document.getElementById('radar-stt-strip').firstElementChild;
     document.getElementById('radar-clutter-flag').textContent = mode === 'PD' ? 'PD-SEA' : '';
     if (s.radarTarget && s.radarTarget.alive) {
-      const distKm = ((Math.hypot(s.radarTarget.x - s.x, s.radarTarget.y - s.y) * PX_TO_M) / 1000).toFixed(1);
-      sttTextEl.textContent = `STT ${s.radarTarget.def.code} ${distKm}km`;
+      const rt = s.radarTarget;
+      const distKm = ((Math.hypot(rt.x - s.x, rt.y - s.y) * PX_TO_M) / 1000).toFixed(1);
+      const fcc = solvePredictiveBallisticAim({
+        muzzleX: s.x + s.facing * (s.hullW * 0.28),
+        muzzleY: s.y - s.hullH * 0.62,
+        shooterVx: s.vx,
+        vxCarry: 0.25,
+        targetX: rt.x,
+        targetY: rt.y - 12,
+        targetVx: rt.vx || 0,
+        targetVy: rt.vy || 0,
+        speed: s.isOverpowered ? 1150 : s.def.shellSpeed,
+        gravity: SHELL_GRAVITY,
+        currentElevRad: s.turretElev,
+        shooterFacing: s.facing
+      });
+      sttTextEl.textContent = `STT ${rt.def.code} ${distKm}km | ${fcc.cueText}`;
     } else {
       sttTextEl.textContent = mode === 'ACM' ? 'ACM AUTO-SCAN...' : 'NO LOCK [PRESS R]';
     }
