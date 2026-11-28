@@ -119,10 +119,13 @@ export function destroyPlane(victim, killer, weaponLabel = 'CRASH') {
 
     if (victim.isPlayer && !victim.abandoned) {
       state.match.playerDeaths++;
-      if (state.selectedMode === 'survival') {
+      if (state.selectedMode === 'survival' || state.selectedMode === 'sea_bomber') {
         state.match.playerLives--;
         if (state.match.playerLives <= 0) {
-          endMatch(false, `Shot down during Wave ${state.match.wave}! Total Bandits Splashed: ${state.match.blueScore}.`);
+          const msg = state.selectedMode === 'sea_bomber'
+            ? `Shot down during Fleet Wave ${state.match.wave}! Enemy Warships Sunk: ${state.match.blueScore}.`
+            : `Shot down during Wave ${state.match.wave}! Total Bandits Splashed: ${state.match.blueScore}.`;
+          endMatch(false, msg);
           return;
         } else {
           pushEventToast(`SPARE AIRCRAFT READY (${state.match.playerLives} LEFT)`, 'text-sky-300 border-sky-400');

@@ -1,12 +1,22 @@
-// Flight aerodynamics, subsystem physics, runway repair, parachuting pilots, projectiles & missiles.
+// Flight aerodynamics, subsystem physics, runway/carrier repair, parachuting pilots, projectiles & missiles.
 import { WORLD_W, BASES, SUN_POS, getSurfaceY, isWaterAt, hasLineOfSight, wrapAngle, clamp } from './constants.js';
+import { SEA_SURFACE_Y, CARRIER_BLUE } from './seaConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 import { createPlane, getRadarMode } from './entities.js';
 import { evaluateRadarDetection, updateIRSeeker, updatePlayerRWR } from './avionics.js';
 import { fireCannon } from './weapons.js';
 import { spawnExplosion, applyDamage, destroyPlane } from './combat.js';
+import { applyShipDamage, spawnWaterPlume } from './seaCombat.js';
 import { updatePlaneAI } from './ai.js';
+
+function getActiveSurfaceY(x) {
+  return state.theater === 'SEA' ? SEA_SURFACE_Y : getSurfaceY(x);
+}
+
+function isActiveWaterAt(x) {
+  return state.theater === 'SEA' ? true : isWaterAt(x);
+}
 
 export function updatePlanes(dt) {
   for (const p of state.planes) {
@@ -14,6 +24,7 @@ export function updatePlanes(dt) {
 
     if (p.spawnGrace > 0) p.spawnGrace = Math.max(0, p.spawnGrace - dt);
     if (p.gunCooldown > 0) p.gunCooldown -= dt;
+    if (p.bombCooldown > 0) p.bombCooldown -= dt;
     if (p.mslCooldown > 0) p.mslCooldown -= dt;
     if (p.cmCooldown > 0) p.cmCooldown -= dt;
 
@@ -77,14 +88,17 @@ export function updatePlanes(dt) {
     if (cosA > 0.1) p.upright = 1;
     else if (cosA < -0.1) p.upright = -1;
 
-    // 2. Aerodynamics & Runway Ground Roll
-    const base = BASES[p.team] || null;
+    // 2. Aerodynamics & Runway / Aircraft Carrier Deck Ground Roll
+    const isCarrierBase = state.theater === 'SEA' && p.team === 'blue';
+    const base = isCarrierBase
+      ? { team: 'blue', x1: CARRIER_BLUE.deckX1, x2: CARRIER_BLUE.deckX2, y: CARRIER_BLUE.deckY, hangarX: CARRIER_BLUE.hangarX, dir: 1 }
+      : (BASES[p.team] || null);
     const onFriendlyRunwayX = Boolean(base && p.x >= base.x1 - 24 && p.x <= base.x2 + 24);
 
     if (p.onGround && base) {
       p.y = base.y - 11;
       p.vy = 0;
-      const engPower = (p.throttle / 100) * p.def.accel * (0.4 + 0.6 * p.comp.engine);
+      const engPower = (p.throttle / 100) * p.def.accel * (isCarrierBase ? 1.55 : 1.0) * (0.4 + 0.6 * p.comp.engine);
       const dirSign = Math.cos(p.angle) >= 0 ? 1 : -1;
 
       const levelAng = dirSign === 1 ? 0 : Math.PI;
@@ -98,7 +112,8 @@ export function updatePlanes(dt) {
       if (p.throttle > 12) {
         p.speed = Math.min(p.def.maxSpeed * 0.85, p.speed + (engPower - p.speed * 0.22) * dt);
       } else {
-        p.speed = Math.max(0, p.speed - 145 * dt);
+        // Arresting wire braking on carrier deck stops bomber faster
+        p.speed = Math.max(0, p.speed - (isCarrierBase ? 260 : 145) * dt);
       }
 
       p.vx = Math.cos(p.angle) * p.speed;
@@ -107,7 +122,7 @@ export function updatePlanes(dt) {
       p.gLoad = 1.0;
       p.stalling = false;
 
-      if (p.speed > 165 && noseUp) {
+      if (p.speed > (isCarrierBase ? 145 : 165) && noseUp) {
         p.onGround = false;
         p.y -= 5;
         p.vy = -65;
@@ -119,7 +134,7 @@ export function updatePlanes(dt) {
         const needsService =
           p.hp < p.hpMax ||
           p.comp.radar < 1 || p.comp.wings < 1 || p.comp.engine < 1 || p.comp.tail < 1 ||
-          p.gunAmmo < p.def.gunMax || p.irAmmo < p.def.irMax || p.sarhAmmo < p.sarhCap || p.cmAmmo < p.def.cmMax;
+          p.gunAmmo < p.def.gunMax || p.bombAmmo < p.bombCap || p.irAmmo < p.def.irMax || p.sarhAmmo < p.sarhCap || p.cmAmmo < p.def.cmMax;
 
         if (needsService) {
           p.repairTimer += dt;
@@ -131,12 +146,16 @@ export function updatePlanes(dt) {
             p.comp.engine = 1.0;
             p.comp.tail = 1.0;
             p.gunAmmo = p.def.gunMax;
+            p.bombAmmo = p.bombCap;
             p.irAmmo = p.def.irMax;
             p.sarhAmmo = p.sarhCap;
             p.cmAmmo = p.def.cmMax;
             if (p.isPlayer) {
               audio.playRepairChime();
-              pushEventToast('AIRFRAME REPAIRED & WEAPONS RELOADED!', 'text-emerald-300 border-emerald-400');
+              pushEventToast(
+                isCarrierBase ? 'CARRIER DECK REARMED & BOMBS RELOADED!' : 'AIRFRAME REPAIRED & WEAPONS RELOADED!',
+                'text-emerald-300 border-emerald-400'
+              );
             }
           }
         }
@@ -190,22 +209,27 @@ export function updatePlanes(dt) {
 
       if (onFriendlyRunwayX && p.y >= base.y - 13 && p.vy >= -10) {
         const levelDiff = Math.min(Math.abs(wrapAngle(p.angle)), Math.abs(wrapAngle(p.angle - Math.PI)));
-        if (p.vy < 165 && levelDiff < 0.48 && !p.abandoned) {
+        if (p.vy < (isCarrierBase ? 190 : 165) && levelDiff < (isCarrierBase ? 0.55 : 0.48) && !p.abandoned) {
           p.onGround = true;
           p.y = base.y - 11;
           p.vy = 0;
+          if (isCarrierBase) p.speed = Math.min(p.speed, 110); // Tailhook wire arrest!
           p.angle = Math.cos(p.angle) >= 0 ? 0 : Math.PI;
           if (p.isPlayer) {
-            pushEventToast('TOUCHDOWN! THROTTLE DOWN TO BRAKE & REARM', 'text-sky-300 border-sky-400');
+            pushEventToast(
+              isCarrierBase ? 'TAILHOOK ARRESTED ON CARRIER! THROTTLE DOWN TO REARM' : 'TOUCHDOWN! THROTTLE DOWN TO BRAKE & REARM',
+              'text-sky-300 border-sky-400'
+            );
           }
         } else {
           destroyPlane(p, null, 'HARD LANDING');
           continue;
         }
       } else {
-        const surfY = getSurfaceY(p.x);
+        const surfY = getActiveSurfaceY(p.x);
         if (p.y >= surfY - 8) {
-          destroyPlane(p, null, isWaterAt(p.x) ? 'DITCHED' : 'TERRAIN');
+          if (isActiveWaterAt(p.x)) spawnWaterPlume(p.x, surfY, true);
+          destroyPlane(p, null, isActiveWaterAt(p.x) ? 'DITCHED' : 'TERRAIN');
           continue;
         }
       }
@@ -293,7 +317,10 @@ export function updatePilots(dt) {
       continue;
     }
 
-    const base = BASES[pl.team] || BASES.blue;
+    const isCarrierRecovery = Boolean(pl.isCarrierPilot || state.theater === 'SEA');
+    const base = isCarrierRecovery
+      ? { team: 'blue', x1: CARRIER_BLUE.deckX1, x2: CARRIER_BLUE.deckX2, y: CARRIER_BLUE.deckY, hangarX: CARRIER_BLUE.hangarX, dir: 1 }
+      : (BASES[pl.team] || BASES.blue);
 
     if (!pl.onGround) {
       pl.chuteTimer -= dt;
@@ -318,7 +345,8 @@ export function updatePilots(dt) {
       pl.x = clamp(pl.x + pl.vx * dt, 30, WORLD_W - 30);
       pl.y += pl.vy * dt;
 
-      const surfY = getSurfaceY(pl.x);
+      const onCarrierDeckX = isCarrierRecovery && pl.x >= CARRIER_BLUE.deckX1 && pl.x <= CARRIER_BLUE.deckX2;
+      const surfY = onCarrierDeckX ? CARRIER_BLUE.deckY : getActiveSurfaceY(pl.x);
       if (pl.y >= surfY - 6) {
         pl.y = surfY - 6;
         pl.onGround = true;
@@ -326,29 +354,37 @@ export function updatePilots(dt) {
         pl.vx = 0;
         pl.vy = 0;
         if (pl.isPlayer) {
-          pushEventToast('SAFELY ON GROUND! SPRINTING TO BARN ([ENTER] QUICK FERRY)', 'text-emerald-300 border-emerald-400');
+          pushEventToast(
+            isCarrierRecovery
+              ? 'SPLASHED DOWN! SWIMMING TO BLUE CARRIER ([ENTER] SAR RESCUE)'
+              : 'SAFELY ON GROUND! SPRINTING TO BARN ([ENTER] QUICK FERRY)',
+            'text-emerald-300 border-emerald-400'
+          );
         }
       }
     } else {
       const dir = base.hangarX > pl.x ? 1 : -1;
-      const onWater = isWaterAt(pl.x);
-      const moveSpd = onWater ? 135 : 230;
+      const onWater = isActiveWaterAt(pl.x) && !(isCarrierRecovery && pl.x >= CARRIER_BLUE.deckX1 && pl.x <= CARRIER_BLUE.deckX2);
+      const moveSpd = onWater ? 145 : 230;
       pl.x += dir * moveSpd * dt;
-      pl.y = getSurfaceY(pl.x) - 6;
+      const onDeck = isCarrierRecovery && pl.x >= CARRIER_BLUE.deckX1 && pl.x <= CARRIER_BLUE.deckX2;
+      pl.y = (onDeck ? CARRIER_BLUE.deckY : getActiveSurfaceY(pl.x)) - 6;
       pl.animPhase += dt * 14;
 
       if (pl.isPlayer && state.keys['Enter']) {
         pl.x = base.hangarX;
       }
 
-      if (Math.abs(pl.x - base.hangarX) < 28) {
+      if (Math.abs(pl.x - base.hangarX) < 32) {
         pl.alive = false;
         const newJet = createPlane({
-          defId: pl.isPlayer ? state.selectedPlaneId : pl.planeDefId,
+          defId: pl.isPlayer ? (isCarrierRecovery ? state.selectedBomberId : state.selectedPlaneId) : pl.planeDefId,
           team: pl.team,
           isPlayer: pl.isPlayer,
           isOverpowered: Boolean(pl.isPlayer && state.selectedMode === 'overpowered'),
-          callsign: pl.isPlayer ? (state.selectedMode === 'overpowered' ? 'OMEGA-1' : 'VIPER-1') : 'WINGMAN',
+          callsign: pl.isPlayer
+            ? (isCarrierRecovery ? 'STRIKE-1' : (state.selectedMode === 'overpowered' ? 'OMEGA-1' : 'VIPER-1'))
+            : 'WINGMAN',
           x: pl.team === 'blue' ? base.x1 + 85 : base.x2 - 85,
           y: base.y - 11,
           angle: base.dir === 1 ? 0 : Math.PI,
@@ -359,7 +395,10 @@ export function updatePilots(dt) {
           state.playerPlane = newJet;
           state.playerPilot = null;
           audio.playRepairChime();
-          pushEventToast('ENTERED HANGAR BARN — FRESH JET ROLLED OUT!', 'text-amber-300 border-amber-400');
+          pushEventToast(
+            isCarrierRecovery ? 'RESCUED ABOARD BLUE CARRIER — FRESH BOMBER ON DECK!' : 'ENTERED HANGAR BARN — FRESH JET ROLLED OUT!',
+            'text-amber-300 border-amber-400'
+          );
         }
       }
     }
@@ -375,15 +414,15 @@ export function updateProjectilesAndMissiles(dt) {
     b.x += b.vx * dt;
     b.y += b.vy * dt;
 
-    if (b.life <= 0 || b.x < 0 || b.x > WORLD_W || b.y >= getSurfaceY(b.x)) {
-      if (b.y >= getSurfaceY(b.x)) {
+    if (b.life <= 0 || b.x < 0 || b.x > WORLD_W || b.y >= getActiveSurfaceY(b.x)) {
+      if (b.y >= getActiveSurfaceY(b.x)) {
         state.particles.push({
           x: b.x,
-          y: getSurfaceY(b.x) - 2,
+          y: getActiveSurfaceY(b.x) - 2,
           vx: (Math.random() - 0.5) * 40,
           vy: -30 - Math.random() * 40,
           size: 3,
-          color: isWaterAt(b.x) ? '#bae6fd' : '#eab308',
+          color: isActiveWaterAt(b.x) ? '#bae6fd' : '#eab308',
           life: 0.2,
           maxLife: 0.2
         });
@@ -393,16 +432,45 @@ export function updateProjectilesAndMissiles(dt) {
     }
 
     let hit = false;
-    const hitRadius = b.isHyper ? 34 : 20;
-    for (const p of state.planes) {
-      if (!p.alive || p.team === b.team) continue;
-      if (Math.hypot(p.x - b.x, p.y - b.y) < hitRadius) {
-        if (b.isHyper) {
-          spawnExplosion(b.x, b.y, false);
+    // CIWS Gatling rounds can physically shoot down incoming enemy missiles mid-air!
+    if (b.isCiws) {
+      for (let mi = state.missiles.length - 1; mi >= 0; mi--) {
+        const m = state.missiles[mi];
+        if (m.team === b.team) continue;
+        if (Math.hypot(m.x - b.x, m.y - b.y) < (b.isHyper ? 42 : 30)) {
+          spawnExplosion(m.x, m.y, false);
+          state.missiles.splice(mi, 1);
+          if (b.owner && b.owner.isPlayer) {
+            pushEventToast('CIWS GATLING INTERCEPTED MISSILE!', 'text-sky-300 border-sky-400');
+          }
+          hit = true;
+          break;
         }
-        applyDamage(p, b.dmg, b.owner, b.x, b.y, b.isHyper ? 'PLASMA GATLING' : 'CANNON');
-        hit = true;
-        break;
+      }
+    }
+
+    const hitRadius = b.isHyper ? 34 : 20;
+    if (!hit) {
+      for (const p of state.planes) {
+        if (!p.alive || p.team === b.team) continue;
+        if (Math.hypot(p.x - b.x, p.y - b.y) < hitRadius) {
+          if (b.isHyper) {
+            spawnExplosion(b.x, b.y, false);
+          }
+          applyDamage(p, b.dmg, b.owner, b.x, b.y, b.isCiws ? 'CIWS GATLING' : (b.isHyper ? 'PLASMA GATLING' : 'CANNON'));
+          hit = true;
+          break;
+        }
+      }
+    }
+    if (!hit && state.ships.length > 0) {
+      for (const s of state.ships) {
+        if (!s.alive || s.team === b.team) continue;
+        if (Math.abs(s.x - b.x) < s.hullW * 0.52 && b.y >= s.y - s.hullH && b.y <= s.y + 8) {
+          applyShipDamage(s, b.dmg, b.owner, b.x, b.y, b.isCiws ? 'CIWS GATLING' : 'CANNON');
+          hit = true;
+          break;
+        }
       }
     }
     if (hit) state.bullets.splice(i, 1);
@@ -422,7 +490,7 @@ export function updateProjectilesAndMissiles(dt) {
       cm.vy += 125 * dt;
       cm.x += cm.vx * dt;
       cm.y += cm.vy * dt;
-      if (cm.y >= getSurfaceY(cm.x)) {
+      if (cm.y >= getActiveSurfaceY(cm.x)) {
         cm.life = 0;
         cm.alive = false;
       } else if (Math.random() < 0.45) {
@@ -437,6 +505,21 @@ export function updateProjectilesAndMissiles(dt) {
           maxLife: 0.28
         });
       }
+    } else if (cm.type === 'nixie') {
+      cm.x += cm.vx * dt;
+      cm.vx *= Math.max(0, 1 - 0.8 * dt);
+      if (Math.random() < 0.3) {
+        state.particles.push({
+          x: cm.x,
+          y: cm.y,
+          vx: (Math.random() - 0.5) * 16,
+          vy: -18,
+          size: 3,
+          color: '#38bdf8',
+          life: 0.32,
+          maxLife: 0.32
+        });
+      }
     } else {
       cm.x += cm.vx * dt;
       cm.y += cm.vy * dt;
@@ -444,12 +527,14 @@ export function updateProjectilesAndMissiles(dt) {
     }
   }
 
-  // 3. Guided Missiles (AIM-9P IR & AIM-7B SARH)
+  // 3. Guided Missiles (AIM-9P IR, AIM-7B SARH, ASM-84 Anti-Ship & Naval SAM)
   for (let i = state.missiles.length - 1; i >= 0; i--) {
     const m = state.missiles[i];
     m.life -= dt;
-    if (m.life <= 0 || m.x < 0 || m.x > WORLD_W || m.y >= getSurfaceY(m.x)) {
-      spawnExplosion(m.x, Math.min(m.y, getSurfaceY(m.x) - 3), false);
+    const surfY = getActiveSurfaceY(m.x);
+    if (m.life <= 0 || m.x < 0 || m.x > WORLD_W || m.y >= surfY) {
+      spawnExplosion(m.x, Math.min(m.y, surfY - 3), false);
+      if (isActiveWaterAt(m.x) && m.y >= surfY) spawnWaterPlume(m.x, surfY, false);
       state.missiles.splice(i, 1);
       continue;
     }
@@ -460,7 +545,72 @@ export function updateProjectilesAndMissiles(dt) {
       m.speed = Math.max(380, m.speed - 95 * dt);
     }
 
-    if (!m.lostLock && m.target) {
+    if (m.type === 'ASM') {
+      if (m.vlsTimer > 0) {
+        m.vlsTimer -= dt;
+      } else if (!m.lostLock && m.target) {
+        if (!m.target.alive) {
+          if (m.isHyper) {
+            m.target = state.ships.find((o) => o.alive && o.team !== m.team) || null;
+            if (!m.target) m.lostLock = true;
+          } else {
+            m.lostLock = true;
+          }
+        } else {
+          // Non-hyper ASM can be spoofed by aerial chaff clouds
+          if (!m.isHyper) {
+            for (const cm of state.countermeasures) {
+              if (cm.type !== 'chaff' || cm.life <= 0 || cm.team === m.team) continue;
+              if (Math.hypot(cm.x - m.x, cm.y - m.y) < cm.radius * 3.2) {
+                if (Math.random() < 2.2 * dt) {
+                  m.lostLock = true;
+                  if (cm.owner && cm.owner.isPlayer) {
+                    pushEventToast('ASM MISSILE SPOOFED BY CHAFF!', 'text-sky-300 border-sky-400');
+                  }
+                  break;
+                }
+              }
+            }
+          }
+          if (!m.lostLock) {
+            const dx = m.target.x - m.x;
+            const distX = Math.abs(dx);
+            // Sea-skimming cruise altitude (~75px above ocean) then terminal dive into hull!
+            const aimY = distX > 420 ? (SEA_SURFACE_Y - 82) : (m.target.y - 16);
+            const desired = Math.atan2(aimY - m.y, dx);
+            const diff = wrapAngle(desired - m.angle);
+            m.angle = wrapAngle(m.angle + clamp(diff * 5.8, -m.turnRate, m.turnRate) * dt);
+          }
+        }
+      }
+    } else if (m.type === 'SAM') {
+      if (!m.lostLock && m.target) {
+        // SAM can be decoyed by Bomber Flares/Chaff!
+        for (const cm of state.countermeasures) {
+          if ((cm.type !== 'flare' && cm.type !== 'chaff') || cm.life <= 0) continue;
+          if (Math.hypot(cm.x - m.x, cm.y - m.y) < 420) {
+            if (Math.random() < 3.4 * dt) {
+              m.target = cm;
+              if (cm.owner && cm.owner.isPlayer) {
+                pushEventToast('ENEMY SAM DECOYED BY FLARES!', 'text-sky-300 border-sky-400');
+              }
+              break;
+            }
+          }
+        }
+        if (!m.target.alive) {
+          m.lostLock = true;
+        } else {
+          const dx = m.target.x - m.x;
+          const dy = m.target.y - m.y;
+          const dist = Math.max(1, Math.hypot(dx, dy));
+          const tInt = Math.min(1.1, dist / m.speed);
+          const desired = Math.atan2(m.target.y + (m.target.vy || 0) * tInt - m.y, m.target.x + (m.target.vx || 0) * tInt - m.x);
+          const diff = wrapAngle(desired - m.angle);
+          m.angle = wrapAngle(m.angle + clamp(diff * 5.8, -m.turnRate, m.turnRate) * dt);
+        }
+      }
+    } else if (!m.lostLock && m.target) {
       if (m.type === 'IR') {
         if (!m.isHyper && !m.target.isSun && m.target.type !== 'flare') {
           for (const cm of state.countermeasures) {
@@ -578,10 +728,12 @@ export function updateProjectilesAndMissiles(dt) {
       if (!p.alive || p.team === m.team) continue;
       const d = Math.hypot(p.x - m.x, p.y - m.y);
       if (d < proxRadius) {
-        const label = m.isHyper
-          ? (m.type === 'SARH' ? 'AIM-54X HYPER' : 'AIM-9X SWARM')
-          : (m.type === 'SARH' ? 'AIM-7B SARH' : 'AIM-9P IR');
-        const dmg = m.isHyper ? 280 : (m.type === 'SARH' ? 115 : 96);
+        const label = m.type === 'SAM'
+          ? 'NAVAL SAM'
+          : (m.isHyper
+            ? (m.type === 'SARH' ? 'AIM-54X HYPER' : 'AIM-9X SWARM')
+            : (m.type === 'SARH' ? 'AIM-7B SARH' : 'AIM-9P IR'));
+        const dmg = m.type === 'SAM' ? 68 : (m.isHyper ? 280 : (m.type === 'SARH' ? 115 : 96));
         spawnExplosion(m.x, m.y, true);
         applyDamage(p, dmg, m.shooter, m.x, m.y, label);
 
@@ -595,6 +747,28 @@ export function updateProjectilesAndMissiles(dt) {
         }
         detonated = true;
         break;
+      }
+    }
+    if (!detonated && state.ships.length > 0 && m.type === 'ASM') {
+      for (const s of state.ships) {
+        if (!s.alive || s.team === m.team) continue;
+        if (Math.abs(s.x - m.x) < s.hullW * 0.56 + (m.isHyper ? 22 : 6) && Math.abs((s.y - 16) - m.y) < (m.isHyper ? 56 : 38)) {
+          const label = m.isHyper ? 'ASM-84X HYPER' : 'ASM-84 HARPOON';
+          const dmg = m.isHyper ? 280 : 120;
+          spawnExplosion(m.x, m.y, true);
+          spawnWaterPlume(m.x, SEA_SURFACE_Y, true);
+          applyShipDamage(s, dmg, m.shooter, m.x, m.y, label);
+          if (m.isHyper) {
+            for (const other of state.ships) {
+              if (other === s || !other.alive || other.team === m.team) continue;
+              if (Math.abs(other.x - m.x) < 190) {
+                applyShipDamage(other, 140, m.shooter, other.x, other.y, label);
+              }
+            }
+          }
+          detonated = true;
+          break;
+        }
       }
     }
     if (detonated) {
