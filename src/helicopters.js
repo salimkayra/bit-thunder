@@ -15,6 +15,8 @@ import {
   renderAtmosphericMountains,
   renderClouds,
   renderTerrainShadingOverlay,
+  renderRealisticTerrain,
+  renderWorldParticles,
   renderEntityShadowsAndReflections,
   renderDynamicWorldLighting,
   renderScreenPostFX
@@ -903,24 +905,26 @@ export function renderHeliWorld(dt) {
   renderAtmosphericMountains(skyCtx, viewX, viewY, screenW, GROUND_BASE_Y, { isSea: false, warmCanyon: false });
   renderClouds(skyCtx, CLOUDS, viewX, screenW, dt);
 
-  // Rough Terrain
+  // Rough Terrain (Continuous Natural Terrain on REALISTIC, Stylized on Tiers 1-3)
   const startX = Math.max(0, Math.floor(viewX / 8) * 8 - 16);
   const endX = Math.min(WORLD_W, Math.ceil((viewX + screenW) / 8) * 8 + 16);
-  skyCtx.fillStyle = '#3b2f26';
-  skyCtx.beginPath();
-  skyCtx.moveTo(startX, WORLD_H);
-  for (let x = startX; x <= endX; x += 8) skyCtx.lineTo(x, groundTerrainHeights[x]);
-  skyCtx.lineTo(endX, WORLD_H);
-  skyCtx.closePath();
-  skyCtx.fill();
-  for (let x = startX; x < endX; x += 8) {
-    const ty = groundTerrainHeights[x];
-    skyCtx.fillStyle = '#4d7c0f';
-    skyCtx.fillRect(x, ty, 9, 9);
-    skyCtx.fillStyle = '#84cc16';
-    skyCtx.fillRect(x, ty, 9, 3);
+  if (!renderRealisticTerrain(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'heli')) {
+    skyCtx.fillStyle = '#3b2f26';
+    skyCtx.beginPath();
+    skyCtx.moveTo(startX, WORLD_H);
+    for (let x = startX; x <= endX; x += 8) skyCtx.lineTo(x, groundTerrainHeights[x]);
+    skyCtx.lineTo(endX, WORLD_H);
+    skyCtx.closePath();
+    skyCtx.fill();
+    for (let x = startX; x < endX; x += 8) {
+      const ty = groundTerrainHeights[x];
+      skyCtx.fillStyle = '#4d7c0f';
+      skyCtx.fillRect(x, ty, 9, 9);
+      skyCtx.fillStyle = '#84cc16';
+      skyCtx.fillRect(x, ty, 9, 3);
+    }
+    renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'heli');
   }
-  renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'heli');
   drawAirbase(GROUND_BLUE_BASE);
   renderEntityShadowsAndReflections(skyCtx, {
     tanks: state.tanks,
@@ -946,13 +950,7 @@ export function renderHeliWorld(dt) {
     skyCtx.fillStyle = cm.type === 'flare' ? '#fde047' : 'rgba(226, 232, 240, 0.55)';
     skyCtx.fillRect(Math.round(cm.x - 4), Math.round(cm.y - 4), 8, 8);
   }
-  for (const pt of state.particles) {
-    const a = clamp(pt.life / pt.maxLife, 0, 1);
-    skyCtx.globalAlpha = a;
-    skyCtx.fillStyle = pt.color;
-    skyCtx.fillRect(Math.round(pt.x - pt.size / 2), Math.round(pt.y - pt.size / 2), Math.max(2, Math.round(pt.size)), Math.max(2, Math.round(pt.size)));
-  }
-  skyCtx.globalAlpha = 1;
+  renderWorldParticles(skyCtx, state.particles);
   for (const b of state.bullets) {
     skyCtx.strokeStyle = b.isHyper ? '#38bdf8' : (b.team === 'blue' ? '#fde047' : '#fb7185');
     skyCtx.lineWidth = b.isHyper ? 4 : 2.5;

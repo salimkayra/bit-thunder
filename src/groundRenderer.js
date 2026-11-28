@@ -30,6 +30,9 @@ import {
   renderAtmosphericMountains,
   renderClouds,
   renderTerrainShadingOverlay,
+  renderRealisticTerrain,
+  renderWorldParticles,
+  renderRealisticAircraftTrails,
   renderEntityShadowsAndReflections,
   renderDynamicWorldLighting,
   renderScreenPostFX
@@ -429,33 +432,35 @@ export function renderGroundWorld(dt) {
   renderAtmosphericMountains(skyCtx, viewX, viewY, screenW, GROUND_BASE_Y, { isSea: false, warmCanyon: true });
   renderClouds(skyCtx, CLOUDS, viewX, screenW, dt);
 
-  // 4. Rough Multi-Layered Ground Terrain Polygon (supports up to 30km GROUND_WORLD_W!)
+  // 4. Rough Multi-Layered Ground Terrain Polygon (Continuous Natural Terrain on REALISTIC, Stylized on Tiers 1-3)
   const maxTerrainX = (state.selectedMode === 'ground_artillery' || state.artilleryEnabled) ? GROUND_WORLD_W : WORLD_W;
   const startX = Math.max(0, Math.floor(viewX / 8) * 8 - 16);
   const endX = Math.min(maxTerrainX, Math.ceil((viewX + screenW) / 8) * 8 + 16);
 
-  skyCtx.fillStyle = '#3b2f26';
-  skyCtx.beginPath();
-  skyCtx.moveTo(startX, WORLD_H);
-  for (let x = startX; x <= endX; x += 8) {
-    skyCtx.lineTo(x, groundTerrainHeights[x]);
-  }
-  skyCtx.lineTo(endX, WORLD_H);
-  skyCtx.closePath();
-  skyCtx.fill();
+  if (!renderRealisticTerrain(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'ground', GROUND_RED_BASE.x1)) {
+    skyCtx.fillStyle = '#3b2f26';
+    skyCtx.beginPath();
+    skyCtx.moveTo(startX, WORLD_H);
+    for (let x = startX; x <= endX; x += 8) {
+      skyCtx.lineTo(x, groundTerrainHeights[x]);
+    }
+    skyCtx.lineTo(endX, WORLD_H);
+    skyCtx.closePath();
+    skyCtx.fill();
 
-  // Rocky soil band, boulders, and olive steppe turf
-  for (let x = startX; x < endX; x += 8) {
-    const ty = groundTerrainHeights[x];
-    skyCtx.fillStyle = '#5c4738';
-    skyCtx.fillRect(x, ty + 8, 9, 22);
-    const rocky = x > 1500 && x < 13500 && ((x / 8) % 5 === 0);
-    skyCtx.fillStyle = x >= GROUND_RED_BASE.x1 ? '#64748b' : (rocky ? '#78716c' : '#65a30d');
-    skyCtx.fillRect(x, ty, 9, 9);
-    skyCtx.fillStyle = x >= GROUND_RED_BASE.x1 ? '#94a3b8' : (rocky ? '#a8a29e' : '#84cc16');
-    skyCtx.fillRect(x, ty, 9, 3);
+    // Rocky soil band, boulders, and olive steppe turf
+    for (let x = startX; x < endX; x += 8) {
+      const ty = groundTerrainHeights[x];
+      skyCtx.fillStyle = '#5c4738';
+      skyCtx.fillRect(x, ty + 8, 9, 22);
+      const rocky = x > 1500 && x < 13500 && ((x / 8) % 5 === 0);
+      skyCtx.fillStyle = x >= GROUND_RED_BASE.x1 ? '#64748b' : (rocky ? '#78716c' : '#65a30d');
+      skyCtx.fillRect(x, ty, 9, 9);
+      skyCtx.fillStyle = x >= GROUND_RED_BASE.x1 ? '#94a3b8' : (rocky ? '#a8a29e' : '#84cc16');
+      skyCtx.fillRect(x, ty, 9, 3);
+    }
+    renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'ground');
   }
-  renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'ground');
   renderEntityShadowsAndReflections(skyCtx, {
     planes: state.planes,
     tanks: state.tanks,
@@ -518,32 +523,8 @@ export function renderGroundWorld(dt) {
     }
   }
 
-  // 9. Particles & Expanding Artillery Shockwave Explosions
-  for (const pt of state.particles) {
-    const a = clamp(pt.life / pt.maxLife, 0, 1);
-    if (pt.isShockwave) {
-      const rad = Math.max(8, Math.round((1 - a) * (pt.maxRadius || 180)));
-      skyCtx.save();
-      skyCtx.globalAlpha = a * 0.5;
-      skyCtx.fillStyle = pt.innerColor || '#fef08a';
-      skyCtx.beginPath();
-      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), Math.round(rad * 0.55), 0, Math.PI * 2);
-      skyCtx.fill();
-      skyCtx.globalAlpha = a * 0.92;
-      skyCtx.strokeStyle = pt.color || '#fb923c';
-      skyCtx.lineWidth = Math.max(2, Math.round(6 * a));
-      skyCtx.beginPath();
-      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), rad, 0, Math.PI * 2);
-      skyCtx.stroke();
-      skyCtx.restore();
-      continue;
-    }
-    skyCtx.globalAlpha = a;
-    skyCtx.fillStyle = pt.color;
-    const sz = Math.max(2, Math.round(pt.size * (0.6 + 0.4 * a)));
-    skyCtx.fillRect(Math.round(pt.x - sz / 2), Math.round(pt.y - sz / 2), sz, sz);
-  }
-  skyCtx.globalAlpha = 1;
+  // 9. Particles & Expanding Artillery Shockwave Explosions (Volumetric on REALISTIC)
+  renderWorldParticles(skyCtx, state.particles);
 
   // 10. Explosive Tank & Blazing Artillery Shells + LGB Bombs
   for (const sh of state.shells) {
@@ -642,7 +623,8 @@ export function renderGroundWorld(dt) {
     skyCtx.fillRect(px - stride, py - 2, 3, 4);
   }
 
-  // 13. Aircraft (Ground Strike Bomber, A-10 Warthog & Convoy Escorts — 3-Tier Realism!)
+  // 13. Contrails (REALISTIC) + Aircraft (Ground Strike Bomber, A-10 Warthog & Convoy Escorts — 4-Tier Realism!)
+  renderRealisticAircraftTrails(skyCtx, state.planes);
   for (const p of state.planes) {
     if (!p.alive) continue;
     const showGear = p.onGround || (p.y > GROUND_BLUE_BASE.y - 95 && Math.abs(p.x - (GROUND_BLUE_BASE.x1 + GROUND_BLUE_BASE.x2) * 0.5) < 520);

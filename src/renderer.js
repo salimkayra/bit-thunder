@@ -1,7 +1,7 @@
 // World, terrain, airbases, aircraft sprites, world avionics reticles, and offscreen indicators renderer.
 import { WORLD_W, WORLD_H, BASE_Y, PX_TO_M, WATER_Y, SUN_POS, BASES, terrainHeights, getSurfaceY, isWaterAt, clamp } from './constants.js';
 import { SPRITE_CACHE, CLOUDS } from './sprites.js';
-import { state } from './state.js';
+import { state, getGraphicsConfig } from './state.js';
 import { getRadarMode } from './entities.js';
 import { getRadarConeHalfRad } from './avionics.js';
 import {
@@ -11,6 +11,9 @@ import {
   renderClouds,
   renderWaterSurface,
   renderTerrainShadingOverlay,
+  renderRealisticTerrain,
+  renderWorldParticles,
+  renderRealisticAircraftTrails,
   renderEntityShadowsAndReflections,
   renderDynamicWorldLighting,
   renderScreenPostFX
@@ -99,33 +102,93 @@ export function drawPixelCat(skyCtx, x, y, facing = 1) {
 export function drawAirbase(base) {
   const skyCtx = state.skyCtx;
   const rwLen = base.x2 - base.x1;
-  skyCtx.fillStyle = '#334155';
-  skyCtx.fillRect(base.x1, base.y - 6, rwLen, 10);
-  skyCtx.fillStyle = '#1e293b';
-  skyCtx.fillRect(base.x1, base.y, rwLen, 6);
+  const realistic = getGraphicsConfig().realistic;
 
-  skyCtx.fillStyle = '#f8fafc';
-  for (let rx = base.x1 + 24; rx < base.x2 - 24; rx += 44) {
-    skyCtx.fillRect(rx, base.y - 4, 22, 3);
+  if (realistic) {
+    // Weathered military concrete/asphalt runway + rubber tire touchdown marks
+    const rwGrad = skyCtx.createLinearGradient(0, base.y - 7, 0, base.y + 6);
+    rwGrad.addColorStop(0, '#47505c');
+    rwGrad.addColorStop(0.55, '#2b323b');
+    rwGrad.addColorStop(1, '#181d23');
+    skyCtx.fillStyle = rwGrad;
+    skyCtx.fillRect(base.x1, base.y - 6, rwLen, 12);
+    // Subtle dark rubber skid marks near touchdown zones
+    skyCtx.fillStyle = 'rgba(12, 16, 22, 0.45)';
+    skyCtx.fillRect(base.x1 + 36, base.y - 5, 96, 4);
+    skyCtx.fillRect(base.x2 - 132, base.y - 5, 96, 4);
+    // Threshold piano keys + worn centerline paint
+    skyCtx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    for (let rx = base.x1 + 24; rx < base.x2 - 24; rx += 44) {
+      skyCtx.fillRect(rx, base.y - 4, 22, 2);
+    }
+    // Concrete shoulder edge line
+    skyCtx.fillStyle = 'rgba(250, 204, 21, 0.55)';
+    skyCtx.fillRect(base.x1 + 4, base.y - 6, rwLen - 8, 1);
+  } else {
+    skyCtx.fillStyle = '#334155';
+    skyCtx.fillRect(base.x1, base.y - 6, rwLen, 10);
+    skyCtx.fillStyle = '#1e293b';
+    skyCtx.fillRect(base.x1, base.y, rwLen, 6);
+
+    skyCtx.fillStyle = '#f8fafc';
+    for (let rx = base.x1 + 24; rx < base.x2 - 24; rx += 44) {
+      skyCtx.fillRect(rx, base.y - 4, 22, 3);
+    }
   }
 
   const bx = base.hangarX - 42;
   const by = base.y - 52;
-  skyCtx.fillStyle = base.team === 'blue' ? '#1d4ed8' : '#b91c1c';
-  skyCtx.fillRect(bx, by + 16, 84, 36);
-  skyCtx.fillStyle = base.team === 'blue' ? '#1e3a8a' : '#7f1d1d';
-  skyCtx.beginPath();
-  skyCtx.moveTo(bx - 6, by + 16);
-  skyCtx.lineTo(bx + 42, by - 4);
-  skyCtx.lineTo(bx + 90, by + 16);
-  skyCtx.closePath();
-  skyCtx.fill();
+  if (realistic) {
+    // Realistic hardened military steel aircraft shelter with roof shading & ribs
+    const wallGrad = skyCtx.createLinearGradient(bx, by + 16, bx, by + 52);
+    wallGrad.addColorStop(0, base.team === 'blue' ? '#64748b' : '#57534e');
+    wallGrad.addColorStop(1, base.team === 'blue' ? '#334155' : '#292524');
+    skyCtx.fillStyle = wallGrad;
+    skyCtx.fillRect(bx, by + 16, 84, 36);
+    // Corrugated steel vertical seams
+    skyCtx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+    skyCtx.lineWidth = 1;
+    for (let sx = bx + 8; sx < bx + 80; sx += 10) {
+      skyCtx.beginPath();
+      skyCtx.moveTo(sx, by + 16);
+      skyCtx.lineTo(sx, by + 52);
+      skyCtx.stroke();
+    }
+    const roofGrad = skyCtx.createLinearGradient(bx, by - 4, bx, by + 16);
+    roofGrad.addColorStop(0, '#94a3b8');
+    roofGrad.addColorStop(1, '#334155');
+    skyCtx.fillStyle = roofGrad;
+    skyCtx.beginPath();
+    skyCtx.moveTo(bx - 6, by + 16);
+    skyCtx.lineTo(bx + 42, by - 4);
+    skyCtx.lineTo(bx + 90, by + 16);
+    skyCtx.closePath();
+    skyCtx.fill();
+    // Subtle coalition identification stripe on hangar fascia
+    skyCtx.fillStyle = base.team === 'blue' ? '#38bdf8' : '#b91c1c';
+    skyCtx.fillRect(bx + 2, by + 17, 80, 3);
+    skyCtx.fillStyle = '#090d16';
+    skyCtx.fillRect(bx + 24, by + 24, 36, 28);
+    skyCtx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
+    skyCtx.lineWidth = 1.5;
+    skyCtx.strokeRect(bx, by + 16, 84, 36);
+  } else {
+    skyCtx.fillStyle = base.team === 'blue' ? '#1d4ed8' : '#b91c1c';
+    skyCtx.fillRect(bx, by + 16, 84, 36);
+    skyCtx.fillStyle = base.team === 'blue' ? '#1e3a8a' : '#7f1d1d';
+    skyCtx.beginPath();
+    skyCtx.moveTo(bx - 6, by + 16);
+    skyCtx.lineTo(bx + 42, by - 4);
+    skyCtx.lineTo(bx + 90, by + 16);
+    skyCtx.closePath();
+    skyCtx.fill();
 
-  skyCtx.fillStyle = '#0f172a';
-  skyCtx.fillRect(bx + 24, by + 24, 36, 28);
-  skyCtx.strokeStyle = '#f8fafc';
-  skyCtx.lineWidth = 2;
-  skyCtx.strokeRect(bx, by + 16, 84, 36);
+    skyCtx.fillStyle = '#0f172a';
+    skyCtx.fillRect(bx + 24, by + 24, 36, 28);
+    skyCtx.strokeStyle = '#f8fafc';
+    skyCtx.lineWidth = 2;
+    skyCtx.strokeRect(bx, by + 16, 84, 36);
+  }
 
   const tx = base.radarX;
   const ty = base.y;
@@ -304,32 +367,34 @@ export function renderWorld(dt) {
   // Water Bodies (with reflections & sun shimmer on HIGH / ULTRA)
   renderWaterSurface(skyCtx, viewX, screenW, WATER_Y, null, state.match.timeSec);
 
-  // Terrain Polygon
+  // Terrain Polygon (Continuous Natural Landscape on REALISTIC, Stylized Pixel Terrain on CLASSIC/HIGH/ULTRA)
   const startX = Math.max(0, Math.floor(viewX / 8) * 8 - 16);
   const endX = Math.min(WORLD_W, Math.ceil((viewX + screenW) / 8) * 8 + 16);
 
-  skyCtx.fillStyle = '#3f2e21';
-  skyCtx.beginPath();
-  skyCtx.moveTo(startX, WORLD_H);
-  for (let x = startX; x <= endX; x += 8) {
-    skyCtx.lineTo(x, terrainHeights[x]);
-  }
-  skyCtx.lineTo(endX, WORLD_H);
-  skyCtx.closePath();
-  skyCtx.fill();
-
-  for (let x = startX; x < endX; x += 8) {
-    const ty = terrainHeights[x];
-    skyCtx.fillStyle = '#654321';
-    skyCtx.fillRect(x, ty + 8, 9, 18);
-    skyCtx.fillStyle = ty > WATER_Y + 4 ? '#94a3b8' : '#22c55e';
-    skyCtx.fillRect(x, ty, 9, 9);
-    if (ty <= WATER_Y + 4) {
-      skyCtx.fillStyle = '#4ade80';
-      skyCtx.fillRect(x, ty, 9, 3);
+  if (!renderRealisticTerrain(skyCtx, terrainHeights, startX, endX, WATER_Y, 'air')) {
+    skyCtx.fillStyle = '#3f2e21';
+    skyCtx.beginPath();
+    skyCtx.moveTo(startX, WORLD_H);
+    for (let x = startX; x <= endX; x += 8) {
+      skyCtx.lineTo(x, terrainHeights[x]);
     }
+    skyCtx.lineTo(endX, WORLD_H);
+    skyCtx.closePath();
+    skyCtx.fill();
+
+    for (let x = startX; x < endX; x += 8) {
+      const ty = terrainHeights[x];
+      skyCtx.fillStyle = '#654321';
+      skyCtx.fillRect(x, ty + 8, 9, 18);
+      skyCtx.fillStyle = ty > WATER_Y + 4 ? '#94a3b8' : '#22c55e';
+      skyCtx.fillRect(x, ty, 9, 9);
+      if (ty <= WATER_Y + 4) {
+        skyCtx.fillStyle = '#4ade80';
+        skyCtx.fillRect(x, ty, 9, 3);
+      }
+    }
+    renderTerrainShadingOverlay(skyCtx, terrainHeights, startX, endX, WATER_Y, 'air');
   }
-  renderTerrainShadingOverlay(skyCtx, terrainHeights, startX, endX, WATER_Y, 'air');
   renderEntityShadowsAndReflections(skyCtx, {
     planes: state.planes,
     groundTargets: state.groundTargets,
@@ -381,15 +446,8 @@ export function renderWorld(dt) {
     }
   }
 
-  // Particles
-  for (const pt of state.particles) {
-    const a = clamp(pt.life / pt.maxLife, 0, 1);
-    skyCtx.globalAlpha = a;
-    skyCtx.fillStyle = pt.color;
-    const s = Math.max(2, Math.round(pt.size * (0.6 + 0.4 * a)));
-    skyCtx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
-  }
-  skyCtx.globalAlpha = 1;
+  // Particles (Volumetric Smoke/Fireballs on REALISTIC, Crisp Pixel on Tiers 1-3)
+  renderWorldParticles(skyCtx, state.particles);
 
   // Cannon Tracer Rounds
   for (const b of state.bullets) {
@@ -464,7 +522,8 @@ export function renderWorld(dt) {
     skyCtx.fillRect(px - stride, py - 2, 3, 4);
   }
 
-  // Fighter Aircraft (CLASSIC Pixel -> HIGH Shaded -> ULTRA Photorealistic Jet!)
+  // High-Altitude Condensation Contrails (REALISTIC) + Fighter Aircraft (4-Tier Realism!)
+  renderRealisticAircraftTrails(skyCtx, state.planes);
   for (const p of state.planes) {
     if (!p.alive) continue;
     const pBase = BASES[p.team] || (p.x < WORLD_W / 2 ? BASES.blue : BASES.red);

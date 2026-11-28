@@ -26,7 +26,7 @@ export const state = {
   artilleryEnabled: true,
   submarinesEnabled: true,
   strikeDifficulty: 'NORMAL', // 'EASY' | 'NORMAL' | 'HARD' | 'ACE' for Bomber & Strike missions!
-  graphicsQuality: 'HIGH', // 'CLASSIC' (Tier 1) | 'HIGH' (Tier 2) | 'ULTRA' (Tier 3)
+  graphicsQuality: 'HIGH', // 'CLASSIC' (1) | 'HIGH' (2) | 'ULTRA' (3) | 'REALISTIC' (4)
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
@@ -182,7 +182,7 @@ export function setStrikeDifficulty(diffId = null) {
   return getStrikeDifficultyConfig();
 }
 
-export const GRAPHICS_QUALITY_ORDER = ['CLASSIC', 'HIGH', 'ULTRA'];
+export const GRAPHICS_QUALITY_ORDER = ['CLASSIC', 'HIGH', 'ULTRA', 'REALISTIC'];
 export const GRAPHICS_PRESETS = {
   CLASSIC: {
     id: 'CLASSIC',
@@ -203,6 +203,7 @@ export const GRAPHICS_PRESETS = {
     dynamicBloom: false,
     atmosphereMotes: false,
     vignette: false,
+    realistic: false,
     btnMenuClass: 'btn-retro bg-slate-800 text-slate-200 text-xs font-bold px-2.5 py-2 rounded',
     btnHudClass: 'pixel-panel hover:bg-slate-800 text-[10px] text-slate-200 font-bold px-2 py-1 rounded cursor-pointer'
   },
@@ -225,6 +226,7 @@ export const GRAPHICS_PRESETS = {
     dynamicBloom: true,
     atmosphereMotes: false,
     vignette: false,
+    realistic: false,
     btnMenuClass: 'btn-retro bg-teal-700 text-white text-xs font-bold px-2.5 py-2 rounded',
     btnHudClass: 'pixel-panel hover:bg-teal-900/70 border-teal-400 text-[10px] text-teal-200 font-bold px-2 py-1 rounded cursor-pointer'
   },
@@ -247,8 +249,32 @@ export const GRAPHICS_PRESETS = {
     dynamicBloom: true,
     atmosphereMotes: true,
     vignette: true,
+    realistic: false,
     btnMenuClass: 'btn-retro bg-amber-400 text-slate-950 text-xs font-extrabold px-2.5 py-2 rounded',
     btnHudClass: 'pixel-panel hover:bg-amber-900/70 border-amber-400 text-[10px] text-amber-300 font-bold px-2 py-1 rounded cursor-pointer'
+  },
+  REALISTIC: {
+    id: 'REALISTIC',
+    tier: 4,
+    label: 'REALISTIC ✦',
+    shortLabel: '4:REAL',
+    description: 'Photorealistic Military Sim: real-world camo/steel liveries, natural terrain & pines, smooth ocean swells, volumetric smoke & contrails',
+    maxDpr: 2.0,
+    smoothCanvas: true,
+    atmosphericSky: true,
+    volumetricClouds: true,
+    parallaxLayers: 4,
+    waterReflections: true,
+    underwaterCaustics: true,
+    terrainShading: true,
+    entityShadows: true,
+    godRays: true,
+    dynamicBloom: true,
+    atmosphereMotes: true,
+    vignette: true,
+    realistic: true,
+    btnMenuClass: 'btn-retro bg-gradient-to-r from-emerald-400 to-cyan-300 text-slate-950 text-xs font-extrabold px-2.5 py-2 rounded',
+    btnHudClass: 'pixel-panel hover:bg-emerald-900/70 border-emerald-300 text-[10px] text-emerald-300 font-extrabold px-2 py-1 rounded cursor-pointer'
   }
 };
 
@@ -269,7 +295,7 @@ export function applyGraphicsCanvasStyle() {
   }
   if (typeof document !== 'undefined') {
     if (document.body && document.body.classList) {
-      document.body.classList.remove('gfx-tier-1', 'gfx-tier-2', 'gfx-tier-3');
+      document.body.classList.remove('gfx-tier-1', 'gfx-tier-2', 'gfx-tier-3', 'gfx-tier-4');
       document.body.classList.add(`gfx-tier-${cfg.tier}`);
     }
     const menuBtn = document.getElementById('btn-menu-graphics');
@@ -278,12 +304,12 @@ export function applyGraphicsCanvasStyle() {
     if (menuLbl) menuLbl.textContent = cfg.label;
     if (menuBtn) {
       menuBtn.className = cfg.btnMenuClass;
-      menuBtn.title = `Graphics Tier ${cfg.tier}/3 (${cfg.label}): ${cfg.description} [Click or press P]`;
+      menuBtn.title = `Graphics Tier ${cfg.tier}/4 (${cfg.label}): ${cfg.description} [Click or press P]`;
     }
     if (hudBtn) {
       hudBtn.textContent = `GFX:${cfg.shortLabel}`;
       hudBtn.className = cfg.btnHudClass;
-      hudBtn.title = `Graphics Tier ${cfg.tier}/3 (${cfg.label}): ${cfg.description} [Click or press P]`;
+      hudBtn.title = `Graphics Tier ${cfg.tier}/4 (${cfg.label}): ${cfg.description} [Click or press P]`;
     }
   }
 }
@@ -304,10 +330,12 @@ export function setGraphicsQuality(qualityId = null, announce = false) {
   applyGraphicsCanvasStyle();
   const cfg = getGraphicsConfig();
   if (announce && state.gameState === 'PLAYING') {
-    const col = cfg.id === 'ULTRA'
-      ? 'text-amber-300 border-amber-400'
-      : (cfg.id === 'HIGH' ? 'text-teal-300 border-teal-400' : 'text-slate-200 border-slate-400');
-    pushEventToast(`✨ GRAPHICS TIER ${cfg.tier}/3: ${cfg.label} — ${cfg.description}`, col);
+    const col = cfg.id === 'REALISTIC'
+      ? 'text-emerald-300 border-emerald-300'
+      : (cfg.id === 'ULTRA'
+        ? 'text-amber-300 border-amber-400'
+        : (cfg.id === 'HIGH' ? 'text-teal-300 border-teal-400' : 'text-slate-200 border-slate-400'));
+    pushEventToast(`✨ GRAPHICS TIER ${cfg.tier}/4: ${cfg.label} — ${cfg.description}`, col);
   }
   return cfg;
 }

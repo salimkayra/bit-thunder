@@ -36,6 +36,17 @@ body.gfx-tier-2 svg[id^="doll-svg-"] {
 body.gfx-tier-3 svg[id^="doll-svg-"] {
   filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55)) contrast(1.08);
 }
+body.gfx-tier-4 #sky-canvas {
+  filter: contrast(1.06) saturate(0.94);
+}
+body.gfx-tier-4 .pixel-panel {
+  background: rgba(9, 14, 22, 0.82);
+  border-color: rgba(148, 163, 184, 0.55);
+  backdrop-filter: blur(4px);
+}
+body.gfx-tier-4 svg[id^="doll-svg-"] {
+  filter: drop-shadow(0 0 7px rgba(52, 211, 153, 0.6)) contrast(1.12);
+}
 #sky-canvas {
   position: fixed;
   top: 0;

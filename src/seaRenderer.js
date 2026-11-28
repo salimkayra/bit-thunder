@@ -3,7 +3,7 @@ import { WORLD_W, WORLD_H, PX_TO_M, SUN_POS, RADAR_RANGES, clamp } from './const
 import { SEA_SURFACE_Y, SEA_FLOOR_Y, CARRIER_BLUE, DEEP_SEA_RADAR_MAX_M } from './seaConstants.js';
 import { SPRITE_CACHE, SHIP_SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { audio } from './audio.js';
-import { state, updateHullPaperDoll } from './state.js';
+import { state, updateHullPaperDoll, getGraphicsConfig } from './state.js';
 import {
   SHELL_GRAVITY,
   getShipRadarMode,
@@ -20,6 +20,8 @@ import {
   renderAtmosphericMountains,
   renderClouds,
   renderWaterSurface,
+  renderWorldParticles,
+  renderRealisticAircraftTrails,
   renderEntityShadowsAndReflections,
   renderDynamicWorldLighting,
   renderScreenPostFX
@@ -71,9 +73,18 @@ export function drawAircraftCarrier(skyCtx) {
   const c = CARRIER_BLUE;
   const deckW = c.deckX2 - c.deckX1;
   const y = c.deckY;
+  const realistic = getGraphicsConfig().realistic;
 
-  // Massive Naval Carrier Hull
-  skyCtx.fillStyle = '#334155';
+  // Massive Naval Carrier Hull (USN Haze Grey Metallic Shading in REALISTIC)
+  if (realistic) {
+    const hullGrad = skyCtx.createLinearGradient(0, y + 6, 0, SEA_SURFACE_Y + 14);
+    hullGrad.addColorStop(0, '#6c7a89');
+    hullGrad.addColorStop(0.55, '#4c5966');
+    hullGrad.addColorStop(1, '#2d3742');
+    skyCtx.fillStyle = hullGrad;
+  } else {
+    skyCtx.fillStyle = '#334155';
+  }
   skyCtx.beginPath();
   skyCtx.moveTo(c.deckX1 + 26, SEA_SURFACE_Y + 14);
   skyCtx.lineTo(c.deckX1, y + 6);
@@ -83,17 +94,17 @@ export function drawAircraftCarrier(skyCtx) {
   skyCtx.fill();
 
   // Red anti-fouling lower waterline stripe
-  skyCtx.fillStyle = '#991b1b';
+  skyCtx.fillStyle = realistic ? '#7f1d1d' : '#991b1b';
   skyCtx.fillRect(c.deckX1 + 24, SEA_SURFACE_Y - 2, deckW - 56, 8);
 
   // Armored Flight Deck Surface
-  skyCtx.fillStyle = '#1e293b';
+  skyCtx.fillStyle = realistic ? '#232b34' : '#1e293b';
   skyCtx.fillRect(c.deckX1 - 8, y - 4, deckW + 16, 10);
-  skyCtx.fillStyle = '#475569';
+  skyCtx.fillStyle = realistic ? '#3a4552' : '#475569';
   skyCtx.fillRect(c.deckX1 - 6, y - 4, deckW + 12, 4);
 
   // White Centerline & Yellow Catapult/Arresting Markings
-  skyCtx.fillStyle = '#f8fafc';
+  skyCtx.fillStyle = realistic ? 'rgba(241, 245, 249, 0.8)' : '#f8fafc';
   for (let rx = c.deckX1 + 22; rx < c.deckX2 - 22; rx += 42) {
     skyCtx.fillRect(rx, y - 3, 20, 2);
   }
@@ -103,11 +114,18 @@ export function drawAircraftCarrier(skyCtx) {
 
   // Carrier Island Superstructure & Spinning Radar Mast
   const ix = c.islandX;
-  skyCtx.fillStyle = '#475569';
+  if (realistic) {
+    const islGrad = skyCtx.createLinearGradient(ix - 34, y - 58, ix + 34, y - 4);
+    islGrad.addColorStop(0, '#7c8b99');
+    islGrad.addColorStop(1, '#3f4b57');
+    skyCtx.fillStyle = islGrad;
+  } else {
+    skyCtx.fillStyle = '#475569';
+  }
   skyCtx.fillRect(ix - 34, y - 58, 68, 54);
-  skyCtx.fillStyle = '#1e3a8a';
+  skyCtx.fillStyle = realistic ? '#2b3947' : '#1e3a8a';
   skyCtx.fillRect(ix - 30, y - 54, 60, 12);
-  skyCtx.fillStyle = '#38bdf8';
+  skyCtx.fillStyle = realistic ? '#93c5fd' : '#38bdf8';
   skyCtx.fillRect(ix - 24, y - 49, 48, 5); // Bridge glass
   skyCtx.fillStyle = '#f8fafc';
   skyCtx.font = 'bold 11px "JetBrains Mono", monospace';
@@ -540,32 +558,8 @@ export function renderSeaWorld(dt) {
     }
   }
 
-  // 10. Particles & Expanding Naval Artillery Shockwave Rings
-  for (const pt of state.particles) {
-    const a = clamp(pt.life / pt.maxLife, 0, 1);
-    if (pt.isShockwave) {
-      const rad = Math.max(8, Math.round((1 - a) * (pt.maxRadius || 180)));
-      skyCtx.save();
-      skyCtx.globalAlpha = a * 0.48;
-      skyCtx.fillStyle = pt.innerColor || '#fef08a';
-      skyCtx.beginPath();
-      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), Math.round(rad * 0.55), 0, Math.PI * 2);
-      skyCtx.fill();
-      skyCtx.globalAlpha = a * 0.92;
-      skyCtx.strokeStyle = pt.color || '#fb923c';
-      skyCtx.lineWidth = Math.max(2, Math.round(6 * a));
-      skyCtx.beginPath();
-      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), rad, 0, Math.PI * 2);
-      skyCtx.stroke();
-      skyCtx.restore();
-      continue;
-    }
-    skyCtx.globalAlpha = a;
-    skyCtx.fillStyle = pt.color;
-    const sz = Math.max(2, Math.round(pt.size * (0.6 + 0.4 * a)));
-    skyCtx.fillRect(Math.round(pt.x - sz / 2), Math.round(pt.y - sz / 2), sz, sz);
-  }
-  skyCtx.globalAlpha = 1;
+  // 10. Particles & Expanding Naval Artillery Shockwave Rings (Volumetric on REALISTIC)
+  renderWorldParticles(skyCtx, state.particles);
 
   // 11. Next-Gen Heavy Explosive & Naval Artillery Shells
   for (const sh of state.shells) {
@@ -667,7 +661,8 @@ export function renderSeaWorld(dt) {
     skyCtx.fillRect(px - stride, py - 2, 3, 4);
   }
 
-  // 16. Carrier Bomber / Seaplane / Stealth Sea Hawk Aircraft (3-Tier Realism!)
+  // 16. Contrails (REALISTIC) + Carrier Bomber / Seaplane / Stealth Sea Hawk Aircraft (4-Tier Realism!)
+  renderRealisticAircraftTrails(skyCtx, state.planes);
   for (const p of state.planes) {
     if (!p.alive) continue;
     const showGear = p.onGround || (p.y > CARRIER_BLUE.deckY - 95 && Math.abs(p.x - CARRIER_BLUE.x) < 420);

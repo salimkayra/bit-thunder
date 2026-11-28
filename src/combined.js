@@ -21,6 +21,9 @@ import {
   renderClouds,
   renderWaterSurface,
   renderTerrainShadingOverlay,
+  renderRealisticTerrain,
+  renderWorldParticles,
+  renderRealisticAircraftTrails,
   renderEntityShadowsAndReflections,
   renderDynamicWorldLighting,
   renderScreenPostFX
@@ -435,21 +438,23 @@ export function renderCombinedWorld(dt) {
   const startX = Math.max(0, Math.floor(viewX / 8) * 8 - 16);
   const endX = Math.min(landMaxX, Math.ceil((viewX + screenW) / 8) * 8 + 16);
   if (startX < endX) {
-    skyCtx.fillStyle = '#3b2f26';
-    skyCtx.beginPath();
-    skyCtx.moveTo(startX, WORLD_H);
-    for (let x = startX; x <= endX; x += 8) skyCtx.lineTo(x, groundTerrainHeights[x]);
-    skyCtx.lineTo(endX, WORLD_H);
-    skyCtx.closePath();
-    skyCtx.fill();
-    for (let x = startX; x < endX; x += 8) {
-      const ty = groundTerrainHeights[x];
-      skyCtx.fillStyle = '#65a30d';
-      skyCtx.fillRect(x, ty, 9, 9);
-      skyCtx.fillStyle = '#84cc16';
-      skyCtx.fillRect(x, ty, 9, 3);
+    if (!renderRealisticTerrain(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'combined')) {
+      skyCtx.fillStyle = '#3b2f26';
+      skyCtx.beginPath();
+      skyCtx.moveTo(startX, WORLD_H);
+      for (let x = startX; x <= endX; x += 8) skyCtx.lineTo(x, groundTerrainHeights[x]);
+      skyCtx.lineTo(endX, WORLD_H);
+      skyCtx.closePath();
+      skyCtx.fill();
+      for (let x = startX; x < endX; x += 8) {
+        const ty = groundTerrainHeights[x];
+        skyCtx.fillStyle = '#65a30d';
+        skyCtx.fillRect(x, ty, 9, 9);
+        skyCtx.fillStyle = '#84cc16';
+        skyCtx.fillRect(x, ty, 9, 3);
+      }
+      renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'combined');
     }
-    renderTerrainShadingOverlay(skyCtx, groundTerrainHeights, startX, endX, Infinity, 'combined');
   }
 
   drawAirbase(GROUND_BLUE_BASE);
@@ -478,7 +483,8 @@ export function renderCombinedWorld(dt) {
     drawTankModel(skyCtx, t, { timeSec: state.match.timeSec });
   }
 
-  // Aircraft (3-Tier Realism)
+  // Contrails (REALISTIC) + Aircraft (4-Tier Realism)
+  renderRealisticAircraftTrails(skyCtx, state.planes);
   for (const p of state.planes) {
     if (!p.alive) continue;
     drawPlaneModel(skyCtx, p, { showGear: p.onGround, timeSec: state.match.timeSec });
@@ -488,26 +494,8 @@ export function renderCombinedWorld(dt) {
   renderHelicopters(skyCtx);
   renderDrones(skyCtx);
 
-  // Projectiles, Missiles, Shells, Torpedoes & Particles (including Artillery Shockwaves!)
-  for (const pt of state.particles) {
-    const a = clamp(pt.life / pt.maxLife, 0, 1);
-    if (pt.isShockwave) {
-      const rad = Math.max(8, Math.round((1 - a) * (pt.maxRadius || 180)));
-      skyCtx.save();
-      skyCtx.globalAlpha = a * 0.9;
-      skyCtx.strokeStyle = pt.color || '#fb923c';
-      skyCtx.lineWidth = Math.max(2, Math.round(6 * a));
-      skyCtx.beginPath();
-      skyCtx.arc(Math.round(pt.x), Math.round(pt.y), rad, 0, Math.PI * 2);
-      skyCtx.stroke();
-      skyCtx.restore();
-      continue;
-    }
-    skyCtx.globalAlpha = a;
-    skyCtx.fillStyle = pt.color;
-    skyCtx.fillRect(Math.round(pt.x - pt.size / 2), Math.round(pt.y - pt.size / 2), Math.max(2, Math.round(pt.size)), Math.max(2, Math.round(pt.size)));
-  }
-  skyCtx.globalAlpha = 1;
+  // Projectiles, Missiles, Shells, Torpedoes & Particles (Volumetric on REALISTIC)
+  renderWorldParticles(skyCtx, state.particles);
   for (const sh of state.shells) {
     skyCtx.fillStyle = '#fb923c';
     skyCtx.fillRect(Math.round(sh.x - 3), Math.round(sh.y - 3), 6, 6);

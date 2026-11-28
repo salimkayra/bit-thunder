@@ -435,6 +435,7 @@ if (typeof globalThis.navigator === 'undefined') {{
 }}
 globalThis.document = {{
   readyState: 'loading',
+  body: makeEl('body', 'body'),
   documentElement: {{ clientWidth: 1280, clientHeight: 720 }},
   getElementById(id) {{
     if (!elements.has(id)) throw new Error('Missing element: ' + id);
@@ -2972,7 +2973,7 @@ const { handleKeyDown } = await mod('src/input.js');
 window.devicePixelRatio = 2;
 initGame();
 
-// 1. Verify all 3 progressive tiers (CLASSIC -> HIGH -> ULTRA) increase maxDpr, parallaxLayers & realism flags
+// 1. Verify all 4 progressive tiers (CLASSIC -> HIGH -> ULTRA -> REALISTIC) increase realism flags & parallax
 const order = [...GRAPHICS_QUALITY_ORDER];
 const tiers = order.map((id) => ({
   id,
@@ -2982,9 +2983,10 @@ const tiers = order.map((id) => ({
   godRays: GRAPHICS_PRESETS[id].godRays,
   underwaterCaustics: GRAPHICS_PRESETS[id].underwaterCaustics,
   dynamicBloom: GRAPHICS_PRESETS[id].dynamicBloom,
+  realistic: Boolean(GRAPHICS_PRESETS[id].realistic),
 }));
 
-// 2. Verify cycling via setGraphicsQuality & [P] hotkey updates HiDPI canvas width, smoothing & UI buttons
+// 2. Verify cycling via setGraphicsQuality & [P] hotkey across CLASSIC -> HIGH -> ULTRA -> REALISTIC -> CLASSIC
 setGraphicsQuality('CLASSIC');
 const classicCanvasW = state.skyCanvas.width;
 const classicMenuLbl = document.getElementById('menu-gfx-label').textContent;
@@ -3004,12 +3006,21 @@ const ultraMenuLbl = document.getElementById('menu-gfx-label').textContent;
 const ultraHudBtn = document.getElementById('btn-hud-graphics').textContent;
 
 handleKeyDown({ code: 'KeyP', repeat: false });
-const afterP3Wrap = state.graphicsQuality;
+const afterP3 = state.graphicsQuality;
+const realCanvasW = state.skyCanvas.width;
+const realMenuLbl = document.getElementById('menu-gfx-label').textContent;
+const realHudBtn = document.getElementById('btn-hud-graphics').textContent;
+const realBodyClass = document.body.classList.contains('gfx-tier-4');
 
-// 3. Measure progressive rendering realism (radial gradients / ellipses / draw calls) across CLASSIC -> HIGH -> ULTRA in SEA & AIR!
+handleKeyDown({ code: 'KeyP', repeat: false });
+const afterP4Wrap = state.graphicsQuality;
+
+// 3. Measure progressive rendering realism (radial gradients / ellipses / strokes) across CLASSIC -> HIGH -> ULTRA -> REALISTIC in SEA!
 setTheater('SEA');
 state.selectedMode = 'sea_dogfight';
 startActiveMission();
+// Seed a smoke/fire particle so volumetric particle radial gradients are also exercised!
+state.particles.push({ x: state.cam.x, y: state.cam.y, vx: 0, vy: 0, size: 10, color: '#fb923c', life: 0.8, maxLife: 1.0 });
 const seaMetrics = {};
 for (const q of order) {
   setGraphicsQuality(q);
@@ -3019,16 +3030,24 @@ for (const q of order) {
     totalCalls: state.skyCtx.calls.length,
     radialGrads: state.skyCtx.calls.filter((c) => c[0] === 'radialGrad').length,
     ellipses: state.skyCtx.calls.filter((c) => c[0] === 'ellipse').length,
+    strokes: state.skyCtx.calls.filter((c) => c[0] === 'stroke').length,
   };
 }
 
-// 4. Verify ULTRA renders cleanly without error across all 5 theaters (AIR, SEA, GROUND, HELI, COMBINED)
-setGraphicsQuality('ULTRA');
+// 4. Verify REALISTIC renders cleanly across all 5 theaters (AIR, SEA, GROUND, HELI, COMBINED) with natural terrain, contrails & swells
+setGraphicsQuality('REALISTIC');
 const renderedTheaters = [];
+const airRealisticMetrics = {};
 for (const th of ['AIR', 'SEA', 'GROUND', 'HELI', 'COMBINED']) {
   setTheater(th);
   startActiveMission();
+  state.particles.push({ x: state.cam.x, y: state.cam.y, vx: 0, vy: 0, size: 12, color: '#94a3b8', life: 0.9, maxLife: 1.0 });
+  state.skyCtx.calls.length = 0;
   stepFrame(0.016);
+  if (th === 'AIR') {
+    airRealisticMetrics.strokes = state.skyCtx.calls.filter((c) => c[0] === 'stroke').length;
+    airRealisticMetrics.radialGrads = state.skyCtx.calls.filter((c) => c[0] === 'radialGrad').length;
+  }
   renderedTheaters.push(th);
 }
 
@@ -3047,24 +3066,34 @@ console.log(JSON.stringify({
   ultraCanvasW,
   ultraMenuLbl,
   ultraHudBtn,
-  afterP3Wrap,
+  afterP3,
+  realCanvasW,
+  realMenuLbl,
+  realHudBtn,
+  realBodyClass,
+  afterP4Wrap,
   seaMetrics,
+  airRealisticMetrics,
   renderedTheaters,
   activeCfgId: getGraphicsConfig().id,
 }));
 """
         )
-        self.assertEqual(result["order"], ["CLASSIC", "HIGH", "ULTRA"])
-        self.assertEqual([t["tier"] for t in result["tiers"]], [1, 2, 3])
+        self.assertEqual(result["order"], ["CLASSIC", "HIGH", "ULTRA", "REALISTIC"])
+        self.assertEqual([t["tier"] for t in result["tiers"]], [1, 2, 3, 4])
         self.assertLess(result["tiers"][0]["maxDpr"], result["tiers"][1]["maxDpr"])
         self.assertLess(result["tiers"][1]["maxDpr"], result["tiers"][2]["maxDpr"])
+        self.assertEqual(result["tiers"][3]["maxDpr"], 2.0)
         self.assertLess(result["tiers"][0]["parallaxLayers"], result["tiers"][1]["parallaxLayers"])
         self.assertLess(result["tiers"][1]["parallaxLayers"], result["tiers"][2]["parallaxLayers"])
+        self.assertLess(result["tiers"][2]["parallaxLayers"], result["tiers"][3]["parallaxLayers"])
         self.assertFalse(result["tiers"][0]["dynamicBloom"])
         self.assertTrue(result["tiers"][1]["dynamicBloom"])
         self.assertFalse(result["tiers"][1]["godRays"])
         self.assertTrue(result["tiers"][2]["godRays"])
         self.assertTrue(result["tiers"][2]["underwaterCaustics"])
+        self.assertFalse(result["tiers"][2]["realistic"])
+        self.assertTrue(result["tiers"][3]["realistic"])
 
         self.assertEqual(result["classicCanvasW"], 1280)
         self.assertFalse(result["classicSmooth"])
@@ -3080,14 +3109,23 @@ console.log(JSON.stringify({
         self.assertEqual(result["ultraCanvasW"], 2560)
         self.assertEqual(result["ultraMenuLbl"], "ULTRA ★")
         self.assertEqual(result["ultraHudBtn"], "GFX:3:ULTRA")
-        self.assertEqual(result["afterP3Wrap"], "CLASSIC")
 
-        # Each tier adds richer lighting, cloud & water realism
+        self.assertEqual(result["afterP3"], "REALISTIC")
+        self.assertEqual(result["realCanvasW"], 2560)
+        self.assertEqual(result["realMenuLbl"], "REALISTIC ✦")
+        self.assertEqual(result["realHudBtn"], "GFX:4:REAL")
+        self.assertTrue(result["realBodyClass"])
+        self.assertEqual(result["afterP4Wrap"], "CLASSIC")
+
+        # Each tier adds richer lighting, cloud, swell & volumetric realism
         self.assertEqual(result["seaMetrics"]["CLASSIC"]["ellipses"], 0)
         self.assertGreater(result["seaMetrics"]["HIGH"]["ellipses"], 0)
         self.assertGreater(result["seaMetrics"]["ULTRA"]["radialGrads"], result["seaMetrics"]["HIGH"]["radialGrads"])
+        self.assertGreater(result["seaMetrics"]["REALISTIC"]["radialGrads"], result["seaMetrics"]["ULTRA"]["radialGrads"])
+        self.assertGreater(result["airRealisticMetrics"]["strokes"], 0)
+        self.assertGreater(result["airRealisticMetrics"]["radialGrads"], 0)
         self.assertEqual(result["renderedTheaters"], ["AIR", "SEA", "GROUND", "HELI", "COMBINED"])
-        self.assertEqual(result["activeCfgId"], "ULTRA")
+        self.assertEqual(result["activeCfgId"], "REALISTIC")
 
     def test_progressive_vehicle_model_realism_across_graphics_tiers(self) -> None:
         result = run_node_module_test(
@@ -3131,7 +3169,7 @@ const mq9 = { id: 201, type: 'naval_reaper', team: 'blue', x: 4200, y: 2400, fac
 const seahawkDrone = { id: 202, type: 'ship_drone', team: 'blue', x: 4400, y: 2500, facing: 1, missileAmmo: 4, rotorPhase: 0.6 };
 const fpvDrone = { id: 203, type: 'tank_kamikaze', team: 'blue', x: 4600, y: 2700, facing: 1, angle: 0.1 };
 
-const tiers = ['CLASSIC', 'HIGH', 'ULTRA'];
+const tiers = ['CLASSIC', 'HIGH', 'ULTRA', 'REALISTIC'];
 const report = {};
 for (const q of tiers) {
   setGraphicsQuality(q);
@@ -3176,6 +3214,10 @@ console.log(JSON.stringify(report));
         # Tier 3 ULTRA adds even richer geometry/optics/details over HIGH on every vehicle & drone class!
         for kind in ("plane", "seahawkPlane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52", "mq9Reaper", "seahawkDrone"):
             self.assertGreater(result["ULTRA"][kind]["total"], result["HIGH"][kind]["total"], msg=f"ULTRA {kind} should be more detailed than HIGH")
+
+        # Tier 4 REALISTIC adds real-world military liveries + micro-details over ULTRA on every vehicle & drone class!
+        for kind in ("plane", "seahawkPlane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52", "mq9Reaper", "seahawkDrone"):
+            self.assertGreater(result["REALISTIC"][kind]["total"], result["ULTRA"][kind]["total"], msg=f"REALISTIC {kind} should add Tier 4 micro-details over ULTRA")
 
 
 if __name__ == "__main__":

@@ -40,7 +40,42 @@ function drawEllipsePath(ctx, x, y, rx, ry) {
   }
 }
 
-function resolvePalette(palMap, key, fallbackKey = 'blue') {
+const REALISTIC_MILITARY_PALETTES = {
+  plane: {
+    blue:    { O: '#18202a', B: '#7c8996', L: '#b6c2ce', D: '#4a5562', Y: '#38bdf8', N: '#334155', C: '#38bdf8', G: '#e0f2fe' },
+    red:     { O: '#141c21', B: '#586d78', L: '#8ea2ae', D: '#34444d', Y: '#b91c1c', N: '#1e293b', C: '#38bdf8', G: '#e0f2fe' },
+    gold:    { O: '#1f1c14', B: '#9c8f68', L: '#cfc49e', D: '#61573b', Y: '#eab308', N: '#334155', C: '#facc15', G: '#fef9c3' },
+    drone:   { O: '#211810', B: '#946743', L: '#c2926b', D: '#5e3d23', Y: '#f59e0b', N: '#334155', C: '#38bdf8', G: '#e0f2fe' }
+  },
+  ship: {
+    blue:    { O: '#182028', B: '#74808c', L: '#a6b2bd', D: '#4a5560', S: '#626e7a', W: '#cfd8e0', Y: '#d97706', R: '#38bdf8' },
+    red:     { O: '#161b21', B: '#535e69', L: '#828e99', D: '#343c45', S: '#47515c', W: '#bcc7d1', Y: '#b91c1c', R: '#fb7185' },
+    gold:    { O: '#1f1c14', B: '#8c8369', L: '#bfb69b', D: '#544e3c', S: '#6b6552', W: '#e2dcc8', Y: '#eab308', R: '#38bdf8' },
+    drone:   { O: '#1f1812', B: '#82644e', L: '#b08f76', D: '#523b2c', S: '#6e5645', W: '#d6c6b8', Y: '#f59e0b', R: '#fb923c' }
+  },
+  sub: {
+    blue:    { O: '#090d12', B: '#262e38', L: '#4b5663', D: '#13181f', S: '#2e3742', W: '#94a3b8', Y: '#38bdf8', R: '#38bdf8' },
+    red:     { O: '#090b0f', B: '#22262d', L: '#424852', D: '#111418', S: '#2a2f38', W: '#94a3b8', Y: '#b91c1c', R: '#fb7185' }
+  },
+  tank: {
+    blue:    { O: '#1c1a14', B: '#7d7459', L: '#a89e80', D: '#544e3b', T: '#272a2e', W: '#7d8287', Y: '#d97706', R: '#38bdf8' },
+    red:     { O: '#131a12', B: '#475740', L: '#6c7d64', D: '#2c3827', T: '#242724', W: '#6f756e', Y: '#b91c1c', R: '#fb7185' },
+    gold:    { O: '#1f1a10', B: '#96875c', L: '#c7b88b', D: '#5e5335', T: '#2b2924', W: '#9e9784', Y: '#eab308', R: '#38bdf8' },
+    drone:   { O: '#1c150f', B: '#825d42', L: '#ad8466', D: '#523825', T: '#2b2622', W: '#8f847b', Y: '#f59e0b', R: '#fb923c' }
+  },
+  heli: {
+    blue:    { O: '#141914', B: '#485244', L: '#6d7868', D: '#2c3329', C: '#38bdf8', G: '#e0f2fe', S: '#64748b', R: '#38bdf8' },
+    red:     { O: '#121614', B: '#3b453f', L: '#5b6660', D: '#212925', C: '#38bdf8', G: '#e0f2fe', S: '#525c57', R: '#fb7185' },
+    gold:    { O: '#1c1912', B: '#7d7356', L: '#a69a79', D: '#4d4633', C: '#facc15', G: '#fef9c3', S: '#78716c', R: '#eab308' }
+  }
+};
+
+function resolvePalette(palMap, key, fallbackKey = 'blue', kind = null, tier = 1) {
+  if (tier >= 4 && kind && REALISTIC_MILITARY_PALETTES[kind]) {
+    const rMap = REALISTIC_MILITARY_PALETTES[kind];
+    const teamKey = (key === 'blue' || key === 'red' || key === 'gold' || key === 'drone') ? key : fallbackKey;
+    return rMap[teamKey] || rMap[fallbackKey] || rMap.blue;
+  }
   return palMap[key] || palMap[fallbackKey] || palMap.blue;
 }
 
@@ -54,9 +89,10 @@ export function drawPlaneModel(ctx, p, opts = {}) {
   const spriteKey = p.isDrone
     ? 'drone'
     : (p.paletteKey || (SPRITE_CACHE[def.id] && SPRITE_CACHE[def.id][p.team] ? p.team : 'blue'));
-  const pal = resolvePalette(PALETTES, spriteKey, 'blue');
+  const pal = resolvePalette(PALETTES, spriteKey, p.team === 'red' ? 'red' : 'blue', 'plane', tier);
   const showGear = Boolean(opts.showGear);
   const scale = opts.scale || 1;
+  const isRealistic = tier >= 4;
 
   ctx.save();
   if (!opts.isPreview) {
@@ -290,6 +326,19 @@ export function drawPlaneModel(ctx, p, opts = {}) {
         ctx.beginPath();
         ctx.moveTo(-34, -3.5); ctx.lineTo(39, 0.5); ctx.lineTo(-34, 3.5);
         ctx.stroke();
+      }
+      if (isRealistic) {
+        // REALISTIC: Pilot visor inside gold stealth canopy, red-hot turbine nozzle core & RAM fuselage weathering
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(14, -4.5, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(19, -5.8, 1.4, 2.2); // Holographic HUD combiner glass
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.65)';
+        ctx.fillRect(-35.5, -1.8, 2.5, 3.6); // Hot titanium inner exhaust core
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+        ctx.fillRect(-26, 2.5, 42, 2.4); // Underside belly ambient shadow
       }
       if (!opts.isPreview && Math.sin(timeSec * 8 + (p.id || 0)) > 0.65) {
         ctx.fillStyle = '#22d3ee';
@@ -601,7 +650,24 @@ export function drawPlaneModel(ctx, p, opts = {}) {
   drawEllipsePath(ctx, canX + 1.5, canY - 1.5, 3.4, 1.1);
   ctx.fill();
 
-  // ULTRA: Pulsing wingtip / tailfin anti-collision navigation strobe light
+  if (isRealistic) {
+    // REALISTIC: Pilot helmet & green HUD glass inside canopy, hot turbine ring, metallic rivets & wingroot shadow
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(canX - 1.5, canY + 0.2, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(canX + 3.2, canY - 1.2, 1.4, 2.2); // Cockpit HUD combiner
+    if (!isProp) {
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.6)';
+      ctx.fillRect(isA10 ? -24.5 : -34.5, isA10 ? -7.5 : -1.8, 2.2, 3.6);
+    }
+    // Weathered fuselage ambient occlusion along belly & wingroot
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.fillRect(-24, 2.2, 42, 2.5);
+  }
+
+  // ULTRA / REALISTIC: Pulsing wingtip / tailfin anti-collision navigation strobe light
   if (isUltra && !opts.isPreview && Math.sin(timeSec * 8 + (p.id || 0)) > 0.65) {
     ctx.fillStyle = p.team === 'blue' ? '#38bdf8' : '#fb7185';
     ctx.beginPath();
@@ -626,9 +692,10 @@ export function drawShipModel(ctx, s, opts = {}) {
   const spriteKey = s.isDrone
     ? 'drone'
     : (s.paletteKey || (SHIP_SPRITE_CACHE[def.id] && SHIP_SPRITE_CACHE[def.id][s.team] ? s.team : 'red'));
-  const pal = resolvePalette(SHIP_PALETTES, spriteKey, 'blue');
+  const pal = resolvePalette(SHIP_PALETTES, spriteKey, s.team === 'red' ? 'red' : 'blue', s.isSubmarine ? 'sub' : 'ship', tier);
   const hw = s.hullW || def.hullW || 112;
   const hh = s.hullH || def.hullH || 36;
+  const isRealistic = tier >= 4;
 
   // TIER 1: Classic Pixel Warship / Submarine
   if (tier === 1) {
@@ -795,6 +862,17 @@ export function drawShipModel(ctx, s, opts = {}) {
       ctx.beginPath();
       ctx.arc(9, -halfH * 0.76, 1.8, 0, Math.PI * 2);
       ctx.fill();
+      if (isRealistic) {
+        // REALISTIC: Wet specular hydrodynamic sheen, chin passive sonar dome band & stern wake bubbles
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+        drawEllipsePath(ctx, halfW * 0.1, -3.2, halfW * 0.62, 1.5);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(halfW * 0.76, 4, 5.5, -0.7, 0.7);
+        ctx.stroke();
+      }
     }
     ctx.restore();
     return;
@@ -917,6 +995,30 @@ export function drawShipModel(ctx, s, opts = {}) {
       ctx.quadraticCurveTo(halfW * 1.06, halfH * 0.35, halfW * 0.84, halfH * 0.38);
       ctx.stroke();
     }
+    if (isRealistic) {
+      // REALISTIC: Steel rigging stay cables, spherical SATCOM radomes, bridge RHIB lifeboat & rust weathering!
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.48)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(mastX, -halfH * 1.2); ctx.lineTo(halfW * 0.76, 0);
+      ctx.moveTo(mastX, -halfH * 1.15); ctx.lineTo(-halfW * 0.56, -halfH * 0.32);
+      ctx.moveTo(mastX - 9, -halfH * 1.02); ctx.lineTo(mastX + 9, -halfH * 1.02); // Yardarm
+      ctx.stroke();
+
+      // White golfball SATCOM domes + deck RHIB boat
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(-halfW * 0.22, -halfH * 0.56, 3.2, 0, Math.PI * 2);
+      ctx.arc(halfW * 0.14, -halfH * 0.9, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-halfW * 0.42, -3.5, 11, 3.2); // RHIB lifeboat
+      // Subtle weathered rust streak beneath hull scuppers
+      ctx.fillStyle = 'rgba(124, 45, 18, 0.26)';
+      for (let rs = -2; rs <= 2; rs++) {
+        ctx.fillRect(rs * (halfW * 0.24), 6.5, 2, 5);
+      }
+    }
   }
 
   ctx.restore();
@@ -932,9 +1034,10 @@ export function drawTankModel(ctx, t, opts = {}) {
   const spriteKey = t.isDrone
     ? 'drone'
     : (t.paletteKey || (TANK_SPRITE_CACHE[def.id] && TANK_SPRITE_CACHE[def.id][t.team] ? t.team : 'red'));
-  const pal = resolvePalette(TANK_PALETTES, spriteKey, 'blue');
+  const pal = resolvePalette(TANK_PALETTES, spriteKey, t.team === 'red' ? 'red' : 'blue', 'tank', tier);
   const hw = t.hullW || def.hullW || 78;
   const hh = t.hullH || def.hullH || 34;
+  const isRealistic = tier >= 4;
 
   // TIER 1: Classic Pixel Tank / AA / Artillery / HIMARS
   if (tier === 1) {
@@ -1111,6 +1214,23 @@ export function drawTankModel(ctx, t, opts = {}) {
       // Glowing LED truck headlight
       ctx.fillStyle = '#fef08a';
       ctx.fillRect(halfW * 0.91, 1.5, 3.5, 3);
+      if (isRealistic) {
+        // REALISTIC: Headlight light beam cone + dusty mudguards & rear exhaust stack
+        const beam = makeLinearGrad(ctx, halfW * 0.94, 3, halfW * 1.9, 10, [
+          [0, 'rgba(254, 249, 195, 0.28)'],
+          [1, 'rgba(254, 249, 195, 0)']
+        ], 'rgba(254, 249, 195, 0.14)');
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(halfW * 0.94, 1);
+        ctx.lineTo(halfW * 1.85, -3);
+        ctx.lineTo(halfW * 1.85, 14);
+        ctx.lineTo(halfW * 0.94, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = 'rgba(120, 100, 74, 0.38)';
+        ctx.fillRect(-halfW * 0.88, 6.5, halfW * 1.72, 2.8); // Dusty undercarriage grime
+      }
     }
 
     ctx.restore();
@@ -1239,6 +1359,29 @@ export function drawTankModel(ctx, t, opts = {}) {
     ctx.moveTo(-halfW * 0.42, -halfH * 0.82);
     ctx.lineTo(-halfW * 0.48 + sway, -halfH * 1.48);
     ctx.stroke();
+
+    if (isRealistic) {
+      // REALISTIC: ERA reactive armor block seams, dusty lower skirt mud weathering & headlight beam cone!
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = 0.9;
+      for (let b = -3; b <= 3; b++) {
+        ctx.strokeRect(b * 9, 0.5, 8, 5);
+      }
+      ctx.fillStyle = 'rgba(120, 100, 74, 0.34)';
+      ctx.fillRect(-halfW * 0.86, 5.5, halfW * 1.72, 2.5);
+      const beam = makeLinearGrad(ctx, halfW * 0.9, 3, halfW * 1.85, 10, [
+        [0, 'rgba(254, 249, 195, 0.25)'],
+        [1, 'rgba(254, 249, 195, 0)']
+      ], 'rgba(254, 249, 195, 0.12)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(halfW * 0.9, 1);
+      ctx.lineTo(halfW * 1.8, -2);
+      ctx.lineTo(halfW * 1.8, 13);
+      ctx.lineTo(halfW * 0.9, 4.5);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   ctx.restore();
@@ -1254,10 +1397,11 @@ export function drawHeliModel(ctx, h, opts = {}) {
   const spriteKey = h.isDrone
     ? 'drone'
     : (h.paletteKey || (HELI_SPRITE_CACHE[def.id] && HELI_SPRITE_CACHE[def.id][h.team] ? h.team : 'red'));
-  const pal = resolvePalette(HELI_PALETTES, spriteKey, 'blue');
+  const pal = resolvePalette(HELI_PALETTES, spriteKey, h.team === 'red' ? 'red' : 'blue', 'heli', tier);
   const hw = h.hullW || def.hullW || 82;
   const hh = h.hullH || def.hullH || 34;
   const rotorPhase = h.rotorPhase !== undefined ? h.rotorPhase : (timeSec * 30);
+  const isRealistic = tier >= 4;
 
   ctx.save();
   if (!opts.isPreview) {
@@ -1456,6 +1600,20 @@ export function drawHeliModel(ctx, h, opts = {}) {
       ctx.arc(-halfW * 0.89, -15, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (isRealistic) {
+      // REALISTIC: Rotor swashplate hub mechanics, riveted tailboom seams & subtle turbine heat-haze plume
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(mastX - 4.5, -13.5, 9, 2.2);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(-18, -5); ctx.lineTo(-18, 2.5);
+      ctx.moveTo(-26, -4); ctx.lineTo(-26, 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.22)';
+      drawEllipsePath(ctx, -12, -8, 8, 2.5);
+      ctx.fill();
+    }
   }
 
   ctx.restore();
@@ -1468,6 +1626,7 @@ export function drawHeliModel(ctx, h, opts = {}) {
 export function drawDroneModel(ctx, d, opts = {}) {
   const tier = getTier(opts.tier);
   const isUltra = tier >= 3;
+  const isRealistic = tier >= 4;
   const timeSec = opts.timeSec !== undefined ? opts.timeSec : (state.match.timeSec || 0);
   const isBlue = d.team === 'blue';
 
@@ -1647,6 +1806,17 @@ export function drawDroneModel(ctx, d, opts = {}) {
         ctx.fillStyle = '#4ade80';
         ctx.beginPath();
         ctx.arc(-24.5, -13, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (isRealistic) {
+        // REALISTIC: Sapphire FLIR aperture ring, SATCOM antenna seam & warm exhaust heat glow
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.72)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(16.2, 4.3, 2.1, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.24)';
+        drawEllipsePath(ctx, -28, 0, 5.5, 2.2);
         ctx.fill();
       }
     }
@@ -1851,6 +2021,14 @@ export function drawDroneModel(ctx, d, opts = {}) {
         ctx.fillStyle = '#ef4444';
         ctx.beginPath();
         ctx.arc(-28.5, -13.5, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (isRealistic) {
+        // REALISTIC: Rotor swashplate hub, FLIR sapphire lens ring & T700 turbine heat plume
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-4, -12, 8, 1.8);
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.22)';
+        drawEllipsePath(ctx, -12, -7, 6.5, 2.0);
         ctx.fill();
       }
     }
