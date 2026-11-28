@@ -437,7 +437,54 @@ export const ARTILLERY_DEFS = [
   }
 ];
 
-export const ALL_GROUND_DEFS = [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS];
+// M142 HIMARS Tactical Missile Truck (3x Suborbital Ballistic Missiles + 3x TV-Guided Missiles!) (28x12 pixel art)
+export const HIMARS_DEFS = [
+  {
+    id: 'himars',
+    name: 'M142 HIMARS',
+    code: 'HM',
+    role: 'SUBORBITAL & TV ROCKET TRUCK',
+    vehicleClass: 'himars',
+    isHimars: true,
+    avionicsNote: 'PD RADAR (18km) • 3x SUBORBITAL MSL [B] • 3x TV-GUIDED MSL [E] • GMLRS HE [SPC] • 20x FLR',
+    radarModes: ['PD', 'SRC', 'ACM', 'OFF'],
+    hasPD: true,
+    maxRadarM: 18000,
+    maxSpeed: 168,
+    accel: 155,
+    hpMax: 235,
+    shellMax: 24,
+    shellDmg: 58,
+    shellSplash: 115,
+    shellSpeed: 1080,
+    shellBurst: 2,
+    shellCooldown: 1.9,
+    mgMax: 450,
+    mgCooldown: 0.08,
+    atgmMax: 0,
+    suborbitalMax: 3,
+    tvMissileMax: 3,
+    cmMax: 20,
+    hullW: 82,
+    hullH: 36,
+    art: [
+      '.......OOOOOO...............',
+      '.....OORRRRRROO.............',
+      '....OOYYYYYYYYOO............',
+      '...OOBBBBBBBBBBOO...OOOOO...',
+      '..OOBBBBBBBBBBBBO..OBBLLBO..',
+      '..OOBBBBBBBBBBBBOOOBBWWBBO..',
+      '.OOBBBBBBBBBBBBBBBBBBBBBBBO.',
+      '.ODDDDDDDDDDDDDDDDDDDDDDDDO.',
+      '..OOTTTTOOOOTTTTOOOOTTTTOO..',
+      '..OTWWWWTOOTWWWWTOOTWWWWTO..',
+      '...OTTTTO...OTTTTO..OTTTTO..',
+      '....OOOO.....OOOO....OOOO...'
+    ]
+  }
+];
+
+export const ALL_GROUND_DEFS = [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...HIMARS_DEFS, ...ARTILLERY_DEFS];
 
 export function getTankDef(id) {
   return ALL_GROUND_DEFS.find((d) => d.id === id) || TANK_DEFS[0];

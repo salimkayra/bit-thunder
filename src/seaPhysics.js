@@ -294,6 +294,7 @@ export function updateShips(dt) {
     if (s.shellCooldown > 0) s.shellCooldown -= dt;
     if (s.gatlingCooldown > 0) s.gatlingCooldown -= dt;
     if (s.asmCooldown > 0) s.asmCooldown -= dt;
+    if (s.suborbitalCooldown > 0) s.suborbitalCooldown -= dt;
     if (s.torpCooldown > 0) s.torpCooldown -= dt;
     if (s.cmCooldown > 0) s.cmCooldown -= dt;
 
@@ -306,6 +307,7 @@ export function updateShips(dt) {
         s.gatlingAmmo = 9999;
         s.cramAmmo = 99;
         s.asmAmmo = 99;
+        s.suborbitalAmmo = 99;
         s.torpAmmo = 99;
         s.cmAmmo = 99;
         s.hp = Math.min(s.hpMax, s.hp + 70 * dt);

@@ -2,7 +2,7 @@
 import { audio } from './audio.js';
 import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty } from './state.js';
 import { BOMBER_DEFS, SHIP_DEFS, SUBMARINE_DEFS } from './seaConstants.js';
-import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
+import { TANK_DEFS, AA_VEHICLE_DEFS, HIMARS_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
 import { HELI_DEFS } from './heliConstants.js';
 import { cyclePlayerRadarMode, cycleRadarRange, toggleSteerMode, swapPlayerWeapon, togglePlaneStealth } from './entities.js';
 import { lockOrCycleRadarTarget } from './avionics.js';
@@ -13,14 +13,17 @@ import {
   toggleShipCRAM,
   lockOrCycleShipTarget,
   fireShipSecondary,
+  fireSuborbitalMissile,
   deployShipCountermeasures,
   dropBomberBomb,
   cycleTVMissileSpeed
 } from './seaEntities.js';
 import {
   cycleTankRadarMode,
+  swapTankWeapon,
   lockOrCycleTankTarget,
   fireTankATGM,
+  fireTankSecondary,
   deployTankFlares
 } from './groundEntities.js';
 import { isGroundStrikeMode, activateGroundKillstreak, switchGroundVehicle } from './groundCombat.js';
@@ -334,8 +337,8 @@ export function renderTokenMenuUI(statusMsg = '') {
       });
     } else {
       const pool = state.artilleryEnabled
-        ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS]
-        : [...TANK_DEFS, ...AA_VEHICLE_DEFS];
+        ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...HIMARS_DEFS, ...ARTILLERY_DEFS]
+        : [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...HIMARS_DEFS];
       const activeGroundId = (!ks.activeStreak && state.playerTank && state.playerTank.alive)
         ? state.playerTank.def.id
         : null;
@@ -344,7 +347,7 @@ export function renderTokenMenuUI(statusMsg = '') {
         const isCurrent = def.id === activeGroundId;
         const btn = document.createElement('button');
         btn.className = `btn-retro text-left px-2 py-1.5 rounded border ${isCurrent ? 'bg-sky-500 text-slate-950 border-white' : 'bg-slate-950/90 text-white border-slate-700 hover:border-sky-400'}`;
-        const tag = def.isArtillery ? 'ARTY' : (def.isAA ? 'AA' : 'TANK');
+        const tag = def.isHimars ? 'HIMARS' : (def.isArtillery ? 'ARTY' : (def.isAA ? 'AA' : 'TANK'));
         btn.innerHTML = `
           <div class="font-pixel text-[9px] truncate">${def.name}</div>
           <div class="text-[9px] ${isCurrent ? 'text-slate-900 font-bold' : 'text-sky-300'}">${tag} • ${isCurrent ? 'ACTIVE' : 'FREE'}</div>
@@ -549,13 +552,19 @@ export function handleKeyDown(e) {
     else if (code === 'KeyX') fireShipSecondary(state.playerShip, null);
     else if (code === 'KeyE') fireShipSecondary(state.playerShip, 'ASM');
     else if (code === 'KeyZ') fireShipSecondary(state.playerShip, 'TORP');
+    else if (code === 'KeyB') fireSuborbitalMissile(state.playerShip);
     else if (code === 'KeyF') deployShipCountermeasures(state.playerShip);
     else if (code === 'KeyT') toggleShipCRAM(state.playerShip);
   } else if (isTankModeActive()) {
     if (code === 'KeyU') launchTankAttackDrone(state.playerTank);
     else if (code === 'KeyR') lockOrCycleTankTarget(state.playerTank);
     else if (code === 'KeyV') cycleTankRadarMode();
-    else if (code === 'KeyX' || code === 'KeyE' || code === 'KeyZ') fireTankATGM(state.playerTank);
+    else if (code === 'KeyQ') swapTankWeapon(state.playerTank);
+    else if (code === 'KeyB' && state.playerTank && state.playerTank.def && state.playerTank.def.isHimars) fireSuborbitalMissile(state.playerTank);
+    else if (code === 'KeyE') {
+      if (state.playerTank && state.playerTank.def && state.playerTank.def.isHimars) fireTankSecondary(state.playerTank, 'TV');
+      else fireTankATGM(state.playerTank);
+    } else if (code === 'KeyX' || code === 'KeyZ') fireTankSecondary(state.playerTank, null);
     else if (code === 'KeyF') deployTankFlares(state.playerTank);
   } else {
     const isBomberMode = state.selectedMode === 'sea_bomber' || isGroundStrikeMode() || Boolean(state.playerPlane && state.playerPlane.isBomber);
@@ -915,11 +924,12 @@ export function bindInputs() {
     }
     if (isHeliModeActive()) swapHeliWeapon();
     else if (isShipModeActive()) swapShipWeapon();
+    else if (isTankModeActive()) swapTankWeapon(state.playerTank);
     else swapPlayerWeapon();
   });
   bindTapButton('t-flare', () => (isHeliModeActive() ? deployHeliFlares(state.playerHeli) : (isShipModeActive() ? deployShipCountermeasures(state.playerShip) : (isTankModeActive() ? deployTankFlares(state.playerTank) : deployCountermeasures(state.playerPlane)))));
   bindTapButton('t-eject', () => ejectPilot(state.playerPlane));
-  bindTapButton('t-msl', () => (isHeliModeActive() ? fireHeliMissile(state.playerHeli, null) : (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : (isTankModeActive() ? fireTankATGM(state.playerTank) : fireMissile(state.playerPlane, null)))));
+  bindTapButton('t-msl', () => (isHeliModeActive() ? fireHeliMissile(state.playerHeli, null) : (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : (isTankModeActive() ? fireTankSecondary(state.playerTank, null) : fireMissile(state.playerPlane, null)))));
   bindTapButton('t-cram', () => {
     if (isShipModeActive()) toggleShipCRAM(state.playerShip);
     else if (state.playerPlane && state.playerPlane.isStealthPlane) togglePlaneStealth(state.playerPlane);

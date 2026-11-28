@@ -3,6 +3,7 @@ import { WORLD_W, PX_TO_M, wrapAngle, clamp } from './constants.js';
 import { GROUND_WORLD_W, getGroundTerrainY, getGroundSlope, hasGroundLineOfSight, getTankDef } from './groundConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
+import { TV_MISSILE_SPEED_MODES, fireSuborbitalMissile } from './seaEntities.js';
 
 export const TANK_SHELL_GRAVITY = 260;
 
@@ -66,20 +67,25 @@ export function createTank({
 
     radarModeIdx: 0,
     radarTarget: null,
+    activeWeapon: def.isHimars ? 'SUBORBITAL' : 'ATGM', // HIMARS: 'SUBORBITAL' | 'TV'
     rwrState: 0,
     rwrContacts: [],
 
     shellAmmo: opMode ? 9999 : def.shellMax,
     mgAmmo: opMode ? 9999 : def.mgMax,
     atgmAmmo: atgmCount,
+    suborbitalAmmo: def.isHimars ? (opMode ? 99 : (def.suborbitalMax || 3)) : 0,
+    tvMissileAmmo: def.isHimars ? (opMode ? 99 : (def.tvMissileMax || 3)) : 0,
     cmAmmo: opMode ? 99 : def.cmMax,
-    attackDroneAmmo: def.isArtillery ? 0 : (opMode ? 99 : 1),
+    attackDroneAmmo: (def.isArtillery || def.isHimars) ? 0 : (opMode ? 99 : 1),
     hasReaper: Boolean(def.hasReaper),
     droneCooldown: 0,
 
     shellCooldown: 0,
     mgCooldown: 0,
     atgmCooldown: 0,
+    suborbitalCooldown: 0,
+    tvCooldown: 0,
     cmCooldown: 0,
     smokeTimer: 0,
     dustTimer: 0,
@@ -502,6 +508,88 @@ export function fireTankATGM(t) {
   }
   return true;
 }
+
+export function swapTankWeapon(t = state.playerTank) {
+  if (!t || !t.alive || !t.def.isHimars) return false;
+  t.activeWeapon = t.activeWeapon === 'SUBORBITAL' ? 'TV' : 'SUBORBITAL';
+  audio.beep(580, 0.05, 0.04, 'triangle');
+  pushEventToast(
+    t.activeWeapon === 'SUBORBITAL'
+      ? `🚀 HIMARS ACTIVE: SUBORBITAL MISSILE (${t.suborbitalAmmo} LEFT) [X / B]`
+      : `📺 HIMARS ACTIVE: TV-GUIDED MISSILE (${t.tvMissileAmmo} LEFT) [X / E]`,
+    t.activeWeapon === 'SUBORBITAL' ? 'text-amber-300 border-amber-400' : 'text-emerald-300 border-emerald-400'
+  );
+  return true;
+}
+
+export function fireHimarsTVMissile(t) {
+  if (!t || !t.alive || !t.def.isHimars || (t.tvCooldown || 0) > 0) return false;
+  if (t.isPlayer && state.activeGuidedMissile && state.activeGuidedMissile.life > 0 && state.activeGuidedMissile.shooter === t) {
+    return false;
+  }
+  const isOp = Boolean(t.isPlayer && t.isOverpowered);
+  if (!isOp && (t.tvMissileAmmo || 0) <= 0) {
+    if (t.isPlayer) {
+      audio.beep(210, 0.09, 0.04, 'sawtooth');
+      pushEventToast('OUT OF HIMARS TV-GUIDED MISSILES!', 'text-rose-300 border-rose-400');
+    }
+    return false;
+  }
+
+  if (!isOp) t.tvMissileAmmo--;
+  else t.tvMissileAmmo = 99;
+  t.tvCooldown = 1.0;
+
+  const initAng = t.facing === 1 ? -0.52 : wrapAngle(Math.PI + 0.52);
+  const initMode = TV_MISSILE_SPEED_MODES[1];
+  const m = {
+    id: state.nextEntityId++,
+    type: 'TV_MSL',
+    isHyper: isOp,
+    isPlayerGuided: Boolean(t.isPlayer),
+    speedModeIdx: 1,
+    speedMode: initMode.id,
+    team: t.team,
+    shooter: t,
+    target: t.radarTarget && t.radarTarget.alive ? t.radarTarget : null,
+    x: t.x + t.facing * 12,
+    y: t.y - 34,
+    vx: Math.cos(initAng) * initMode.speed,
+    vy: Math.sin(initAng) * initMode.speed,
+    angle: initAng,
+    speed: initMode.speed,
+    maxSpeed: initMode.maxSpeed,
+    accel: 560,
+    turnRate: initMode.turnRate,
+    dmg: isOp ? 380 : 245,
+    splash: isOp ? 165 : 115,
+    life: 18.0,
+    lostLock: false,
+    smokeAcc: 0
+  };
+  state.missiles.push(m);
+  if (t.isPlayer) {
+    state.activeGuidedMissile = m;
+    audio.playMissileLaunch(true);
+    pushEventToast(
+      `📺 HIMARS TV-GUIDED MISSILE LAUNCHED (${initMode.label}) — ↑↓←→ STEER • [Q/SPC/1-3] SPEED (${t.tvMissileAmmo} LEFT)`,
+      'text-emerald-300 border-emerald-400'
+    );
+  }
+  return true;
+}
+
+export function fireTankSecondary(t, forcedType = null) {
+  if (!t || !t.alive) return false;
+  if (t.def.isHimars) {
+    const type = forcedType || t.activeWeapon || 'SUBORBITAL';
+    if (type === 'TV') return fireHimarsTVMissile(t);
+    return fireSuborbitalMissile(t);
+  }
+  return fireTankATGM(t);
+}
+
+export { fireSuborbitalMissile };
 
 export function deployTankFlares(t) {
   if (!t || !t.alive || t.cmAmmo <= 0 || t.cmCooldown > 0) return;

@@ -27,8 +27,14 @@ export function updateSeaCamera(dt) {
     state.cam.targetX = state.playerPlane.x + Math.cos(state.playerPlane.angle) * 145;
     state.cam.targetY = state.playerPlane.y + Math.sin(state.playerPlane.angle) * 85 + 35;
   } else if (state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
-    state.cam.targetX = state.activeGuidedMissile.x + Math.cos(state.activeGuidedMissile.angle) * 120;
-    state.cam.targetY = state.activeGuidedMissile.y + Math.sin(state.activeGuidedMissile.angle) * 60;
+    const gm = state.activeGuidedMissile;
+    if (gm.type === 'SUBORBITAL_MSL') {
+      state.cam.targetX = gm.x + Math.cos(gm.angle) * 140;
+      state.cam.targetY = gm.suborbitalPhase === 'TERMINAL' ? (gm.y + 135) : (gm.y - 35);
+    } else {
+      state.cam.targetX = gm.x + Math.cos(gm.angle) * 120;
+      state.cam.targetY = gm.y + Math.sin(gm.angle) * 60;
+    }
   } else if (state.activeDrone && state.activeDrone.alive) {
     state.cam.targetX = state.activeDrone.x + state.activeDrone.facing * 140;
     state.cam.targetY = state.activeDrone.y + 50;
@@ -305,6 +311,101 @@ function drawSeaOffscreenIndicators(skyCtx, viewX, viewY) {
   }
 }
 
+export function drawSuborbitalImpactGuide(skyCtx, m, surfaceYFn, maxWorldW = WORLD_W) {
+  if (!m || m.type !== 'SUBORBITAL_MSL' || m.suborbitalPhase !== 'TERMINAL' || m.life <= 0) return;
+  const dirX = Math.cos(m.angle);
+  const dirY = Math.max(0.15, Math.sin(m.angle));
+  let impX = m.x;
+  let impY = surfaceYFn(m.x);
+  for (let step = 1; step <= 80; step++) {
+    const px = clamp(m.x + dirX * step * 60, 0, maxWorldW);
+    const py = m.y + dirY * step * 60;
+    const sy = surfaceYFn(px);
+    if (py >= sy) {
+      impX = px;
+      impY = sy;
+      break;
+    }
+    impX = px;
+    impY = sy;
+  }
+  skyCtx.save();
+  skyCtx.strokeStyle = 'rgba(251, 146, 60, 0.78)';
+  skyCtx.lineWidth = 2;
+  skyCtx.setLineDash([7, 5]);
+  skyCtx.beginPath();
+  skyCtx.moveTo(Math.round(m.x), Math.round(m.y));
+  skyCtx.lineTo(Math.round(impX), Math.round(impY));
+  skyCtx.stroke();
+  skyCtx.setLineDash([]);
+
+  skyCtx.strokeStyle = '#fb923c';
+  skyCtx.lineWidth = 2.5;
+  skyCtx.beginPath();
+  skyCtx.arc(Math.round(impX), Math.round(impY - 2), 20, 0, Math.PI * 2);
+  skyCtx.moveTo(Math.round(impX - 28), Math.round(impY - 2));
+  skyCtx.lineTo(Math.round(impX + 28), Math.round(impY - 2));
+  skyCtx.stroke();
+  skyCtx.font = 'bold 11px "JetBrains Mono", monospace';
+  skyCtx.fillStyle = '#fde047';
+  skyCtx.textAlign = 'center';
+  skyCtx.fillText('☄️ IMPACT', Math.round(impX), Math.round(impY + 22));
+  skyCtx.restore();
+}
+
+export function drawGuidedMissileOverlay(skyCtx, screenW, screenH) {
+  const gm = state.activeGuidedMissile;
+  if (state.gameState !== 'PLAYING' || !gm || gm.life <= 0) return;
+  const cx = screenW / 2;
+  const cy = screenH / 2;
+  skyCtx.save();
+  if (gm.type === 'SUBORBITAL_MSL') {
+    const isBoost = gm.suborbitalPhase === 'BOOST';
+    skyCtx.strokeStyle = isBoost ? 'rgba(56, 189, 248, 0.85)' : 'rgba(251, 146, 60, 0.9)';
+    skyCtx.lineWidth = 2;
+    skyCtx.strokeRect(cx - 155, cy - 92, 310, 184);
+    skyCtx.beginPath();
+    skyCtx.moveTo(cx - 26, cy); skyCtx.lineTo(cx + 26, cy);
+    skyCtx.moveTo(cx, cy - 26); skyCtx.lineTo(cx, cy + 26);
+    skyCtx.stroke();
+    skyCtx.font = 'bold 12px "JetBrains Mono", monospace';
+    skyCtx.fillStyle = isBoost ? '#38bdf8' : '#fde047';
+    skyCtx.textAlign = 'center';
+    if (isBoost) {
+      skyCtx.fillText(
+        `🚀 SUBORBITAL BOOST STAGE — CONTROL IN ${Math.max(0, gm.boostTimer).toFixed(1)}s`,
+        cx,
+        cy - 102
+      );
+    } else {
+      const spdTag = gm.speedMode || 'CRUISE';
+      skyCtx.fillText(
+        `☄️ SUBORBITAL RE-ENTRY (CONSTANT DESCENT) • ${spdTag} (${Math.round(gm.speed)}) • ←→ AIM • ↑↓ DIVE • [Q/SPC/1-3] SPD`,
+        cx,
+        cy - 102
+      );
+    }
+  } else {
+    skyCtx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+    skyCtx.lineWidth = 2;
+    skyCtx.strokeRect(cx - 140, cy - 88, 280, 176);
+    skyCtx.beginPath();
+    skyCtx.moveTo(cx - 24, cy); skyCtx.lineTo(cx + 24, cy);
+    skyCtx.moveTo(cx, cy - 24); skyCtx.lineTo(cx, cy + 24);
+    skyCtx.stroke();
+    skyCtx.font = 'bold 12px "JetBrains Mono", monospace';
+    skyCtx.fillStyle = '#4ade80';
+    skyCtx.textAlign = 'center';
+    const tvSpdTag = gm.speedMode || 'CRUISE';
+    skyCtx.fillText(
+      `📺 TV-GUIDED CAM • SPEED: ${tvSpdTag} (${Math.round(gm.speed)}) • [Q / SPC / 1-3] SPEED • ↑↓←→ STEER`,
+      cx,
+      cy - 98
+    );
+  }
+  skyCtx.restore();
+}
+
 export function renderSeaWorld(dt) {
   const skyCtx = state.skyCtx;
   const { screenW, screenH, cam } = state;
@@ -564,20 +665,40 @@ export function renderSeaWorld(dt) {
     skyCtx.stroke();
   }
 
-  // 14. Guided Missiles (ASM-84, SAM, IR)
+  // 14. Guided Missiles (ASM-84, SAM, IR, TV-Guided, Suborbital Ballistic!)
   for (const m of state.missiles) {
     skyCtx.save();
     skyCtx.translate(Math.round(m.x), Math.round(m.y));
     skyCtx.rotate(m.angle);
-    if (m.life > 1.0) {
-      skyCtx.fillStyle = m.isHyper ? '#38bdf8' : '#fb923c';
-      skyCtx.fillRect(-16, -2, 8, 4);
+    if (m.type === 'SUBORBITAL_MSL') {
+      const isBoost = m.suborbitalPhase === 'BOOST';
+      skyCtx.fillStyle = isBoost ? '#f97316' : '#fde047';
+      skyCtx.fillRect(isBoost ? -28 : -20, -3, isBoost ? 14 : 8, 6);
+      skyCtx.fillStyle = '#f8fafc';
+      skyCtx.fillRect(-14, -3, 24, 6);
+      skyCtx.fillStyle = isBoost ? '#ef4444' : '#fb923c';
+      skyCtx.fillRect(9, -3, 7, 6);
+      if (!isBoost) {
+        skyCtx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+        skyCtx.lineWidth = 2;
+        skyCtx.beginPath();
+        skyCtx.arc(13, 0, 7, -Math.PI * 0.45, Math.PI * 0.45);
+        skyCtx.stroke();
+      }
+    } else {
+      if (m.life > 1.0) {
+        skyCtx.fillStyle = m.isHyper ? '#38bdf8' : '#fb923c';
+        skyCtx.fillRect(-16, -2, 8, 4);
+      }
+      skyCtx.fillStyle = '#f8fafc';
+      skyCtx.fillRect(-9, -2, 18, 4);
+      skyCtx.fillStyle = m.type === 'ASM' ? '#10b981' : (m.type === 'TV_MSL' ? '#22d3ee' : (m.type === 'SAM' ? '#ef4444' : '#f59e0b'));
+      skyCtx.fillRect(6, -2, 5, 4);
     }
-    skyCtx.fillStyle = '#f8fafc';
-    skyCtx.fillRect(-9, -2, 18, 4);
-    skyCtx.fillStyle = m.type === 'ASM' ? '#10b981' : (m.type === 'SAM' ? '#ef4444' : '#f59e0b');
-    skyCtx.fillRect(6, -2, 5, 4);
     skyCtx.restore();
+    if (m.type === 'SUBORBITAL_MSL' && m.isPlayerGuided) {
+      drawSuborbitalImpactGuide(skyCtx, m, () => SEA_SURFACE_Y, WORLD_W);
+    }
   }
 
   // 15. Ejected Parachuting & Swimming Pilots
@@ -694,29 +815,8 @@ export function renderSeaWorld(dt) {
     skyCtx.restore();
   }
 
-  // 19. Submarine Surface-Launched TV-Guided Missile Seeker Camera Overlay!
-  if (state.gameState === 'PLAYING' && state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
-    skyCtx.save();
-    skyCtx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
-    skyCtx.lineWidth = 2;
-    const cx = screenW / 2;
-    const cy = screenH / 2;
-    skyCtx.strokeRect(cx - 140, cy - 88, 280, 176);
-    skyCtx.beginPath();
-    skyCtx.moveTo(cx - 24, cy); skyCtx.lineTo(cx + 24, cy);
-    skyCtx.moveTo(cx, cy - 24); skyCtx.lineTo(cx, cy + 24);
-    skyCtx.stroke();
-    skyCtx.font = 'bold 12px "JetBrains Mono", monospace';
-    skyCtx.fillStyle = '#4ade80';
-    skyCtx.textAlign = 'center';
-    const tvSpdTag = state.activeGuidedMissile.speedMode || 'CRUISE';
-    skyCtx.fillText(
-      `📺 TV-GUIDED CAM • SPEED: ${tvSpdTag} (${Math.round(state.activeGuidedMissile.speed)}) • [Q / SPC / 1-3] SPEED • ↑↓←→ STEER`,
-      cx,
-      cy - 98
-    );
-    skyCtx.restore();
-  }
+  // 19. TV-Guided & Suborbital Ballistic Missile Seeker Camera Overlay!
+  drawGuidedMissileOverlay(skyCtx, screenW, screenH);
 
   if (state.gameState === 'PLAYING') {
     drawSeaOffscreenIndicators(skyCtx, viewX, viewY);
@@ -935,8 +1035,12 @@ export function updateShipHUD(dt) {
         : (s.cramAmmo < 4 ? 'font-bold text-rose-400' : 'font-bold text-slate-300');
     }
 
-    document.getElementById('hud-gun').textContent = s.isSubmarine ? 'TORP' : s.shellAmmo;
-    document.getElementById('hud-ir').textContent = s.isSubmarine ? (s.tvMissileAmmo || 0) : s.asmAmmo;
+    const lblGun = document.getElementById('lbl-gun');
+    if (lblGun) lblGun.textContent = s.isSubmarine ? 'SUBORB [B]' : 'HE SHELL';
+    document.getElementById('hud-gun').textContent = s.isSubmarine ? (s.suborbitalAmmo || 0) : s.shellAmmo;
+    document.getElementById('hud-ir').textContent = s.isSubmarine
+      ? (s.tvMissileAmmo || 0)
+      : (s.activeWeapon === 'SUBORBITAL' ? (s.suborbitalAmmo || 0) : s.asmAmmo);
     document.getElementById('hud-sarh').textContent = s.torpAmmo;
     document.getElementById('hud-cm').textContent = s.cmAmmo;
 
@@ -946,28 +1050,42 @@ export function updateShipHUD(dt) {
 
     if (s.isSubmarine) {
       const tvSel = s.activeWeapon === 'TV';
+      const suborbSel = s.activeWeapon === 'SUBORBITAL';
+      const torpSel = s.activeWeapon === 'TORP';
       rowIr.className = tvSel ? 'flex justify-between gap-2 px-1 rounded bg-emerald-500/25 border border-emerald-400/60' : 'flex justify-between gap-2 px-1 rounded';
-      rowSarh.className = !tvSel ? 'flex justify-between gap-2 px-1 rounded bg-sky-500/25 border border-sky-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowSarh.className = torpSel ? 'flex justify-between gap-2 px-1 rounded bg-sky-500/25 border border-sky-400/60' : 'flex justify-between gap-2 px-1 rounded';
       rowIr.firstElementChild.textContent = tvSel ? '►TV-MSL [E]' : 'TV-MSL [E]';
-      rowSarh.firstElementChild.textContent = !tvSel ? '►MK-48 TORP' : 'MK-48 TORP';
-      pill.textContent = s.isSubmerged
-        ? 'SUBMERGED (25% VIS • STEALTH >2km): USE DEEP SEA RADAR • [SPACE/Z] TORPEDO • [↑/W] SURFACE FOR TV-MSL!'
-        : 'SURFACED (100% VIS): [X/E] LAUNCH TV-GUIDED MISSILE (YOU STEER!) • [↓/S] DIVE UNDERWATER!';
-      pill.className = s.isSubmerged
-        ? 'bg-cyan-950/90 border border-cyan-400 px-3 py-0.5 rounded text-[11px] font-bold text-cyan-200'
-        : 'bg-slate-950/80 border border-emerald-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-emerald-300';
+      rowSarh.firstElementChild.textContent = torpSel ? '►MK-48 TORP' : 'MK-48 TORP';
+      if (suborbSel) {
+        pill.textContent = `🚀 SUBORBITAL ACTIVE (${s.suborbitalAmmo || 0} LEFT): [X/B] LAUNCH — 3s BOOST → CONSTANT-DESCENT AIM AT SHIPS!`;
+        pill.className = 'bg-amber-950/90 border border-amber-400 px-3 py-0.5 rounded text-[11px] font-bold text-amber-200';
+      } else {
+        pill.textContent = s.isSubmerged
+          ? `SUBMERGED (25% VIS • STEALTH >2km): [SPC/Z] TORP • [B] SUBORBITAL (${s.suborbitalAmmo || 0}) • [↑/W] SURFACE FOR TV-MSL!`
+          : `SURFACED (100% VIS): [E] TV-MSL (${s.tvMissileAmmo || 0}) • [B] SUBORBITAL (${s.suborbitalAmmo || 0}) • [↓/S] DIVE!`;
+        pill.className = s.isSubmerged
+          ? 'bg-cyan-950/90 border border-cyan-400 px-3 py-0.5 rounded text-[11px] font-bold text-cyan-200'
+          : 'bg-slate-950/80 border border-emerald-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-emerald-300';
+      }
+    } else if (s.activeWeapon === 'SUBORBITAL') {
+      rowIr.className = 'flex justify-between gap-2 px-1 rounded bg-amber-500/25 border border-amber-400/60';
+      rowSarh.className = 'flex justify-between gap-2 px-1 rounded';
+      rowIr.firstElementChild.textContent = '►SUBORB [B]';
+      rowSarh.firstElementChild.textContent = s.isOverpowered ? '4x TORP-X' : 'MK-48 TORP';
+      pill.textContent = `🚀 SUBORBITAL BALLISTIC MISSILE (${s.suborbitalAmmo || 0} LEFT): [X/B] LAUNCH — 3s BOOST → AIM DESCENT AT ENEMY SHIPS!`;
+      pill.className = 'bg-amber-950/90 border border-amber-400 px-3 py-0.5 rounded text-[11px] font-bold text-amber-200';
     } else if (s.activeWeapon === 'ASM') {
       rowIr.className = 'flex justify-between gap-2 px-1 rounded bg-emerald-500/25 border border-emerald-400/60';
       rowSarh.className = 'flex justify-between gap-2 px-1 rounded';
       rowIr.firstElementChild.textContent = s.isOverpowered ? '►4x ASM-84X' : '►ASM-84';
       rowSarh.firstElementChild.textContent = s.isOverpowered ? '4x TORP-X' : 'MK-48 TORP';
       pill.textContent = s.isOverpowered
-        ? '⚡ 4x HYPER ASM-84X SWARM + 5x RAIL-HE [SPACE/X/G] ⚡'
+        ? '⚡ 4x HYPER ASM-84X SWARM + 5x RAIL-HE + SUBORBITAL [B] ⚡'
         : (s.def.hasNavalReaper
-          ? 'INDEPENDENCE X: EXPLOSIVE ARTILLERY [SPC] • 10x ASM / 8x TORP • MQ-9 REAPER [U] / [I] (ATK/DEF 5km/ARTY CALL)'
+          ? `INDEPENDENCE X: ARTILLERY [SPC] • [B] SUBORB (${s.suborbitalAmmo || 0}) • MQ-9 REAPER [U]/[I]`
           : (s.radarTarget
-            ? 'ASM-84 HARPOON: RADAR LOCKED — READY! [X fire • Q swap]'
-            : 'ACTIVE: ASM-84 ANTI-SHIP [LOCK WITH R • Q FOR TORP]'));
+            ? `ASM-84 LOCKED [X] • [B] SUBORBITAL (${s.suborbitalAmmo || 0}) • [Q] SWAP`
+            : `ASM-84 [LOCK R] • [B] SUBORBITAL (${s.suborbitalAmmo || 0}) • [Q] SWAP`));
       pill.className = 'bg-slate-950/80 border border-emerald-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-emerald-300';
     } else {
       rowIr.className = 'flex justify-between gap-2 px-1 rounded';
@@ -975,8 +1093,8 @@ export function updateShipHUD(dt) {
       rowIr.firstElementChild.textContent = s.isOverpowered ? '4x ASM-84X' : 'ASM-84';
       rowSarh.firstElementChild.textContent = s.isOverpowered ? '►4x TORP-X' : '►MK-48 TORP';
       pill.textContent = s.isOverpowered
-        ? '⚡ 4x SUPERCAVITATING HYPER-TORPEDOES [PRESS X] ⚡'
-        : 'ACTIVE: MK-48 UNDERWATER TORPEDO [X launch • Q swap]';
+        ? '⚡ 4x SUPERCAVITATING HYPER-TORPEDOES + SUBORBITAL [B] ⚡'
+        : `MK-48 TORPEDO [X] • [B] SUBORBITAL (${s.suborbitalAmmo || 0}) • [Q] SWAP`;
       pill.className = 'bg-slate-950/80 border border-sky-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-sky-300';
     }
 

@@ -8,6 +8,9 @@ export const SHELL_GRAVITY = 240;
 export const BOMB_GRAVITY = 290;
 export const CRAM_AMMO_MAX = 20;
 export const CRAM_COST_PER_INTERCEPT = 4;
+export const SUBORBITAL_BOOST_SEC = 3.0;
+export const SUBORBITAL_MIN_DIVE_ANGLE = 0.24; // ~14° below +X horizon (always flying downward!)
+export const SUBORBITAL_MAX_DIVE_ANGLE = Math.PI - 0.24; // ~14° below -X horizon (always flying downward!)
 
 export const TV_MISSILE_SPEED_MODES = [
   { id: 'PRECISION', label: 'PRECISION (SLOW)', speed: 460, maxSpeed: 540, turnRate: 6.4 },
@@ -16,7 +19,10 @@ export const TV_MISSILE_SPEED_MODES = [
 ];
 
 export function cycleTVMissileSpeed(m = state.activeGuidedMissile, explicitIdx = null) {
-  if (!m || m.type !== 'TV_MSL' || m.life <= 0) return null;
+  if (!m || m.life <= 0) return null;
+  const isTV = m.type === 'TV_MSL';
+  const isSuborbitalTerminal = m.type === 'SUBORBITAL_MSL' && m.suborbitalPhase === 'TERMINAL';
+  if (!isTV && !isSuborbitalTerminal) return null;
   const curIdx = Number.isInteger(m.speedModeIdx) ? m.speedModeIdx : 1;
   const nextIdx = (explicitIdx !== null && explicitIdx >= 0 && explicitIdx < TV_MISSILE_SPEED_MODES.length)
     ? explicitIdx
@@ -26,10 +32,11 @@ export function cycleTVMissileSpeed(m = state.activeGuidedMissile, explicitIdx =
   m.speedMode = mode.id;
   m.speed = mode.speed;
   m.maxSpeed = mode.maxSpeed;
-  m.turnRate = mode.turnRate;
+  m.turnRate = isSuborbitalTerminal ? Math.max(2.6, mode.turnRate * 0.65) : mode.turnRate;
   if (state.gameState === 'PLAYING') {
     audio.beep(nextIdx === 0 ? 520 : (nextIdx === 1 ? 820 : 1240), 0.06, 0.045, 'square');
-    pushEventToast(`📺 TV-GUIDED SPEED: ${mode.label} (${mode.maxSpeed} MAX) — [Q / SPC / 1-3]`, 'text-emerald-300 border-emerald-400');
+    const tag = isSuborbitalTerminal ? '☄️ SUBORBITAL RE-ENTRY SPEED' : '📺 TV-GUIDED SPEED';
+    pushEventToast(`${tag}: ${mode.label} (${mode.maxSpeed} MAX) — [Q / SPC / 1-3]`, 'text-emerald-300 border-emerald-400');
   }
   return mode;
 }
@@ -107,6 +114,7 @@ export function createShip({
     cramActive: false, // Strictly manual emergency activation by captain [T]!
     asmAmmo: asmCount,
     tvMissileAmmo: def.isSubmarine ? (opMode ? 99 : (def.tvMissileMax || 4)) : 0,
+    suborbitalAmmo: opMode ? 99 : (def.suborbitalMax !== undefined ? def.suborbitalMax : (def.isSubmarine ? 2 : 4)),
     torpAmmo: torpCount,
     cmAmmo: opMode ? 99 : def.cmMax,
 
@@ -115,6 +123,7 @@ export function createShip({
     ciwsCooldown: 0,
     cramCooldown: 0,
     asmCooldown: 0,
+    suborbitalCooldown: 0,
     torpCooldown: 0,
     cmCooldown: 0,
     samCooldown: 1.6 + Math.random() * 1.4,
@@ -156,9 +165,13 @@ export function swapShipWeapon() {
   const s = state.playerShip;
   if (!s || !s.alive) return;
   if (s.isSubmarine) {
-    s.activeWeapon = s.activeWeapon === 'TV' ? 'TORP' : 'TV';
+    const order = ['TV', 'TORP', 'SUBORBITAL'];
+    const idx = order.indexOf(s.activeWeapon);
+    s.activeWeapon = order[(idx + 1) % order.length];
   } else {
-    s.activeWeapon = s.activeWeapon === 'ASM' ? 'TORP' : 'ASM';
+    const order = ['ASM', 'TORP', 'SUBORBITAL'];
+    const idx = order.indexOf(s.activeWeapon);
+    s.activeWeapon = order[(idx + 1) % order.length];
   }
   audio.beep(580, 0.05, 0.04, 'triangle');
 }
@@ -682,14 +695,103 @@ export function fireSubmarineTVMissile(s) {
   return true;
 }
 
+export function fireSuborbitalMissile(shooter) {
+  if (!shooter || !shooter.alive || (shooter.suborbitalCooldown || 0) > 0) return false;
+  if (shooter.isPlayer && state.activeGuidedMissile && state.activeGuidedMissile.life > 0 && state.activeGuidedMissile.shooter === shooter) {
+    return false;
+  }
+  const isOp = Boolean(shooter.isPlayer && shooter.isOverpowered);
+  if (!isOp && (shooter.suborbitalAmmo || 0) <= 0) {
+    if (shooter.isPlayer) {
+      audio.beep(210, 0.09, 0.04, 'sawtooth');
+      pushEventToast('OUT OF SUBORBITAL BALLISTIC MISSILES!', 'text-rose-300 border-rose-400');
+    }
+    return false;
+  }
+
+  if (!isOp) shooter.suborbitalAmmo--;
+  else shooter.suborbitalAmmo = 99;
+  shooter.suborbitalCooldown = 1.4;
+
+  const target = (shooter.radarTarget && shooter.radarTarget.alive) ? shooter.radarTarget : null;
+  const launchDir = target
+    ? (Math.sign(target.x - shooter.x) || shooter.facing || 1)
+    : (shooter.facing || 1);
+  const launchAng = -Math.PI / 2 + launchDir * 0.22;
+  const initMode = TV_MISSILE_SPEED_MODES[1];
+  const launchX = shooter.x + launchDir * 10;
+  const launchY = shooter.isSubmarine ? (shooter.y - 16) : (shooter.y - (shooter.hullH || 34) * 0.78);
+
+  const m = {
+    id: state.nextEntityId++,
+    type: 'SUBORBITAL_MSL',
+    suborbitalPhase: 'BOOST',
+    boostTimer: SUBORBITAL_BOOST_SEC,
+    boostDuration: SUBORBITAL_BOOST_SEC,
+    controlReady: false,
+    launchDir,
+    wasSubmerged: Boolean(shooter.isSubmarine && shooter.isSubmerged),
+    breachedSurface: !Boolean(shooter.isSubmarine && shooter.isSubmerged),
+    isHyper: isOp,
+    isPlayerGuided: Boolean(shooter.isPlayer),
+    speedModeIdx: 1,
+    speedMode: initMode.id,
+    team: shooter.team,
+    shooter,
+    target,
+    x: launchX,
+    y: launchY,
+    vx: Math.cos(launchAng) * 620,
+    vy: Math.sin(launchAng) * 620,
+    angle: launchAng,
+    speed: 620,
+    boostMaxSpeed: 980,
+    maxSpeed: 980,
+    accel: 420,
+    turnRate: 3.4,
+    dmg: isOp ? 520 : 340,
+    splash: isOp ? 280 : 210,
+    life: 24.0,
+    lostLock: false,
+    smokeAcc: 0
+  };
+  state.missiles.push(m);
+
+  for (let k = 0; k < 16; k++) {
+    state.particles.push({
+      x: launchX + (Math.random() - 0.5) * 18,
+      y: launchY + (Math.random() - 0.5) * 10,
+      vx: (Math.random() - 0.5) * 90,
+      vy: -40 - Math.random() * 120,
+      size: 5 + Math.random() * 6,
+      color: k % 2 === 0 ? '#fb923c' : '#fef08a',
+      life: 0.45 + Math.random() * 0.3,
+      maxLife: 0.75
+    });
+  }
+
+  if (shooter.isPlayer) {
+    state.activeGuidedMissile = m;
+    audio.playMissileLaunch(true);
+    pushEventToast(
+      `🚀 SUBORBITAL MISSILE LAUNCHED! 3.0s BOOST → RE-ENTRY CONTROL (${shooter.suborbitalAmmo} LEFT)`,
+      'text-amber-300 border-amber-400'
+    );
+  }
+  return true;
+}
+
 export function fireShipSecondary(s, forcedType = null) {
   if (!s || !s.alive) return false;
+  if (forcedType === 'SUBORBITAL') return fireSuborbitalMissile(s);
   if (s.isSubmarine) {
     const type = forcedType === 'ASM' ? 'TV' : (forcedType || s.activeWeapon);
+    if (type === 'SUBORBITAL') return fireSuborbitalMissile(s);
     if (type === 'TORP') return fireShipTorpedo(s);
     return fireSubmarineTVMissile(s);
   }
   const type = forcedType || s.activeWeapon;
+  if (type === 'SUBORBITAL') return fireSuborbitalMissile(s);
   if (type === 'TORP') return fireShipTorpedo(s);
   return fireShipMissile(s);
 }

@@ -21,6 +21,7 @@ import {
 import { isGroundStrikeMode } from './groundCombat.js';
 import { drawAirbase, drawWorldAvionicsReticles, drawPixelCat } from './renderer.js';
 import { findLaserDesignatedGroundTarget } from './seaEntities.js';
+import { drawSuborbitalImpactGuide, drawGuidedMissileOverlay } from './seaRenderer.js';
 import { renderDrones } from './drones.js';
 import { renderHelicopters } from './helicopters.js';
 
@@ -38,6 +39,15 @@ export function updateGroundCamera(dt) {
   } else if (state.playerHeli && state.playerHeli.alive) {
     state.cam.targetX = state.playerHeli.x + state.playerHeli.facing * 160;
     state.cam.targetY = state.playerHeli.y + 40;
+  } else if (state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
+    const gm = state.activeGuidedMissile;
+    if (gm.type === 'SUBORBITAL_MSL') {
+      state.cam.targetX = gm.x + Math.cos(gm.angle) * 140;
+      state.cam.targetY = gm.suborbitalPhase === 'TERMINAL' ? (gm.y + 135) : (gm.y - 35);
+    } else {
+      state.cam.targetX = gm.x + Math.cos(gm.angle) * 120;
+      state.cam.targetY = gm.y + Math.sin(gm.angle) * 60;
+    }
   } else if (state.activeDrone && state.activeDrone.alive) {
     state.cam.targetX = state.activeDrone.x + (state.activeDrone.facing || 1) * 140;
     state.cam.targetY = state.activeDrone.y + 80;
@@ -602,19 +612,40 @@ export function renderGroundWorld(dt) {
     skyCtx.lineTo(b.x - b.vx * 0.022, b.y - b.vy * 0.022);
     skyCtx.stroke();
   }
+  const activeWorldLimit = (state.selectedMode === 'ground_artillery' || state.artilleryEnabled) ? GROUND_WORLD_W : WORLD_W;
   for (const m of state.missiles) {
     skyCtx.save();
     skyCtx.translate(Math.round(m.x), Math.round(m.y));
     skyCtx.rotate(m.angle);
-    if (m.life > 1.0) {
-      skyCtx.fillStyle = m.isHyper ? '#38bdf8' : '#fb923c';
-      skyCtx.fillRect(-14, -2, 7, 4);
+    if (m.type === 'SUBORBITAL_MSL') {
+      const isBoost = m.suborbitalPhase === 'BOOST';
+      skyCtx.fillStyle = isBoost ? '#f97316' : '#fde047';
+      skyCtx.fillRect(isBoost ? -28 : -20, -3, isBoost ? 14 : 8, 6);
+      skyCtx.fillStyle = '#f8fafc';
+      skyCtx.fillRect(-14, -3, 24, 6);
+      skyCtx.fillStyle = isBoost ? '#ef4444' : '#fb923c';
+      skyCtx.fillRect(9, -3, 7, 6);
+      if (!isBoost) {
+        skyCtx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+        skyCtx.lineWidth = 2;
+        skyCtx.beginPath();
+        skyCtx.arc(13, 0, 7, -Math.PI * 0.45, Math.PI * 0.45);
+        skyCtx.stroke();
+      }
+    } else {
+      if (m.life > 1.0) {
+        skyCtx.fillStyle = m.isHyper ? '#38bdf8' : '#fb923c';
+        skyCtx.fillRect(-14, -2, 7, 4);
+      }
+      skyCtx.fillStyle = '#f8fafc';
+      skyCtx.fillRect(-8, -2, 16, 4);
+      skyCtx.fillStyle = m.type === 'TV_MSL' ? '#22d3ee' : (m.type === 'ATGM' ? '#f97316' : '#ef4444');
+      skyCtx.fillRect(5, -2, 4, 4);
     }
-    skyCtx.fillStyle = '#f8fafc';
-    skyCtx.fillRect(-8, -2, 16, 4);
-    skyCtx.fillStyle = m.type === 'ATGM' ? '#f97316' : '#ef4444';
-    skyCtx.fillRect(5, -2, 4, 4);
     skyCtx.restore();
+    if (m.type === 'SUBORBITAL_MSL' && m.isPlayerGuided) {
+      drawSuborbitalImpactGuide(skyCtx, m, getGroundTerrainY, activeWorldLimit);
+    }
   }
 
   // 12. Ejected Parachuting Pilots
@@ -682,6 +713,8 @@ export function renderGroundWorld(dt) {
   }
 
   skyCtx.restore();
+
+  drawGuidedMissileOverlay(skyCtx, screenW, screenH);
 
   if (state.gameState === 'PLAYING') {
     drawGroundOffscreenIndicators(skyCtx, viewX, viewY);
@@ -861,27 +894,43 @@ export function updateTankHUD(dt) {
     gEl.textContent = `${Math.round((-t.slope * 180) / Math.PI)}° SLP`;
     gEl.className = 'font-bold text-emerald-300';
 
+    const lblGun = document.getElementById('lbl-gun');
+    if (lblGun) lblGun.textContent = t.def.isHimars ? 'GMLRS HE' : 'HE SHELL';
     document.getElementById('hud-gun').textContent = t.shellAmmo;
-    document.getElementById('hud-ir').textContent = t.atgmAmmo;
-    document.getElementById('hud-sarh').textContent = t.mgAmmo;
+    document.getElementById('hud-ir').textContent = t.def.isHimars ? (t.suborbitalAmmo || 0) : t.atgmAmmo;
+    document.getElementById('hud-sarh').textContent = t.def.isHimars ? (t.tvMissileAmmo || 0) : t.mgAmmo;
     document.getElementById('hud-cm').textContent = t.cmAmmo;
 
     const rowIr = document.getElementById('row-ir');
     const rowSarh = document.getElementById('row-sarh');
     const pill = document.getElementById('hud-weapon-pill');
 
-    rowIr.className = 'flex justify-between gap-2 px-1 rounded bg-orange-500/25 border border-orange-400/60';
-    rowSarh.className = 'flex justify-between gap-2 px-1 rounded';
-    rowIr.firstElementChild.textContent = t.isOverpowered ? '►4x ATGM-X' : '►ATGM [X]';
-    rowSarh.firstElementChild.textContent = 'COAX MG [G]';
-    pill.textContent = t.isOverpowered
-      ? '⚡ 5x HYPER RAIL-HE + 4x ATGM SWARM + 6x ARMOR [SPACE/X] ⚡'
-      : (t.radarTarget
-        ? 'RADAR FIRE-CONTROL ACTIVE: MATCH AIM EL & PRESS [SPACE] / [X] ATGM!'
-        : 'TANK COMBAT: LOCK ENEMY WITH [R] FOR PREDICTIVE AIM • [SPACE] HE • [X] ATGM');
-    pill.className = t.isOverpowered
-      ? 'bg-rose-950/90 border border-rose-400 px-3 py-0.5 rounded text-[11px] font-bold text-rose-200'
-      : 'bg-slate-950/80 border border-amber-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-amber-300';
+    if (t.def.isHimars) {
+      const subSel = t.activeWeapon !== 'TV';
+      rowIr.className = subSel ? 'flex justify-between gap-2 px-1 rounded bg-amber-500/25 border border-amber-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowSarh.className = !subSel ? 'flex justify-between gap-2 px-1 rounded bg-emerald-500/25 border border-emerald-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowIr.firstElementChild.textContent = subSel ? '►SUBORB [B]' : 'SUBORB [B]';
+      rowSarh.firstElementChild.textContent = !subSel ? '►TV-MSL [E]' : 'TV-MSL [E]';
+      pill.textContent = subSel
+        ? `🚀 M142 HIMARS: SUBORBITAL (${t.suborbitalAmmo || 0}) [X/B] (3s BOOST → DESCENT AIM) • TV-MSL (${t.tvMissileAmmo || 0}) [E] • [Q] SWAP`
+        : `📺 M142 HIMARS: TV-GUIDED (${t.tvMissileAmmo || 0}) [X/E] (YOU STEER + [Q/1-3] SPD) • SUBORB (${t.suborbitalAmmo || 0}) [B] • [Q] SWAP`;
+      pill.className = subSel
+        ? 'bg-amber-950/90 border border-amber-400 px-3 py-0.5 rounded text-[11px] font-bold text-amber-200'
+        : 'bg-emerald-950/90 border border-emerald-400 px-3 py-0.5 rounded text-[11px] font-bold text-emerald-200';
+    } else {
+      rowIr.className = 'flex justify-between gap-2 px-1 rounded bg-orange-500/25 border border-orange-400/60';
+      rowSarh.className = 'flex justify-between gap-2 px-1 rounded';
+      rowIr.firstElementChild.textContent = t.isOverpowered ? '►4x ATGM-X' : '►ATGM [X]';
+      rowSarh.firstElementChild.textContent = 'COAX MG [G]';
+      pill.textContent = t.isOverpowered
+        ? '⚡ 5x HYPER RAIL-HE + 4x ATGM SWARM + 6x ARMOR [SPACE/X] ⚡'
+        : (t.radarTarget
+          ? 'RADAR FIRE-CONTROL ACTIVE: MATCH AIM EL & PRESS [SPACE] / [X] ATGM!'
+          : 'TANK COMBAT: LOCK ENEMY WITH [R] FOR PREDICTIVE AIM • [SPACE] HE • [X] ATGM');
+      pill.className = t.isOverpowered
+        ? 'bg-rose-950/90 border border-rose-400 px-3 py-0.5 rounded text-[11px] font-bold text-rose-200'
+        : 'bg-slate-950/80 border border-amber-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-amber-300';
+    }
 
     const hpPct = Math.max(0, Math.round((t.hp / t.hpMax) * 100));
     let noteText = 'ARMOR INTACT';

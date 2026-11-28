@@ -12,7 +12,7 @@ import { createHelicopter, renderHelicopters } from './helicopters.js';
 import { renderDrones } from './drones.js';
 import { endMatch } from './combat.js';
 import { drawAirbase, drawWorldAvionicsReticles } from './renderer.js';
-import { drawAircraftCarrier, drawShipBallisticReticle } from './seaRenderer.js';
+import { drawAircraftCarrier, drawShipBallisticReticle, drawSuborbitalImpactGuide, drawGuidedMissileOverlay } from './seaRenderer.js';
 import { drawTankBallisticReticle } from './groundRenderer.js';
 
 export const COMBINED_COAST_X = 11800;
@@ -375,8 +375,13 @@ export function updateCombinedCamera(dt) {
               ? state.playerShip
               : (state.planes[0] || state.helicopters[0] || state.tanks[0] || state.ships[0] || { x: 8000, y: GROUND_BASE_Y - 500 }))))));
 
-  state.cam.targetX = focus.x + (focus.facing || 1) * 160;
-  state.cam.targetY = focus.y - 80;
+  if (focus === state.activeGuidedMissile && focus && focus.type === 'SUBORBITAL_MSL') {
+    state.cam.targetX = focus.x + Math.cos(focus.angle) * 140;
+    state.cam.targetY = focus.suborbitalPhase === 'TERMINAL' ? (focus.y + 135) : (focus.y - 35);
+  } else {
+    state.cam.targetX = focus.x + (focus.facing || 1) * 160;
+    state.cam.targetY = focus.y - 80;
+  }
   const halfW = state.screenW / 2;
   const halfH = state.screenH / 2;
   const limitW = isCombinedNoSeaMode() ? WORLD_W : WORLD_W;
@@ -526,15 +531,29 @@ export function renderCombinedWorld(dt) {
     skyCtx.lineTo(b.x - b.vx * 0.022, b.y - b.vy * 0.022);
     skyCtx.stroke();
   }
+  const combinedSurfY = (wx) => (!noSea && wx >= COMBINED_COAST_X) ? SEA_SURFACE_Y : groundTerrainHeights[Math.round(clamp(wx, 0, groundTerrainHeights.length - 1))];
   for (const m of state.missiles) {
     skyCtx.save();
     skyCtx.translate(Math.round(m.x), Math.round(m.y));
     skyCtx.rotate(m.angle);
-    skyCtx.fillStyle = '#f8fafc';
-    skyCtx.fillRect(-8, -2, 16, 4);
-    skyCtx.fillStyle = '#ef4444';
-    skyCtx.fillRect(5, -2, 4, 4);
+    if (m.type === 'SUBORBITAL_MSL') {
+      const isBoost = m.suborbitalPhase === 'BOOST';
+      skyCtx.fillStyle = isBoost ? '#f97316' : '#fde047';
+      skyCtx.fillRect(isBoost ? -28 : -20, -3, isBoost ? 14 : 8, 6);
+      skyCtx.fillStyle = '#f8fafc';
+      skyCtx.fillRect(-14, -3, 24, 6);
+      skyCtx.fillStyle = isBoost ? '#ef4444' : '#fb923c';
+      skyCtx.fillRect(9, -3, 7, 6);
+    } else {
+      skyCtx.fillStyle = '#f8fafc';
+      skyCtx.fillRect(-8, -2, 16, 4);
+      skyCtx.fillStyle = m.type === 'TV_MSL' ? '#22d3ee' : '#ef4444';
+      skyCtx.fillRect(5, -2, 4, 4);
+    }
     skyCtx.restore();
+    if (m.type === 'SUBORBITAL_MSL' && m.isPlayerGuided) {
+      drawSuborbitalImpactGuide(skyCtx, m, combinedSurfY, WORLD_W);
+    }
   }
 
   // Active Player Tactical Reticle
@@ -545,6 +564,7 @@ export function renderCombinedWorld(dt) {
   }
 
   skyCtx.restore();
+  drawGuidedMissileOverlay(skyCtx, screenW, screenH);
   void CARRIER_BLUE;
   void drawAircraftCarrier;
   void PX_TO_M;

@@ -123,10 +123,10 @@ class TestStaticIntegrity(unittest.TestCase):
             self.assertEqual({len(r) for r in rows}, {24}, msg=f"Special plane {sp_id} width mismatch")
             self.assertEqual(set("".join(rows)) - valid_chars, set(), msg=f"Special plane {sp_id} unknown pixels")
 
-        # Verify Ground Vehicles (4 Tanks + 2 AA Vehicles + 2 Artillery = 8 sprites, 12x28) in groundConstants.js
+        # Verify Ground Vehicles (4 Tanks + 2 AA Vehicles + 2 Artillery + 1 M142 HIMARS = 9 sprites, 12x28) in groundConstants.js
         ground_constants_js = (SRC_DIR / "groundConstants.js").read_text(encoding="utf-8")
         tank_arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", ground_constants_js, re.S)
-        self.assertEqual(len(tank_arts), 8)
+        self.assertEqual(len(tank_arts), 9)
         tank_chars = set(".OBLDTWYR")
         for tank_id, block in tank_arts:
             rows = re.findall(r"'([^']+)'", block)
@@ -2722,6 +2722,242 @@ console.log(JSON.stringify({
         self.assertEqual(result["tankHullFill"], "#facc15")
         self.assertEqual(result["heliVisible"], ["heli"])
         self.assertEqual(result["heliRotorsFill"], "#ef4444")
+
+    def test_suborbital_missiles_and_ground_himars(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, resetEntities } = await mod('src/state.js');
+const { initGame, stepFrame } = await mod('src/main.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { SHIP_DEFS, SUBMARINE_DEFS, INDEPENDENCE_X_DEF, SEA_SURFACE_Y } = await mod('src/seaConstants.js');
+const { HIMARS_DEFS, getGroundTerrainY } = await mod('src/groundConstants.js');
+const { createShip, fireSuborbitalMissile, swapShipWeapon, SUBORBITAL_BOOST_SEC } = await mod('src/seaEntities.js');
+const { createTank, fireHimarsTVMissile, swapTankWeapon } = await mod('src/groundEntities.js');
+const { renderPlaneCards } = await mod('src/hud.js');
+const { handleKeyDown } = await mod('src/input.js');
+const { updateProjectilesAndMissiles } = await mod('src/physics.js');
+
+initGame();
+
+// 1. Verify ammo loadouts: Submarines=2, Surface Ships=4 (all 4 + Independence X), HIMARS=3 Suborbital + 3 TV-Guided!
+const subAmmoCounts = SUBMARINE_DEFS.map((d) => createShip({ defId: d.id, team: 'blue', x: 3000 }).suborbitalAmmo);
+const shipAmmoCounts = [...SHIP_DEFS, INDEPENDENCE_X_DEF].map((d) => createShip({ defId: d.id, team: 'blue', x: 3000 }).suborbitalAmmo);
+
+// 2. Submarine Suborbital Missile: submerged launch -> 3s boost (no control yet) -> terminal constant-descent aiming onto enemy ship!
+resetEntities();
+setTheater('SEA');
+state.submarinesEnabled = true;
+state.selectedShipId = 'virginia';
+state.selectedMode = 'sea_duel';
+startActiveMission();
+const pSub = state.playerShip;
+const enemyShip = state.ships.find((s) => s.team === 'red' && s.alive);
+enemyShip.spawnGrace = 0;
+pSub.depth = 140;
+pSub.isSubmerged = true;
+pSub.y = SEA_SURFACE_Y + 140;
+const subAmmoBefore = pSub.suborbitalAmmo;
+handleKeyDown({ code: 'KeyB', repeat: false });
+const subAmmoAfter = pSub.suborbitalAmmo;
+const subMsl = state.activeGuidedMissile;
+const launchedType = subMsl ? subMsl.type : null;
+const initialPhase = subMsl ? subMsl.suborbitalPhase : null;
+const initialControl = subMsl ? subMsl.controlReady : null;
+
+// Advance 1.5s (< 3.0s boost): must breach surface safely, stay in BOOST & NOT grant control yet!
+for (let f = 0; f < 90; f++) stepFrame(1 / 60);
+const midBoostAlive = Boolean(subMsl && subMsl.life > 0 && state.missiles.includes(subMsl));
+const midBoostPhase = subMsl ? subMsl.suborbitalPhase : null;
+const midBoostControl = subMsl ? subMsl.controlReady : null;
+const midBoostBreached = subMsl ? subMsl.breachedSurface : false;
+
+// Advance another 1.7s (total ~3.2s > 3.0s): must enter TERMINAL phase with control active & vy > 0 (flying down)!
+for (let f = 0; f < 102; f++) stepFrame(1 / 60);
+const terminalPhase = subMsl ? subMsl.suborbitalPhase : null;
+const terminalControl = subMsl ? subMsl.controlReady : null;
+const terminalVyDown = subMsl ? subMsl.vy > 0 : false;
+
+// Steer LEFT, RIGHT, and UP: verify left/right steers horizontal aim AND holding UP STILL keeps vy > 0 (constantly flying down!)
+const angBeforeSteer = subMsl.angle;
+state.keys['ArrowRight'] = true;
+for (let f = 0; f < 15; f++) updateProjectilesAndMissiles(1 / 60);
+state.keys['ArrowRight'] = false;
+const angAfterRight = subMsl.angle;
+
+state.keys['ArrowLeft'] = true;
+for (let f = 0; f < 30; f++) updateProjectilesAndMissiles(1 / 60);
+state.keys['ArrowLeft'] = false;
+const angAfterLeft = subMsl.angle;
+
+state.keys['ArrowUp'] = true;
+let everFlewUp = false;
+for (let f = 0; f < 40; f++) {
+  updateProjectilesAndMissiles(1 / 60);
+  if (subMsl.vy <= 0) everFlewUp = true;
+}
+state.keys['ArrowUp'] = false;
+
+// Place enemy ship right along the descending missile's impact line and let it strike!
+const hpShipBefore = enemyShip.hp;
+subMsl.x = enemyShip.x - 120;
+subMsl.y = SEA_SURFACE_Y - 180;
+subMsl.angle = Math.atan2((enemyShip.y - 16) - subMsl.y, enemyShip.x - subMsl.x);
+for (let f = 0; f < 45; f++) {
+  updateProjectilesAndMissiles(1 / 60);
+  if (enemyShip.hp < hpShipBefore) break;
+}
+const enemyShipHitBySuborbital = enemyShip.hp < hpShipBefore;
+
+// 3. Surface Ship [B] Suborbital launch & [Q] weapon cycle includes SUBORBITAL!
+resetEntities();
+setTheater('SEA');
+state.selectedShipId = 'arleigh';
+state.selectedMode = 'sea_dogfight';
+startActiveMission();
+const pShip = state.playerShip;
+const shipWeaponCycle = [pShip.activeWeapon];
+swapShipWeapon(); shipWeaponCycle.push(pShip.activeWeapon);
+swapShipWeapon(); shipWeaponCycle.push(pShip.activeWeapon);
+const shipSubBefore = pShip.suborbitalAmmo;
+handleKeyDown({ code: 'KeyB', repeat: false });
+const shipSubAfter = pShip.suborbitalAmmo;
+state.activeGuidedMissile = null;
+state.missiles = [];
+
+// 4. Ground M142 HIMARS: selectable on Ground menu, 3 Suborbital + 3 TV-Guided missiles, both functional!
+setTheater('GROUND');
+state.selectedMode = 'ground_duel';
+renderPlaneCards();
+const himarsCardInMenu = Array.from(document.getElementById('plane-grid').children).some((c) => c.dataset.plane === 'himars');
+state.selectedTankId = 'himars';
+startActiveMission();
+const pHimars = state.playerTank;
+const enemyTank = state.tanks.find((t) => t.team === 'red' && t.alive);
+enemyTank.spawnGrace = 0;
+const himarsInit = {
+  id: pHimars.def.id,
+  isHimars: Boolean(pHimars.def.isHimars),
+  suborbital: pHimars.suborbitalAmmo,
+  tv: pHimars.tvMissileAmmo,
+};
+
+// Swap HIMARS weapon [Q]: SUBORBITAL -> TV -> SUBORBITAL
+const himarsWeaponBefore = pHimars.activeWeapon;
+swapTankWeapon(pHimars);
+const himarsWeaponSwapped = pHimars.activeWeapon;
+swapTankWeapon(pHimars);
+
+// Fire HIMARS Suborbital [B]: 3 -> 2, wait > 3s for TERMINAL descent, strike enemy tank!
+handleKeyDown({ code: 'KeyB', repeat: false });
+const himarsSubAfter = pHimars.suborbitalAmmo;
+const hSubMsl = state.activeGuidedMissile;
+for (let f = 0; f < 195; f++) stepFrame(1 / 60);
+const himarsSubTerminal = Boolean(hSubMsl && hSubMsl.suborbitalPhase === 'TERMINAL' && hSubMsl.vy > 0);
+const himarsCamTrackedSub = Math.abs(state.cam.targetX - (hSubMsl.x + Math.cos(hSubMsl.angle) * 140)) < 120;
+const tankHpBeforeSub = enemyTank.hp;
+hSubMsl.x = enemyTank.x - 90;
+hSubMsl.y = getGroundTerrainY(enemyTank.x) - 160;
+hSubMsl.angle = Math.atan2((enemyTank.y - 14) - hSubMsl.y, enemyTank.x - hSubMsl.x);
+for (let f = 0; f < 45; f++) {
+  updateProjectilesAndMissiles(1 / 60);
+  if (enemyTank.hp < tankHpBeforeSub || !enemyTank.alive) break;
+}
+const tankHitByHimarsSuborbital = !enemyTank.alive || enemyTank.hp < tankHpBeforeSub;
+
+// Spawn fresh enemy tank & fire HIMARS TV-Guided Missile [E]: 3 -> 2, change speed with [3] -> HYPER, guide into enemy tank!
+const enemyTank2 = createTank({ defId: 't90m', team: 'red', x: pHimars.x + 1400, facing: -1 });
+enemyTank2.spawnGrace = 0;
+pHimars.tvCooldown = 0;
+handleKeyDown({ code: 'KeyE', repeat: false });
+const himarsTvAfter = pHimars.tvMissileAmmo;
+const hTvMsl = state.activeGuidedMissile;
+const himarsTvType = hTvMsl ? hTvMsl.type : null;
+handleKeyDown({ code: 'Digit3', repeat: false });
+const himarsTvSpeedAfter3 = hTvMsl ? hTvMsl.speedMode : null;
+const tank2HpBefore = enemyTank2.hp;
+hTvMsl.x = enemyTank2.x - 120;
+hTvMsl.y = enemyTank2.y - 30;
+hTvMsl.angle = Math.atan2((enemyTank2.y - 16) - hTvMsl.y, enemyTank2.x - hTvMsl.x);
+for (let f = 0; f < 45; f++) {
+  updateProjectilesAndMissiles(1 / 60);
+  if (enemyTank2.hp < tank2HpBefore || !enemyTank2.alive) break;
+}
+const tankHitByHimarsTv = !enemyTank2.alive || enemyTank2.hp < tank2HpBefore;
+
+console.log(JSON.stringify({
+  boostSec: SUBORBITAL_BOOST_SEC,
+  subAmmoCounts,
+  shipAmmoCounts,
+  subAmmoBefore,
+  subAmmoAfter,
+  launchedType,
+  initialPhase,
+  initialControl,
+  midBoostAlive,
+  midBoostPhase,
+  midBoostControl,
+  midBoostBreached,
+  terminalPhase,
+  terminalControl,
+  terminalVyDown,
+  steeredRight: angAfterRight < angBeforeSteer,
+  steeredLeft: angAfterLeft > angAfterRight,
+  everFlewUp,
+  enemyShipHitBySuborbital,
+  shipWeaponCycle,
+  shipSubBefore,
+  shipSubAfter,
+  himarsCount: HIMARS_DEFS.length,
+  himarsCardInMenu,
+  himarsInit,
+  himarsWeaponBefore,
+  himarsWeaponSwapped,
+  himarsSubAfter,
+  himarsSubTerminal,
+  himarsCamTrackedSub,
+  tankHitByHimarsSuborbital,
+  himarsTvAfter,
+  himarsTvType,
+  himarsTvSpeedAfter3,
+  tankHitByHimarsTv,
+}));
+"""
+        )
+        self.assertEqual(result["boostSec"], 3.0)
+        self.assertEqual(result["subAmmoCounts"], [2, 2])
+        self.assertEqual(result["shipAmmoCounts"], [4, 4, 4, 4, 4])
+        self.assertEqual(result["subAmmoBefore"], 2)
+        self.assertEqual(result["subAmmoAfter"], 1)
+        self.assertEqual(result["launchedType"], "SUBORBITAL_MSL")
+        self.assertEqual(result["initialPhase"], "BOOST")
+        self.assertFalse(result["initialControl"])
+        self.assertTrue(result["midBoostAlive"])
+        self.assertEqual(result["midBoostPhase"], "BOOST")
+        self.assertFalse(result["midBoostControl"])
+        self.assertTrue(result["midBoostBreached"])
+        self.assertEqual(result["terminalPhase"], "TERMINAL")
+        self.assertTrue(result["terminalControl"])
+        self.assertTrue(result["terminalVyDown"])
+        self.assertTrue(result["steeredRight"])
+        self.assertTrue(result["steeredLeft"])
+        self.assertFalse(result["everFlewUp"])
+        self.assertTrue(result["enemyShipHitBySuborbital"])
+        self.assertEqual(result["shipWeaponCycle"], ["ASM", "TORP", "SUBORBITAL"])
+        self.assertEqual(result["shipSubBefore"], 4)
+        self.assertEqual(result["shipSubAfter"], 3)
+        self.assertEqual(result["himarsCount"], 1)
+        self.assertTrue(result["himarsCardInMenu"])
+        self.assertEqual(result["himarsInit"], {"id": "himars", "isHimars": True, "suborbital": 3, "tv": 3})
+        self.assertEqual(result["himarsWeaponBefore"], "SUBORBITAL")
+        self.assertEqual(result["himarsWeaponSwapped"], "TV")
+        self.assertEqual(result["himarsSubAfter"], 2)
+        self.assertTrue(result["himarsSubTerminal"])
+        self.assertTrue(result["himarsCamTrackedSub"])
+        self.assertTrue(result["tankHitByHimarsSuborbital"])
+        self.assertEqual(result["himarsTvAfter"], 2)
+        self.assertEqual(result["himarsTvType"], "TV_MSL")
+        self.assertEqual(result["himarsTvSpeedAfter3"], "HYPER")
+        self.assertTrue(result["tankHitByHimarsTv"])
 
 
 if __name__ == "__main__":

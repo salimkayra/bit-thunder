@@ -1,15 +1,17 @@
 // Flight aerodynamics, subsystem physics, runway/carrier repair, parachuting pilots, projectiles & missiles.
 import { WORLD_W, BASES, SUN_POS, getSurfaceY, isWaterAt, hasLineOfSight, wrapAngle, clamp } from './constants.js';
 import { SEA_SURFACE_Y, CARRIER_BLUE } from './seaConstants.js';
-import { getGroundTerrainY } from './groundConstants.js';
+import { GROUND_WORLD_W, getGroundTerrainY } from './groundConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 import { createPlane, getRadarMode } from './entities.js';
+import { SUBORBITAL_MIN_DIVE_ANGLE, SUBORBITAL_MAX_DIVE_ANGLE } from './seaEntities.js';
 import { evaluateRadarDetection, updateIRSeeker, updatePlayerRWR } from './avionics.js';
 import { fireCannon } from './weapons.js';
 import { spawnExplosion, applyDamage, destroyPlane } from './combat.js';
 import { applyShipDamage, spawnWaterPlume } from './seaCombat.js';
 import { applyTankDamage, applyGroundTargetDamage } from './groundCombat.js';
+import { spawnArtilleryExplosion } from './groundPhysics.js';
 import { applyHeliDamage } from './helicopters.js';
 import { updatePlaneAI } from './ai.js';
 
@@ -574,22 +576,61 @@ export function updateProjectilesAndMissiles(dt) {
     }
   }
 
-  // 3. Guided Missiles (AIM-9P IR, AIM-7B SARH, ASM-84 Anti-Ship & Naval SAM)
+  // 3. Guided Missiles (AIM-9P IR, AIM-7B SARH, ASM-84, ATGM, SAM, TV-Guided & Suborbital Ballistic!)
+  const activeWorldW = (state.theater === 'GROUND' && (state.selectedMode === 'ground_artillery' || state.artilleryEnabled))
+    ? GROUND_WORLD_W
+    : WORLD_W;
+
+  const applyGuidedBlastSplash = (m, impactX, impactY, excludeEntity = null) => {
+    const isSuborbital = m.type === 'SUBORBITAL_MSL';
+    const label = isSuborbital ? 'SUBORBITAL MSL' : 'TV-GUIDED MSL';
+    const rad = m.splash || (isSuborbital ? 210 : 105);
+    const dmgScale = isSuborbital ? 0.85 : 0.85;
+    for (const s of state.ships) {
+      if (s === excludeEntity || !s.alive || s.team === m.team) continue;
+      if (s.isSubmerged && !(isSuborbital && (s.depth || 0) < 75)) continue;
+      if (Math.hypot(s.x - impactX, s.y - impactY) < rad) {
+        applyShipDamage(s, (m.dmg || 225) * dmgScale, m.shooter, impactX, impactY, label);
+      }
+    }
+    for (const t of state.tanks) {
+      if (t === excludeEntity || !t.alive || t.team === m.team) continue;
+      if (Math.hypot(t.x - impactX, t.y - impactY) < rad) {
+        applyTankDamage(t, (m.dmg || 225) * dmgScale, m.shooter, impactX, impactY, label);
+      }
+    }
+    for (const gt of state.groundTargets) {
+      if (gt === excludeEntity || !gt.alive || gt.team === m.team) continue;
+      if (Math.hypot(gt.x - impactX, gt.y - impactY) < rad) {
+        applyGroundTargetDamage(gt, (m.dmg || 225) * dmgScale, m.shooter, impactX, impactY, label);
+      }
+    }
+    for (const h of state.helicopters) {
+      if (h === excludeEntity || !h.alive || h.team === m.team) continue;
+      if (Math.hypot(h.x - impactX, h.y - impactY) < rad) {
+        applyHeliDamage(h, (m.dmg || 225) * 0.75, m.shooter, impactX, impactY, label);
+      }
+    }
+  };
+
   for (let i = state.missiles.length - 1; i >= 0; i--) {
     const m = state.missiles[i];
     m.life -= dt;
     const surfY = getActiveSurfaceY(m.x);
-    if (m.life <= 0 || m.x < 0 || m.x > WORLD_W || m.y >= surfY) {
-      spawnExplosion(m.x, Math.min(m.y, surfY - 3), m.type === 'TV_MSL');
-      if (isActiveWaterAt(m.x) && m.y >= surfY) spawnWaterPlume(m.x, surfY, m.type === 'TV_MSL');
-      if (m.type === 'TV_MSL') {
-        const rad = m.splash || 95;
-        for (const s of state.ships) {
-          if (!s.alive || s.team === m.team || s.isSubmerged) continue;
-          if (Math.hypot(s.x - m.x, s.y - Math.min(m.y, surfY)) < rad) {
-            applyShipDamage(s, (m.dmg || 225) * 0.85, m.shooter, m.x, surfY, 'TV-GUIDED MSL');
-          }
-        }
+    const isSuborbitalBoost = m.type === 'SUBORBITAL_MSL' && m.suborbitalPhase === 'BOOST';
+    const hitSurface = !isSuborbitalBoost && m.y >= surfY;
+    if (m.life <= 0 || m.x < 0 || m.x > activeWorldW || hitSurface) {
+      const impY = Math.min(m.y, surfY - 2);
+      if (m.type === 'SUBORBITAL_MSL') {
+        spawnArtilleryExplosion(m.x, impY, m.splash || 210);
+      } else {
+        spawnExplosion(m.x, impY, m.type === 'TV_MSL');
+      }
+      if (isActiveWaterAt(m.x) && m.y >= surfY) {
+        spawnWaterPlume(m.x, surfY, m.type === 'TV_MSL' || m.type === 'SUBORBITAL_MSL');
+      }
+      if (m.type === 'TV_MSL' || m.type === 'SUBORBITAL_MSL') {
+        applyGuidedBlastSplash(m, m.x, impY, null);
       }
       if (state.activeGuidedMissile === m) state.activeGuidedMissile = null;
       state.missiles.splice(i, 1);
@@ -603,13 +644,80 @@ export function updateProjectilesAndMissiles(dt) {
       } else if (m.speed > m.maxSpeed) {
         m.speed = Math.max(m.maxSpeed, m.speed - 950 * dt);
       }
+    } else if (m.type === 'SUBORBITAL_MSL') {
+      if (m.suborbitalPhase === 'BOOST') {
+        m.speed = Math.min(m.boostMaxSpeed || 980, m.speed + (m.accel || 420) * dt);
+      } else if (m.speed < m.maxSpeed) {
+        m.speed = Math.min(m.maxSpeed, m.speed + (m.accel || 420) * dt);
+      } else if (m.speed > m.maxSpeed) {
+        m.speed = Math.max(m.maxSpeed, m.speed - 950 * dt);
+      }
     } else if (m.life > 1.5) {
       m.speed = Math.min(m.maxSpeed, m.speed + m.accel * dt);
     } else {
       m.speed = Math.max(380, m.speed - 95 * dt);
     }
 
-    if (m.type === 'TV_MSL') {
+    if (m.type === 'SUBORBITAL_MSL') {
+      if (m.suborbitalPhase === 'BOOST') {
+        // Phase 1: ~3.0s unsteered vertical suborbital boost climb before terminal re-entry handover!
+        m.boostTimer -= dt;
+        const boostFrac = 1 - clamp(m.boostTimer / (m.boostDuration || 3.0), 0, 1);
+        m.angle = -Math.PI / 2 + (m.launchDir || 1) * (0.16 + 0.24 * boostFrac);
+        if (m.boostTimer <= 0) {
+          m.boostTimer = 0;
+          m.suborbitalPhase = 'TERMINAL';
+          m.controlReady = true;
+          if (m.target && m.target.alive) {
+            const rawDesired = Math.atan2(Math.max(120, (m.target.y - 12) - m.y), m.target.x - m.x);
+            m.angle = clamp(rawDesired, SUBORBITAL_MIN_DIVE_ANGLE, SUBORBITAL_MAX_DIVE_ANGLE);
+          } else {
+            m.angle = (m.launchDir || 1) >= 0 ? 0.92 : (Math.PI - 0.92);
+          }
+          m.speed = Math.min(m.speed, m.maxSpeed || 980);
+          if (m.isPlayerGuided && state.gameState === 'PLAYING') {
+            audio.beep(1120, 0.09, 0.05, 'square');
+            pushEventToast(
+              '☄️ SUBORBITAL RE-ENTRY! CONTROL ACTIVE — AIM [←/→ A/D] AT TARGETS (CONSTANT DESCENT)!',
+              'text-amber-300 border-amber-400'
+            );
+          }
+        }
+      } else {
+        // Phase 2: Terminal Re-entry — player steers dive aim left/right/steepness, ALWAYS constantly flying downward!
+        if (m.isPlayerGuided && state.activeGuidedMissile === m && state.gameState === 'PLAYING') {
+          const steerUp = state.keys['ArrowUp'] || state.keys['KeyW'] || state.touchState.up;
+          const steerDown = state.keys['ArrowDown'] || state.keys['KeyS'] || state.touchState.down;
+          const steerLeft = state.keys['ArrowLeft'] || state.keys['KeyA'] || state.touchState.ccw;
+          const steerRight = state.keys['ArrowRight'] || state.keys['KeyD'] || state.touchState.cw;
+          if (state.steerMode === 'MOUSE') {
+            const wmx = state.cam.x - state.screenW / 2 + state.mouseState.clientX;
+            const wmy = state.cam.y - state.screenH / 2 + state.mouseState.clientY;
+            const rawDesired = Math.atan2(Math.max(40, wmy - m.y), wmx - m.x);
+            const desired = clamp(rawDesired, SUBORBITAL_MIN_DIVE_ANGLE, SUBORBITAL_MAX_DIVE_ANGLE);
+            m.angle += clamp((desired - m.angle) * 4.5, -m.turnRate, m.turnRate) * dt;
+          } else {
+            if (steerRight) m.angle -= m.turnRate * dt;
+            if (steerLeft) m.angle += m.turnRate * dt;
+            if (steerDown) {
+              const toVert = Math.PI / 2 - m.angle;
+              m.angle += clamp(toVert * 4.0, -m.turnRate, m.turnRate) * dt;
+            }
+            if (steerUp) {
+              const edge = m.angle <= Math.PI / 2 ? SUBORBITAL_MIN_DIVE_ANGLE : SUBORBITAL_MAX_DIVE_ANGLE;
+              const toFlat = edge - m.angle;
+              m.angle += clamp(toFlat * 3.2, -m.turnRate * 0.85, m.turnRate * 0.85) * dt;
+            }
+          }
+        } else if (m.target && m.target.alive) {
+          const rawDesired = Math.atan2(Math.max(100, (m.target.y - 12) - m.y), m.target.x - m.x);
+          const desired = clamp(rawDesired, SUBORBITAL_MIN_DIVE_ANGLE, SUBORBITAL_MAX_DIVE_ANGLE);
+          m.angle += clamp((desired - m.angle) * 4.0, -m.turnRate, m.turnRate) * dt;
+        }
+        // Strict constant-descent invariant: vy = sin(angle) * speed > 0 ALWAYS!
+        m.angle = clamp(m.angle, SUBORBITAL_MIN_DIVE_ANGLE, SUBORBITAL_MAX_DIVE_ANGLE);
+      }
+    } else if (m.type === 'TV_MSL') {
       // Submarine Surface-Launched Player-Controlled TV-Guided Missile!
       if (m.isPlayerGuided && state.activeGuidedMissile === m && state.gameState === 'PLAYING') {
         const steerUp = state.keys['ArrowUp'] || state.keys['KeyW'] || state.touchState.up;
@@ -840,63 +948,81 @@ export function updateProjectilesAndMissiles(dt) {
       }
     }
 
+    const prevY = m.y;
     m.vx = Math.cos(m.angle) * m.speed;
     m.vy = Math.sin(m.angle) * m.speed;
     m.x += m.vx * dt;
     m.y += m.vy * dt;
 
+    if (m.type === 'SUBORBITAL_MSL' && m.suborbitalPhase === 'BOOST') {
+      if (!m.breachedSurface && prevY >= SEA_SURFACE_Y && m.y < SEA_SURFACE_Y) {
+        m.breachedSurface = true;
+        spawnWaterPlume(m.x, SEA_SURFACE_Y, true);
+      }
+      if (m.y < 75) m.y = 75;
+    }
+
     m.smokeAcc += dt;
     if (m.smokeAcc >= 0.022 && m.life > 1.2) {
       m.smokeAcc = 0;
+      const isSuborb = m.type === 'SUBORBITAL_MSL';
       state.particles.push({
         x: m.x - Math.cos(m.angle) * 10,
         y: m.y - Math.sin(m.angle) * 10,
-        vx: (Math.random() - 0.5) * 12,
-        vy: (Math.random() - 0.5) * 12,
-        size: m.type === 'SARH' ? 5 : 4,
-        color: m.type === 'SARH' ? '#e2e8f0' : '#f8fafc',
-        life: 0.65,
-        maxLife: 0.65
+        vx: (Math.random() - 0.5) * 16,
+        vy: (Math.random() - 0.5) * 16,
+        size: isSuborb ? 7 : (m.type === 'SARH' ? 5 : 4),
+        color: isSuborb
+          ? (m.suborbitalPhase === 'BOOST' ? '#fb923c' : '#fde047')
+          : (m.type === 'SARH' ? '#e2e8f0' : '#f8fafc'),
+        life: isSuborb ? 0.85 : 0.65,
+        maxLife: isSuborb ? 0.85 : 0.65
       });
     }
 
     let detonated = false;
+    const suborbBoostSkip = m.type === 'SUBORBITAL_MSL' && m.suborbitalPhase === 'BOOST';
     const proxRadius = m.isHyper ? 56 : 34;
-    for (const p of state.planes) {
-      if (!p.alive || p.team === m.team) continue;
-      const d = Math.hypot(p.x - m.x, p.y - m.y);
-      if (d < proxRadius) {
-        const label = m.type === 'SAM'
-          ? (state.theater === 'GROUND' ? 'BASE SAM' : 'NAVAL SAM')
-          : (m.isHyper
-            ? (m.type === 'SARH' ? 'AIM-54X HYPER' : 'AIM-9X SWARM')
-            : (m.type === 'SARH' ? 'AIM-7B SARH' : 'AIM-9P IR'));
-        const dmg = m.type === 'SAM' ? 44 : (m.isHyper ? 280 : (m.type === 'SARH' ? 115 : 96));
-        spawnExplosion(m.x, m.y, true);
-        applyDamage(p, dmg, m.shooter, m.x, m.y, label);
+    if (!suborbBoostSkip) {
+      for (const p of state.planes) {
+        if (!p.alive || p.team === m.team) continue;
+        const d = Math.hypot(p.x - m.x, p.y - m.y);
+        if (d < proxRadius) {
+          const label = m.type === 'SAM'
+            ? (state.theater === 'GROUND' ? 'BASE SAM' : 'NAVAL SAM')
+            : (m.isHyper
+              ? (m.type === 'SARH' ? 'AIM-54X HYPER' : 'AIM-9X SWARM')
+              : (m.type === 'SARH' ? 'AIM-7B SARH' : 'AIM-9P IR'));
+          const dmg = m.type === 'SAM' ? 44 : (m.isHyper ? 280 : (m.type === 'SARH' ? 115 : 96));
+          spawnExplosion(m.x, m.y, true);
+          applyDamage(p, dmg, m.shooter, m.x, m.y, label);
 
-        if (m.isHyper) {
-          for (const splashTarget of state.planes) {
-            if (splashTarget === p || !splashTarget.alive || splashTarget.team === m.team) continue;
-            if (Math.hypot(splashTarget.x - m.x, splashTarget.y - m.y) < 145) {
-              applyDamage(splashTarget, 140, m.shooter, splashTarget.x, splashTarget.y, label);
+          if (m.isHyper) {
+            for (const splashTarget of state.planes) {
+              if (splashTarget === p || !splashTarget.alive || splashTarget.team === m.team) continue;
+              if (Math.hypot(splashTarget.x - m.x, splashTarget.y - m.y) < 145) {
+                applyDamage(splashTarget, 140, m.shooter, splashTarget.x, splashTarget.y, label);
+              }
             }
           }
+          detonated = true;
+          break;
         }
-        detonated = true;
-        break;
       }
     }
-    if (!detonated && state.ships.length > 0 && (m.type === 'ASM' || m.type === 'TV_MSL')) {
+    if (!detonated && !suborbBoostSkip && state.ships.length > 0 && (m.type === 'ASM' || m.type === 'TV_MSL' || m.type === 'SUBORBITAL_MSL')) {
       for (const s of state.ships) {
         if (!s.alive || s.team === m.team || s.isSubmerged) continue;
-        if (Math.abs(s.x - m.x) < s.hullW * 0.56 + (m.isHyper ? 22 : 10) && Math.abs((s.y - 16) - m.y) < (m.isHyper ? 56 : 42)) {
-          const label = m.type === 'TV_MSL' ? 'TV-GUIDED MSL' : (m.isHyper ? 'ASM-84X HYPER' : 'ASM-84 HARPOON');
+        if (Math.abs(s.x - m.x) < s.hullW * 0.56 + (m.isHyper ? 22 : 12) && Math.abs((s.y - 16) - m.y) < (m.isHyper ? 56 : 44)) {
+          const label = m.type === 'SUBORBITAL_MSL' ? 'SUBORBITAL MSL' : (m.type === 'TV_MSL' ? 'TV-GUIDED MSL' : (m.isHyper ? 'ASM-84X HYPER' : 'ASM-84 HARPOON'));
           const dmg = m.dmg || (m.isHyper ? 280 : 120);
-          spawnExplosion(m.x, m.y, true);
+          if (m.type === 'SUBORBITAL_MSL') spawnArtilleryExplosion(m.x, m.y, m.splash || 210);
+          else spawnExplosion(m.x, m.y, true);
           spawnWaterPlume(m.x, SEA_SURFACE_Y, true);
           applyShipDamage(s, dmg, m.shooter, m.x, m.y, label);
-          if (m.isHyper) {
+          if (m.type === 'SUBORBITAL_MSL' || m.type === 'TV_MSL') {
+            applyGuidedBlastSplash(m, m.x, m.y, s);
+          } else if (m.isHyper) {
             for (const other of state.ships) {
               if (other === s || !other.alive || other.team === m.team) continue;
               if (Math.abs(other.x - m.x) < 190) {
@@ -909,15 +1035,18 @@ export function updateProjectilesAndMissiles(dt) {
         }
       }
     }
-    if (!detonated && state.tanks.length > 0 && (m.type === 'ATGM' || m.type === 'TV_MSL')) {
+    if (!detonated && !suborbBoostSkip && state.tanks.length > 0 && (m.type === 'ATGM' || m.type === 'TV_MSL' || m.type === 'SUBORBITAL_MSL')) {
       for (const t of state.tanks) {
         if (!t.alive || t.team === m.team) continue;
-        if (Math.abs(t.x - m.x) < t.hullW * 0.56 + (m.isHyper ? 24 : 8) && Math.abs((t.y - 16) - m.y) < (m.isHyper ? 52 : 36)) {
-          const label = m.type === 'TV_MSL' ? 'TV-GUIDED MSL' : (m.isHyper ? 'HYPER ATGM' : 'ATGM');
+        if (Math.abs(t.x - m.x) < t.hullW * 0.56 + (m.isHyper ? 24 : 12) && Math.abs((t.y - 16) - m.y) < (m.isHyper ? 52 : 40)) {
+          const label = m.type === 'SUBORBITAL_MSL' ? 'SUBORBITAL MSL' : (m.type === 'TV_MSL' ? 'TV-GUIDED MSL' : (m.isHyper ? 'HYPER ATGM' : 'ATGM'));
           const dmg = m.dmg || (m.isHyper ? 300 : 165);
-          spawnExplosion(m.x, m.y, true);
+          if (m.type === 'SUBORBITAL_MSL') spawnArtilleryExplosion(m.x, m.y, m.splash || 210);
+          else spawnExplosion(m.x, m.y, true);
           applyTankDamage(t, dmg, m.shooter, m.x, m.y, label);
-          if (m.isHyper) {
+          if (m.type === 'SUBORBITAL_MSL' || m.type === 'TV_MSL') {
+            applyGuidedBlastSplash(m, m.x, m.y, t);
+          } else if (m.isHyper) {
             for (const other of state.tanks) {
               if (other === t || !other.alive || other.team === m.team) continue;
               if (Math.abs(other.x - m.x) < 175) {
@@ -930,13 +1059,31 @@ export function updateProjectilesAndMissiles(dt) {
         }
       }
     }
-    if (!detonated && state.helicopters.length > 0) {
+    if (!detonated && !suborbBoostSkip && state.groundTargets.length > 0 && (m.type === 'ATGM' || m.type === 'TV_MSL' || m.type === 'SUBORBITAL_MSL')) {
+      for (const gt of state.groundTargets) {
+        if (!gt.alive || gt.team === m.team) continue;
+        if (Math.abs(gt.x - m.x) < gt.width * 0.58 + 12 && Math.abs((gt.y - gt.height * 0.5) - m.y) < gt.height * 0.7 + 16) {
+          const label = m.type === 'SUBORBITAL_MSL' ? 'SUBORBITAL MSL' : (m.type === 'TV_MSL' ? 'TV-GUIDED MSL' : 'ATGM');
+          const dmg = m.dmg || 180;
+          if (m.type === 'SUBORBITAL_MSL') spawnArtilleryExplosion(m.x, m.y, m.splash || 210);
+          else spawnExplosion(m.x, m.y, true);
+          applyGroundTargetDamage(gt, dmg, m.shooter, m.x, m.y, label);
+          if (m.type === 'SUBORBITAL_MSL' || m.type === 'TV_MSL') {
+            applyGuidedBlastSplash(m, m.x, m.y, gt);
+          }
+          detonated = true;
+          break;
+        }
+      }
+    }
+    if (!detonated && !suborbBoostSkip && state.helicopters.length > 0) {
       for (const h of state.helicopters) {
         if (!h.alive || h.team === m.team) continue;
         if (Math.hypot(h.x - m.x, h.y - m.y) < proxRadius + 8) {
-          const label = m.type === 'SAM' ? 'SAM' : (m.type === 'ATGM' ? 'ATGM' : (m.isHyper ? 'HYPER MSL' : 'STINGER IR'));
+          const label = m.type === 'SUBORBITAL_MSL' ? 'SUBORBITAL MSL' : (m.type === 'SAM' ? 'SAM' : (m.type === 'ATGM' ? 'ATGM' : (m.isHyper ? 'HYPER MSL' : 'STINGER IR')));
           const dmg = m.dmg || (m.isHyper ? 260 : 105);
-          spawnExplosion(m.x, m.y, true);
+          if (m.type === 'SUBORBITAL_MSL') spawnArtilleryExplosion(m.x, m.y, m.splash || 210);
+          else spawnExplosion(m.x, m.y, true);
           applyHeliDamage(h, dmg, m.shooter, m.x, m.y, label);
           detonated = true;
           break;

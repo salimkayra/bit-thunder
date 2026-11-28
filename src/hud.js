@@ -1,7 +1,7 @@
 // Hangar mode/vehicle cards, CRT radar scope, azimuthal RWR scope, and telemetry HUD updates.
 import { AIRCRAFT_DEFS, BASE_Y, BASES, PX_TO_M, RADAR_RANGES, hasLineOfSight, wrapAngle } from './constants.js';
 import { SHIP_DEFS, SUBMARINE_DEFS, BOMBER_DEFS, SEA_SURFACE_Y } from './seaConstants.js';
-import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS, getGroundTerrainY } from './groundConstants.js';
+import { TANK_DEFS, AA_VEHICLE_DEFS, HIMARS_DEFS, ARTILLERY_DEFS, getGroundTerrainY } from './groundConstants.js';
 import { HELI_DEFS } from './heliConstants.js';
 import { audio } from './audio.js';
 import { SPRITE_CACHE, SHIP_SPRITE_CACHE, TANK_SPRITE_CACHE, HELI_SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
@@ -300,11 +300,11 @@ export function renderPlaneCards() {
     if (state.selectedMode === 'ground_convoy_defend') {
       groundPool = AA_VEHICLE_DEFS;
     } else if (state.selectedMode === 'ground_artillery') {
-      groundPool = ARTILLERY_DEFS;
+      groundPool = [...ARTILLERY_DEFS, ...HIMARS_DEFS];
     } else if (state.selectedMode === 'ground_killstreak') {
-      groundPool = state.artilleryEnabled ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS] : [...TANK_DEFS, ...AA_VEHICLE_DEFS];
+      groundPool = state.artilleryEnabled ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...HIMARS_DEFS, ...ARTILLERY_DEFS] : [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...HIMARS_DEFS];
     } else {
-      groundPool = state.artilleryEnabled ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS] : [...TANK_DEFS, ...AA_VEHICLE_DEFS];
+      groundPool = state.artilleryEnabled ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...HIMARS_DEFS, ...ARTILLERY_DEFS] : [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...HIMARS_DEFS];
     }
     if (!groundPool.some((d) => d.id === state.selectedTankId)) {
       state.selectedTankId = groundPool[0].id;
@@ -365,21 +365,31 @@ export function renderPlaneCards() {
       `;
     } else if (isSeaShips) {
       const spdKts = Math.round(def.maxSpeed * 0.32);
-      const gunLbl = def.shellBurst > 1 ? `${def.shellBurst}x HE SALVO` : `${def.shellDmg} DMG HE`;
+      const gunLbl = def.isSubmarine
+        ? `${def.tvMissileMax || 4}x TV-GUIDED`
+        : (def.shellBurst > 1 ? `${def.shellBurst}x HE SALVO` : `${def.shellDmg} DMG HE`);
+      const armLbl = def.isSubmarine
+        ? `${def.suborbitalMax || 2}xSUBORB • ${def.torpMax}xTORP`
+        : `${def.asmMax}xASM • ${def.torpMax}xTORP • ${def.suborbitalMax || 4}xSUB`;
       stats.innerHTML = `
         <div class="flex justify-between"><span>HULL / SPEED</span><span class="text-sky-200 font-bold">${def.hpMax} HP • ${spdKts}kt</span></div>
-        <div class="flex justify-between"><span>HE CANNON</span><span class="text-amber-200 font-bold">${gunLbl}</span></div>
+        <div class="flex justify-between"><span>${def.isSubmarine ? 'TV MISSILE' : 'HE CANNON'}</span><span class="text-amber-200 font-bold">${gunLbl}</span></div>
         <div class="flex justify-between"><span>RADAR</span>${rdrBadge}</div>
-        <div class="flex justify-between"><span>ARMAMENT</span><span class="text-rose-300 font-bold">${def.asmMax}xASM • ${def.torpMax}xTORP</span></div>
+        <div class="flex justify-between"><span>ARMAMENT</span><span class="text-rose-300 font-bold">${armLbl}</span></div>
       `;
     } else if (isGroundTanks) {
       const spdKmh = Math.round(def.maxSpeed * 0.48);
-      const gunLbl = def.shellBurst > 1 ? `${def.shellBurst}x 30mm HE` : `${def.shellDmg} DMG HE`;
+      const gunLbl = def.isHimars
+        ? `2x GMLRS HE (${def.shellMax})`
+        : (def.shellBurst > 1 ? `${def.shellBurst}x 30mm HE` : `${def.shellDmg} DMG HE`);
+      const loadLbl = def.isHimars
+        ? `${def.suborbitalMax}xSUBORB • ${def.tvMissileMax}xTV-MSL`
+        : `${def.atgmMax}xATGM • ${def.cmMax}xFLR`;
       stats.innerHTML = `
         <div class="flex justify-between"><span>ARMOR / SPD</span><span class="text-sky-200 font-bold">${def.hpMax} HP • ${spdKmh}km/h</span></div>
-        <div class="flex justify-between"><span>HE CANNON</span><span class="text-amber-200 font-bold">${gunLbl}</span></div>
+        <div class="flex justify-between"><span>${def.isHimars ? 'ROCKET POD' : 'HE CANNON'}</span><span class="text-amber-200 font-bold">${gunLbl}</span></div>
         <div class="flex justify-between"><span>RADAR FCC</span>${rdrBadge}</div>
-        <div class="flex justify-between"><span>LOADOUT</span><span class="text-orange-300 font-bold">${def.atgmMax}xATGM • ${def.cmMax}xFLR</span></div>
+        <div class="flex justify-between"><span>LOADOUT</span><span class="text-orange-300 font-bold">${loadLbl}</span></div>
       `;
     } else if (isBomberPick) {
       const spdPct = Math.round((def.wepSpeed / 560) * 100);
@@ -457,46 +467,72 @@ export function syncHUDLabelsForMode() {
     }
   } else if (activeGroundTank) {
     lastHudVehicleKind = 'tank';
+    const isHimars = Boolean(state.playerTank && state.playerTank.def && state.playerTank.def.isHimars);
     setTxt('lbl-thr', 'DRIVE');
     setTxt('lbl-ias', 'SPEED');
     setTxt('lbl-alt', 'TURRET');
     setTxt('lbl-g', 'SLOPE');
-    setTxt('lbl-gun', 'HE SHELL');
+    setTxt('lbl-gun', isHimars ? 'GMLRS HE' : 'HE SHELL');
     setTxt('lbl-cm', 'FLARES [F]');
     if (keybar) {
-      keybar.innerHTML = `
-        <span><b class="text-amber-300">←→/AD</b> DRIVE</span>
-        <span><b class="text-amber-300">↑↓/WS</b> ELEV</span>
-        <span><b class="text-white">SPC</b> HE SHELL</span>
-        <span><b class="text-amber-300">G</b> COAX MG</span>
-        <span><b class="text-emerald-300">R</b> RADAR FCC</span>
-        <span><b class="text-emerald-300">V</b> MODE</span>
-        <span><b class="text-orange-300">X</b> ATGM</span>
-        <span><b class="text-sky-300">F</b> FLARES/SMOKE</span>
-        ${state.selectedMode === 'ground_killstreak' ? '<span><b class="text-yellow-300">K</b> VEHICLE MENU</span>' : ''}
-      `;
+      keybar.innerHTML = isHimars
+        ? `
+          <span><b class="text-amber-300">←→/AD</b> DRIVE</span>
+          <span><b class="text-white">SPC</b> GMLRS</span>
+          <span><b class="text-amber-300">B</b> SUBORBITAL (3)</span>
+          <span><b class="text-emerald-300">E</b> TV-MSL (3)</span>
+          <span><b class="text-orange-300">Q/X</b> SWAP/FIRE</span>
+          <span><b class="text-emerald-300">R/V</b> RADAR</span>
+          <span><b class="text-sky-300">F</b> FLARES</span>
+          ${state.selectedMode === 'ground_killstreak' ? '<span><b class="text-yellow-300">K</b> VEHICLE MENU</span>' : ''}
+        `
+        : `
+          <span><b class="text-amber-300">←→/AD</b> DRIVE</span>
+          <span><b class="text-amber-300">↑↓/WS</b> ELEV</span>
+          <span><b class="text-white">SPC</b> HE SHELL</span>
+          <span><b class="text-amber-300">G</b> COAX MG</span>
+          <span><b class="text-emerald-300">R</b> RADAR FCC</span>
+          <span><b class="text-emerald-300">V</b> MODE</span>
+          <span><b class="text-orange-300">X</b> ATGM</span>
+          <span><b class="text-sky-300">F</b> FLARES/SMOKE</span>
+          ${state.selectedMode === 'ground_killstreak' ? '<span><b class="text-yellow-300">K</b> VEHICLE MENU</span>' : ''}
+        `;
     }
   } else if (activeShip) {
     lastHudVehicleKind = 'ship';
+    const isSub = Boolean(state.playerShip && state.playerShip.isSubmarine);
     setTxt('lbl-thr', 'HELM');
     setTxt('lbl-ias', 'SPEED');
-    setTxt('lbl-alt', 'TURRET');
-    setTxt('lbl-g', 'C-RAM [T]');
-    setTxt('lbl-gun', 'HE SHELL');
+    setTxt('lbl-alt', isSub ? 'DEPTH' : 'TURRET');
+    setTxt('lbl-g', isSub ? 'VISION' : 'C-RAM [T]');
+    setTxt('lbl-gun', isSub ? 'SUBORB [B]' : 'HE SHELL');
     setTxt('lbl-cm', 'CHF/DEC [F]');
     if (keybar) {
-      keybar.innerHTML = `
-        <span><b class="text-amber-300">←→/AD</b> HELM</span>
-        <span><b class="text-amber-300">↑↓/WS</b> ELEV</span>
-        <span><b class="text-white">SPC</b> HE CANNON</span>
-        <span><b class="text-amber-300">G</b> GATLING</span>
-        <span><b class="text-rose-300">T</b> C-RAM (20)</span>
-        <span><b class="text-cyan-300">U/I</b> SEAHAWK</span>
-        <span><b class="text-emerald-300">R</b> LOCK</span>
-        <span><b class="text-rose-300">Q/X</b> ASM/TORP</span>
-        <span><b class="text-sky-300">F</b> CHAFF/DEC</span>
-        ${state.selectedMode === 'sea_token_war' ? '<span><b class="text-yellow-300">K</b> FLEET MENU</span>' : ''}
-      `;
+      keybar.innerHTML = isSub
+        ? `
+          <span><b class="text-amber-300">←→/AD</b> HELM</span>
+          <span><b class="text-cyan-300">↑↓/WS</b> SURF/DIVE</span>
+          <span><b class="text-sky-300">SPC/Z</b> TORP</span>
+          <span><b class="text-emerald-300">E</b> TV-MSL</span>
+          <span><b class="text-amber-300">B</b> SUBORBITAL (2)</span>
+          <span><b class="text-rose-300">Q/X</b> SWAP/FIRE</span>
+          <span><b class="text-emerald-300">R/V</b> SONAR</span>
+          <span><b class="text-sky-300">F</b> DECOY</span>
+          ${state.selectedMode === 'sea_token_war' ? '<span><b class="text-yellow-300">K</b> FLEET MENU</span>' : ''}
+        `
+        : `
+          <span><b class="text-amber-300">←→/AD</b> HELM</span>
+          <span><b class="text-amber-300">↑↓/WS</b> ELEV</span>
+          <span><b class="text-white">SPC</b> HE CANNON</span>
+          <span><b class="text-amber-300">G</b> GATLING</span>
+          <span><b class="text-rose-300">T</b> C-RAM (20)</span>
+          <span><b class="text-amber-300">B</b> SUBORBITAL (4)</span>
+          <span><b class="text-cyan-300">U/I</b> SEAHAWK</span>
+          <span><b class="text-emerald-300">R</b> LOCK</span>
+          <span><b class="text-rose-300">Q/X</b> ASM/TORP/SUB</span>
+          <span><b class="text-sky-300">F</b> CHAFF/DEC</span>
+          ${state.selectedMode === 'sea_token_war' ? '<span><b class="text-yellow-300">K</b> FLEET MENU</span>' : ''}
+        `;
     }
   } else if ((state.theater === 'SEA' && (state.selectedMode === 'sea_bomber' || activeAirPlane)) || (state.theater === 'GROUND' && (isGroundStrikeMode() || activeAirPlane))) {
     lastHudVehicleKind = 'bomber';

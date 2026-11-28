@@ -239,15 +239,23 @@ export function updateTanks(dt) {
     if (t.shellCooldown > 0) t.shellCooldown -= dt;
     if (t.mgCooldown > 0) t.mgCooldown -= dt;
     if (t.atgmCooldown > 0) t.atgmCooldown -= dt;
+    if (t.suborbitalCooldown > 0) t.suborbitalCooldown -= dt;
+    if (t.tvCooldown > 0) t.tvCooldown -= dt;
     if (t.cmCooldown > 0) t.cmCooldown -= dt;
     if (t.droneCooldown > 0) t.droneCooldown -= dt;
 
-    const pilotedDrone = state.activeDrone && state.activeDrone.alive && state.activeDrone.owner === t && state.activeDrone.manualControl;
+    const pilotedDrone =
+      (state.activeDrone && state.activeDrone.alive && state.activeDrone.owner === t && state.activeDrone.manualControl) ||
+      (state.activeGuidedMissile && state.activeGuidedMissile.shooter === t && state.activeGuidedMissile.life > 0);
     if (t.isPlayer && state.gameState === 'PLAYING' && !pilotedDrone) {
       if (t.isOverpowered) {
         t.shellAmmo = 9999;
         t.mgAmmo = 9999;
         t.atgmAmmo = 99;
+        if (t.def.isHimars) {
+          t.suborbitalAmmo = 99;
+          t.tvMissileAmmo = 99;
+        }
         t.cmAmmo = 99;
         t.hp = Math.min(t.hpMax, t.hp + 70 * dt);
         t.comp.radar = 1;
