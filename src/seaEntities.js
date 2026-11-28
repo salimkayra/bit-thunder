@@ -1,6 +1,6 @@
 // Naval ship entities, ship radar/RWR avionics, naval weapons, and bomber bomb ballistics.
 import { WORLD_W, PX_TO_M, wrapAngle, clamp } from './constants.js';
-import { SEA_SURFACE_Y, getShipDef } from './seaConstants.js';
+import { SEA_SURFACE_Y, DEEP_SEA_RADAR_MAX_M, SUBMERGED_VISIBILITY_RATIO, getShipDef } from './seaConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 
@@ -44,6 +44,12 @@ export function createShip({
     alive: true,
     x: clamp(x, 220, WORLD_W - 220),
     y: SEA_SURFACE_Y,
+    depth: 0, // 0 = surface, >25 = submerged underwater (submarines only!)
+    maxDepth: def.isSubmarine ? 360 : 0,
+    isSubmarine: Boolean(def.isSubmarine),
+    isSubmerged: false,
+    visibilityRatio: 1.0,
+    hasDeepSeaRadar: true, // Deep Sea Radar / Active Sonar (strictly 2 km max range vs submerged subs)
     vx: 0,
     vy: 0,
     facing: dir,
@@ -64,17 +70,18 @@ export function createShip({
 
     radarModeIdx: 0,
     radarTarget: null,
-    activeWeapon: 'ASM', // 'ASM' | 'TORP'
+    activeWeapon: def.isSubmarine ? 'TV' : 'ASM', // 'ASM' | 'TORP' | 'TV'
     rwrState: 0, // 0 clear, 1 scan, 2 lock, 3 inbound missile/torpedo
     rwrContacts: [],
     torpWarning: false,
 
     shellAmmo: opMode ? 9999 : def.shellMax,
     gatlingAmmo: opMode ? 9999 : def.gatlingMax,
-    cramAmmo: opMode ? 99 : CRAM_AMMO_MAX,
+    cramAmmo: def.isSubmarine ? 0 : (opMode ? 99 : CRAM_AMMO_MAX),
     cramMax: CRAM_AMMO_MAX,
     cramActive: false, // Strictly manual emergency activation by captain [T]!
     asmAmmo: asmCount,
+    tvMissileAmmo: def.isSubmarine ? (opMode ? 99 : (def.tvMissileMax || 4)) : 0,
     torpAmmo: torpCount,
     cmAmmo: opMode ? 99 : def.cmMax,
 
@@ -123,7 +130,11 @@ export function cycleShipRadarMode() {
 export function swapShipWeapon() {
   const s = state.playerShip;
   if (!s || !s.alive) return;
-  s.activeWeapon = s.activeWeapon === 'ASM' ? 'TORP' : 'ASM';
+  if (s.isSubmarine) {
+    s.activeWeapon = s.activeWeapon === 'TV' ? 'TORP' : 'TV';
+  } else {
+    s.activeWeapon = s.activeWeapon === 'ASM' ? 'TORP' : 'ASM';
+  }
   audio.beep(580, 0.05, 0.04, 'triangle');
 }
 
@@ -191,6 +202,15 @@ export function evaluateShipRadarDetection(scanner, target) {
   const dy = target.y - (scanner.y - 26);
   const distPx = Math.hypot(dx, dy);
   const distM = distPx * PX_TO_M;
+
+  // SUBMERGED SUBMARINE STEALTH RULE:
+  // Underwater submarines can ONLY be detected by Deep Sea Radar, which has a strict 2 km (2000m) max range!
+  if (target.isSubmarine && target.isSubmerged) {
+    if (!scanner.hasDeepSeaRadar || distM > DEEP_SEA_RADAR_MAX_M) {
+      return { detected: false, reason: 'SUBMERGED_DEEP_SONAR_2KM' };
+    }
+    return { detected: true, viaDeepSeaRadar: true, distM, losAngle: Math.atan2(dy, dx), relX: dx };
+  }
 
   if (scanner.isOverpowered) {
     const opMaxM = mode === 'ACM' ? 9500 : 18500;
@@ -539,13 +559,14 @@ export function fireShipTorpedo(s) {
 
   for (let k = 0; k < count; k++) {
     const depthOffset = 22 + k * 14;
+    const launchY = s.isSubmarine ? Math.max(SEA_SURFACE_Y + 18, s.y + 4) : (SEA_SURFACE_Y + depthOffset);
     state.torpedoes.push({
       id: state.nextEntityId++,
       team: s.team,
       shooter: s,
       target: (s.radarTarget && s.radarTarget.entityType === 'ship' && s.radarTarget.alive) ? s.radarTarget : null,
       x: s.x + targetDir * (s.hullW * 0.35 + k * 12),
-      y: SEA_SURFACE_Y + depthOffset,
+      y: launchY,
       vx: targetDir * (isOp ? 430 : 235),
       vy: 0,
       speed: isOp ? 460 : 245,
@@ -570,12 +591,75 @@ export function fireShipTorpedo(s) {
   return true;
 }
 
+export function fireSubmarineTVMissile(s) {
+  if (!s || !s.alive || !s.isSubmarine || s.asmCooldown > 0) return false;
+  // STRICT SURFACE-ONLY LAUNCH RULE for Submarine TV-Guided Missiles!
+  if (s.isSubmerged || s.depth > 25) {
+    if (s.isPlayer) {
+      audio.beep(200, 0.1, 0.05, 'sawtooth');
+      pushEventToast('SURFACE SUBMARINE [↑/W] TO LAUNCH TV-GUIDED MISSILE!', 'text-amber-300 border-amber-400');
+    }
+    return false;
+  }
+  const isOp = Boolean(s.isPlayer && s.isOverpowered);
+  if (!isOp && (s.tvMissileAmmo || 0) <= 0) {
+    if (s.isPlayer) {
+      audio.beep(210, 0.09, 0.04, 'sawtooth');
+      pushEventToast('OUT OF TV-GUIDED CRUISE MISSILES!', 'text-rose-300 border-rose-400');
+    }
+    return false;
+  }
+
+  if (!isOp) s.tvMissileAmmo--;
+  else s.tvMissileAmmo = 99;
+  s.asmCooldown = 1.0;
+
+  const initAng = s.facing === 1 ? -0.45 : wrapAngle(Math.PI + 0.45);
+  const m = {
+    id: state.nextEntityId++,
+    type: 'TV_MSL',
+    isHyper: isOp,
+    isPlayerGuided: Boolean(s.isPlayer),
+    team: s.team,
+    shooter: s,
+    target: s.radarTarget && s.radarTarget.alive ? s.radarTarget : null,
+    x: s.x + s.facing * 16,
+    y: SEA_SURFACE_Y - 26,
+    vx: Math.cos(initAng) * 420,
+    vy: Math.sin(initAng) * 420,
+    angle: initAng,
+    speed: 480,
+    maxSpeed: 640,
+    accel: 240,
+    turnRate: 3.4,
+    dmg: isOp ? 360 : 225,
+    splash: isOp ? 150 : 95,
+    life: 16.0,
+    lostLock: false,
+    smokeAcc: 0
+  };
+  state.missiles.push(m);
+  if (s.isPlayer) {
+    state.activeGuidedMissile = m;
+    audio.playMissileLaunch(true);
+    pushEventToast(`📺 TV-GUIDED MISSILE LAUNCHED! STEER WITH ↑↓←→ / WASD (${s.tvMissileAmmo} LEFT)`, 'text-emerald-300 border-emerald-400');
+  }
+  return true;
+}
+
 export function fireShipSecondary(s, forcedType = null) {
   if (!s || !s.alive) return false;
+  if (s.isSubmarine) {
+    const type = forcedType === 'ASM' ? 'TV' : (forcedType || s.activeWeapon);
+    if (type === 'TORP') return fireShipTorpedo(s);
+    return fireSubmarineTVMissile(s);
+  }
   const type = forcedType || s.activeWeapon;
   if (type === 'TORP') return fireShipTorpedo(s);
   return fireShipMissile(s);
 }
+
+export { DEEP_SEA_RADAR_MAX_M, SUBMERGED_VISIBILITY_RATIO };
 
 export function deployShipCountermeasures(s) {
   if (!s || !s.alive || s.cmAmmo <= 0 || s.cmCooldown > 0) return;

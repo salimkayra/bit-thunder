@@ -98,16 +98,16 @@ class TestStaticIntegrity(unittest.TestCase):
             unknown = set("".join(rows)) - valid_chars
             self.assertEqual(unknown, set(), msg=f"{aircraft_id} unknown sprite pixels: {unknown}")
 
-        # Verify 4 Warships (14x36) and 4 Carrier Bombers (10x24) in seaConstants.js
+        # Verify 4 Warships + 2 Submarines (14x36) and 4 Carrier Bombers (10x24) in seaConstants.js
         sea_arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", sea_constants_js, re.S)
-        self.assertEqual(len(sea_arts), 8)
+        self.assertEqual(len(sea_arts), 10)
         ship_chars = set(".OBLDSWYR")
-        for vessel_id, block in sea_arts[:4]:
+        for vessel_id, block in sea_arts[:4] + sea_arts[8:]:
             rows = re.findall(r"'([^']+)'", block)
             self.assertEqual(len(rows), 14, msg=f"Ship {vessel_id} height mismatch")
             self.assertEqual({len(r) for r in rows}, {36}, msg=f"Ship {vessel_id} width mismatch")
             self.assertEqual(set("".join(rows)) - ship_chars, set(), msg=f"Ship {vessel_id} unknown pixels")
-        for bomber_id, block in sea_arts[4:]:
+        for bomber_id, block in sea_arts[4:8]:
             rows = re.findall(r"'([^']+)'", block)
             self.assertEqual(len(rows), 10, msg=f"Bomber {bomber_id} height mismatch")
             self.assertEqual({len(r) for r in rows}, {24}, msg=f"Bomber {bomber_id} width mismatch")

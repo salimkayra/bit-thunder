@@ -3,6 +3,8 @@ import { WORLD_W, PALETTES } from './constants.js';
 
 export const SEA_SURFACE_Y = 3160;
 export const SEA_FLOOR_Y = 3760;
+export const DEEP_SEA_RADAR_MAX_M = 2000; // Strict 2.0 km Deep Sea Radar/Sonar detection cap for submerged submarines!
+export const SUBMERGED_VISIBILITY_RATIO = 0.25; // Submarines see ~25% visually when underwater vs 100% surfaced!
 
 // Friendly Blue Aircraft Carrier deck geometry (generous deck for smooth carrier landings)
 export const CARRIER_BLUE = {
@@ -358,8 +360,102 @@ export const BOMBER_DEFS = [
   }
 ];
 
+// 2 Playable Submarines (Toggleable in Sea & Combined modes, 36x14 pixel art, facing right)
+export const SUBMARINE_DEFS = [
+  {
+    id: 'virginia',
+    name: 'SSN-774 VIRGINIA',
+    code: 'SS',
+    role: 'STEALTH ATTACK SUBMARINE',
+    isSubmarine: true,
+    avionicsNote: 'DEEP SEA RADAR (2km) • DIVE/SURFACE [W/S] • 4x TV-GUIDED MSL (SURFACE) • 12x TORP',
+    radarModes: ['PD', 'SRC', 'ACM', 'OFF'],
+    hasPD: true,
+    maxRadarM: 12000,
+    maxSpeed: 132,
+    accel: 92,
+    hpMax: 245,
+    shellMax: 0,
+    shellDmg: 0,
+    shellSplash: 0,
+    shellSpeed: 760,
+    shellBurst: 0,
+    shellCooldown: 1.0,
+    gatlingMax: 0,
+    gatlingCooldown: 0.1,
+    asmMax: 0,
+    tvMissileMax: 4,
+    torpMax: 12,
+    cmMax: 28,
+    hullW: 112,
+    hullH: 30,
+    art: [
+      '....................................',
+      '....................................',
+      '...............OO...................',
+      '..............ORRO..................',
+      '.............OSSSSO.................',
+      '.............OSSSSO.................',
+      '............OOSSSSOO................',
+      '......OOOOOOSSSSSSSSOOOOOOOOO.......',
+      '..OOOBBBBBBBBBBBBBBBBBBBBBBBBBBOO...',
+      '.OBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBO.',
+      '.OLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLO.',
+      '..ODDDDDDDDDDDDDDDDDDDDDDDDDDDDDDO..',
+      '...OOOOOOOOOOOOOOOOOOOOOOOOOOOOOO...',
+      '....................................'
+    ]
+  },
+  {
+    id: 'ohio',
+    name: 'SSGN-726 OHIO',
+    code: 'SG',
+    role: 'TV-MISSILE BOOMER SUB',
+    isSubmarine: true,
+    avionicsNote: 'DEEP SEA RADAR (2km) • DIVE/SURFACE [W/S] • 8x TV-GUIDED MSL (SURFACE) • 10x TORP',
+    radarModes: ['PD', 'SRC', 'ACM', 'OFF'],
+    hasPD: true,
+    maxRadarM: 14000,
+    maxSpeed: 108,
+    accel: 76,
+    hpMax: 330,
+    shellMax: 0,
+    shellDmg: 0,
+    shellSplash: 0,
+    shellSpeed: 760,
+    shellBurst: 0,
+    shellCooldown: 1.0,
+    gatlingMax: 0,
+    gatlingCooldown: 0.1,
+    asmMax: 0,
+    tvMissileMax: 8,
+    torpMax: 10,
+    cmMax: 32,
+    hullW: 128,
+    hullH: 34,
+    art: [
+      '....................................',
+      '....................................',
+      '...............OO...................',
+      '..............ORRO..................',
+      '.............OSSSSO.................',
+      '.............OSSSSO.................',
+      '....OOOOOOOOOOSSSSOOOOOOOOOOOO......',
+      '..OOBBBBBBBBBBBBBBBBBBBBBBBBBBBBOO..',
+      '.OBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBO.',
+      '.OBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBO',
+      '.OLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLO',
+      '..ODDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDO.',
+      '...OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO..',
+      '....................................'
+    ]
+  }
+];
+
+export const ALL_SEA_VESSELS = [...SHIP_DEFS, ...SUBMARINE_DEFS];
+
 export function getShipDef(id) {
-  return SHIP_DEFS.find((d) => d.id === id) || SHIP_DEFS[0];
+  return ALL_SEA_VESSELS.find((d) => d.id === id) || SHIP_DEFS[0];
 }
 
 export function getBomberDef(id) {

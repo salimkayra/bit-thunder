@@ -1,6 +1,6 @@
 // Ocean world renderer, Blue Aircraft Carrier, pixel warships, ballistic/CCIP sights, and naval CRT radar/HUD.
 import { WORLD_W, WORLD_H, PX_TO_M, SUN_POS, RADAR_RANGES, clamp } from './constants.js';
-import { SEA_SURFACE_Y, SEA_FLOOR_Y, CARRIER_BLUE } from './seaConstants.js';
+import { SEA_SURFACE_Y, SEA_FLOOR_Y, CARRIER_BLUE, DEEP_SEA_RADAR_MAX_M } from './seaConstants.js';
 import { SPRITE_CACHE, SHIP_SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { audio } from './audio.js';
 import { state } from './state.js';
@@ -36,7 +36,7 @@ export function updateSeaCamera(dt) {
     state.cam.targetY = state.activeDrone.y;
   } else if (state.playerShip && state.playerShip.alive) {
     state.cam.targetX = state.playerShip.x + state.playerShip.facing * 230;
-    state.cam.targetY = SEA_SURFACE_Y - 175;
+    state.cam.targetY = state.playerShip.isSubmarine ? (state.playerShip.y - 90) : (SEA_SURFACE_Y - 175);
   }
 
   const halfW = state.screenW / 2;
@@ -441,32 +441,48 @@ export function renderSeaWorld(dt) {
     }
   }
 
-  // 9. Pixel Warships + Articulated Next-Gen Cannon Turrets
+  // 9. Pixel Warships & Submarines + Articulated Next-Gen Cannon Turrets
+  const pSubSubmerged = Boolean(state.playerShip && state.playerShip.alive && state.playerShip.isSubmarine && state.playerShip.isSubmerged && !state.activeGuidedMissile);
+  const subVisualRangePx = state.screenW * 0.25;
+
   for (const s of state.ships) {
     if (!s.alive) continue;
+    // Hide submerged enemy submarines visually unless detected inside 2 km Deep Sea Radar!
+    if (s.isSubmarine && s.isSubmerged && !s.isPlayer && state.playerShip && s.team !== state.playerShip.team) {
+      const distM = Math.hypot(s.x - state.playerShip.x, s.y - state.playerShip.y) * PX_TO_M;
+      if (distM > DEEP_SEA_RADAR_MAX_M) continue;
+    }
+    // When player sub is submerged, visual sight outside ~25% radius is obscured (must rely on radar/sonar!)
+    if (pSubSubmerged && !s.isPlayer && Math.hypot(s.x - state.playerShip.x, s.y - state.playerShip.y) > subVisualRangePx) {
+      continue;
+    }
     const spriteKey = s.isDrone ? 'drone' : (s.paletteKey || (SHIP_SPRITE_CACHE[s.def.id][s.team] ? s.team : 'red'));
     const sprite = SHIP_SPRITE_CACHE[s.def.id][spriteKey];
 
-    // Main Heavy Explosive Cannon Turret Barrel
-    const turretX = s.x + s.facing * (s.hullW * 0.28);
-    const turretY = s.y - s.hullH * 0.62;
-    skyCtx.strokeStyle = s.isOverpowered ? '#38bdf8' : '#cbd5e1';
-    skyCtx.lineWidth = s.def.shellBurst >= 3 || s.isOverpowered ? 5 : 3.5;
-    skyCtx.beginPath();
-    skyCtx.moveTo(Math.round(turretX), Math.round(turretY));
-    skyCtx.lineTo(Math.round(turretX + Math.cos(s.aimAngle) * 24), Math.round(turretY + Math.sin(s.aimAngle) * 24));
-    skyCtx.stroke();
+    // Main Heavy Explosive Cannon Turret Barrel (surface warships only)
+    if (!s.isSubmarine) {
+      const turretX = s.x + s.facing * (s.hullW * 0.28);
+      const turretY = s.y - s.hullH * 0.62;
+      skyCtx.strokeStyle = s.isOverpowered ? '#38bdf8' : '#cbd5e1';
+      skyCtx.lineWidth = s.def.shellBurst >= 3 || s.isOverpowered ? 5 : 3.5;
+      skyCtx.beginPath();
+      skyCtx.moveTo(Math.round(turretX), Math.round(turretY));
+      skyCtx.lineTo(Math.round(turretX + Math.cos(s.aimAngle) * 24), Math.round(turretY + Math.sin(s.aimAngle) * 24));
+      skyCtx.stroke();
+    }
 
-    // Draw crisp scaled pixel warship sprite
+    // Draw crisp scaled pixel warship / submarine sprite
     skyCtx.save();
     skyCtx.translate(Math.round(s.x), Math.round(s.y - s.hullH * 0.36));
     skyCtx.scale(s.facing, 1);
     skyCtx.drawImage(sprite, -Math.round(s.hullW * 0.5), -Math.round(s.hullH * 0.5), s.hullW, s.hullH);
     skyCtx.restore();
 
-    // Waterline hull foam
-    skyCtx.fillStyle = 'rgba(224, 242, 254, 0.75)';
-    skyCtx.fillRect(Math.round(s.x - s.hullW * 0.44), SEA_SURFACE_Y - 1, Math.round(s.hullW * 0.88), 3);
+    // Waterline hull foam (when on surface)
+    if (!s.isSubmerged) {
+      skyCtx.fillStyle = 'rgba(224, 242, 254, 0.75)';
+      skyCtx.fillRect(Math.round(s.x - s.hullW * 0.44), SEA_SURFACE_Y - 1, Math.round(s.hullW * 0.88), 3);
+    }
 
     // Health bar & callsign
     if (state.gameState === 'PLAYING' && Math.abs(s.x - cam.x) * PX_TO_M < 3800) {
@@ -612,7 +628,7 @@ export function renderSeaWorld(dt) {
 
   // 17. World-Space Tactical Reticles (Ship Ballistic Arc OR Bomber CCIP + Avionics)
   if (state.gameState === 'PLAYING') {
-    if (state.playerShip && state.playerShip.alive) {
+    if (state.playerShip && state.playerShip.alive && !state.playerShip.isSubmarine) {
       drawShipBallisticReticle(skyCtx, state.playerShip, viewX, viewY);
     } else if (state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) {
       drawBomberCCIPSight(skyCtx, state.playerPlane);
@@ -621,6 +637,51 @@ export function renderSeaWorld(dt) {
   }
 
   skyCtx.restore();
+
+  // 18. Submarine Underwater 25% Visibility Abyssal Fog Overlay (100% clear on surface!)
+  if (state.gameState === 'PLAYING' && pSubSubmerged && state.playerShip) {
+    const subSX = state.playerShip.x - viewX;
+    const subSY = state.playerShip.y - viewY;
+    const visR = Math.round(Math.min(screenW, screenH) * 0.25);
+    skyCtx.save();
+    skyCtx.fillStyle = 'rgba(2, 10, 24, 0.90)';
+    // Darken outer 75% around the ~25% underwater sight window
+    skyCtx.beginPath();
+    skyCtx.rect(0, 0, screenW, screenH);
+    skyCtx.arc(subSX, subSY, visR, 0, Math.PI * 2, true);
+    skyCtx.fill();
+    skyCtx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+    skyCtx.lineWidth = 2;
+    skyCtx.setLineDash([6, 4]);
+    skyCtx.beginPath();
+    skyCtx.arc(subSX, subSY, visR, 0, Math.PI * 2);
+    skyCtx.stroke();
+    skyCtx.setLineDash([]);
+    skyCtx.font = 'bold 11px "JetBrains Mono", monospace';
+    skyCtx.fillStyle = '#22d3ee';
+    skyCtx.textAlign = 'center';
+    skyCtx.fillText(`SUBMERGED (${Math.round(state.playerShip.depth)}m) — 25% VISIBILITY • USE DEEP SEA RADAR/SONAR`, screenW / 2, screenH - 58);
+    skyCtx.restore();
+  }
+
+  // 19. Submarine Surface-Launched TV-Guided Missile Seeker Camera Overlay!
+  if (state.gameState === 'PLAYING' && state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
+    skyCtx.save();
+    skyCtx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+    skyCtx.lineWidth = 2;
+    const cx = screenW / 2;
+    const cy = screenH / 2;
+    skyCtx.strokeRect(cx - 140, cy - 88, 280, 176);
+    skyCtx.beginPath();
+    skyCtx.moveTo(cx - 24, cy); skyCtx.lineTo(cx + 24, cy);
+    skyCtx.moveTo(cx, cy - 24); skyCtx.lineTo(cx, cy + 24);
+    skyCtx.stroke();
+    skyCtx.font = 'bold 12px "JetBrains Mono", monospace';
+    skyCtx.fillStyle = '#4ade80';
+    skyCtx.textAlign = 'center';
+    skyCtx.fillText('📺 TV-GUIDED MISSILE CAM — STEER WITH ↑↓←→ / WASD', cx, cy - 98);
+    skyCtx.restore();
+  }
 
   if (state.gameState === 'PLAYING') {
     drawSeaOffscreenIndicators(skyCtx, viewX, viewY);
@@ -660,6 +721,16 @@ export function renderShipRadarAndRWR(dt) {
   radarCtx.lineTo(ox + maxR, oy);
   radarCtx.stroke();
 
+  // Deep Sea Radar 2 km (2000m) Sonar Ring (detects submerged submarines!)
+  const deepSonarR = clamp((DEEP_SEA_RADAR_MAX_M / maxRangeM) * maxR, 14, maxR);
+  radarCtx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+  radarCtx.lineWidth = 1.5;
+  radarCtx.setLineDash([4, 3]);
+  radarCtx.beginPath();
+  radarCtx.arc(ox, oy, deepSonarR, -Math.PI, 0);
+  radarCtx.stroke();
+  radarCtx.setLineDash([]);
+
   if (!s || mode === 'OFF') {
     radarCtx.fillStyle = '#34d399';
     radarCtx.font = '16px "VT323", monospace';
@@ -693,12 +764,13 @@ export function renderShipRadarAndRWR(dt) {
         const det = evaluateShipRadarDetection(s, other);
         if (det.detected) {
           const bx = ox + clamp((dx * PX_TO_M) / maxRangeM, -1, 1) * maxR;
-          radarCtx.fillStyle = '#4ade80';
-          radarCtx.fillRect(bx - 3, oy - 6, 6, 4);
+          const by = other.isSubmerged ? (oy + 5) : (oy - 6);
+          radarCtx.fillStyle = other.isSubmerged ? '#22d3ee' : '#4ade80';
+          radarCtx.fillRect(bx - 3, by, 6, 4);
           if (s.radarTarget === other) {
             radarCtx.strokeStyle = '#fde047';
             radarCtx.lineWidth = 1.5;
-            radarCtx.strokeRect(bx - 6, oy - 9, 12, 12);
+            radarCtx.strokeRect(bx - 6, by - 3, 12, 12);
           }
         }
       }
@@ -813,16 +885,23 @@ export function updateShipHUD(dt) {
     document.getElementById('hud-ias').textContent = `${knots} kts`;
 
     const elevDeg = Math.round((s.turretElev * 180) / Math.PI);
-    document.getElementById('hud-alt').textContent = `EL ${elevDeg}°`;
+    document.getElementById('hud-alt').textContent = s.isSubmarine
+      ? (s.isSubmerged ? `-${Math.round(s.depth)}m` : 'SURFACE')
+      : `EL ${elevDeg}°`;
 
     const gEl = document.getElementById('hud-g');
-    gEl.textContent = s.cramActive ? `ARMED ${s.cramAmmo}` : `OFF ${s.cramAmmo}`;
-    gEl.className = s.cramActive
-      ? 'font-extrabold text-amber-300 blink-alert'
-      : (s.cramAmmo < 4 ? 'font-bold text-rose-400' : 'font-bold text-slate-300');
+    if (s.isSubmarine) {
+      gEl.textContent = s.isSubmerged ? 'VIS 25%' : 'VIS 100%';
+      gEl.className = s.isSubmerged ? 'font-extrabold text-cyan-300' : 'font-bold text-emerald-300';
+    } else {
+      gEl.textContent = s.cramActive ? `ARMED ${s.cramAmmo}` : `OFF ${s.cramAmmo}`;
+      gEl.className = s.cramActive
+        ? 'font-extrabold text-amber-300 blink-alert'
+        : (s.cramAmmo < 4 ? 'font-bold text-rose-400' : 'font-bold text-slate-300');
+    }
 
-    document.getElementById('hud-gun').textContent = s.shellAmmo;
-    document.getElementById('hud-ir').textContent = s.asmAmmo;
+    document.getElementById('hud-gun').textContent = s.isSubmarine ? 'TORP' : s.shellAmmo;
+    document.getElementById('hud-ir').textContent = s.isSubmarine ? (s.tvMissileAmmo || 0) : s.asmAmmo;
     document.getElementById('hud-sarh').textContent = s.torpAmmo;
     document.getElementById('hud-cm').textContent = s.cmAmmo;
 
@@ -830,7 +909,19 @@ export function updateShipHUD(dt) {
     const rowSarh = document.getElementById('row-sarh');
     const pill = document.getElementById('hud-weapon-pill');
 
-    if (s.activeWeapon === 'ASM') {
+    if (s.isSubmarine) {
+      const tvSel = s.activeWeapon === 'TV';
+      rowIr.className = tvSel ? 'flex justify-between gap-2 px-1 rounded bg-emerald-500/25 border border-emerald-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowSarh.className = !tvSel ? 'flex justify-between gap-2 px-1 rounded bg-sky-500/25 border border-sky-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowIr.firstElementChild.textContent = tvSel ? '►TV-MSL [E]' : 'TV-MSL [E]';
+      rowSarh.firstElementChild.textContent = !tvSel ? '►MK-48 TORP' : 'MK-48 TORP';
+      pill.textContent = s.isSubmerged
+        ? 'SUBMERGED (25% VIS • STEALTH >2km): USE DEEP SEA RADAR • [SPACE/Z] TORPEDO • [↑/W] SURFACE FOR TV-MSL!'
+        : 'SURFACED (100% VIS): [X/E] LAUNCH TV-GUIDED MISSILE (YOU STEER!) • [↓/S] DIVE UNDERWATER!';
+      pill.className = s.isSubmerged
+        ? 'bg-cyan-950/90 border border-cyan-400 px-3 py-0.5 rounded text-[11px] font-bold text-cyan-200'
+        : 'bg-slate-950/80 border border-emerald-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-emerald-300';
+    } else if (s.activeWeapon === 'ASM') {
       rowIr.className = 'flex justify-between gap-2 px-1 rounded bg-emerald-500/25 border border-emerald-400/60';
       rowSarh.className = 'flex justify-between gap-2 px-1 rounded';
       rowIr.firstElementChild.textContent = s.isOverpowered ? '►4x ASM-84X' : '►ASM-84';

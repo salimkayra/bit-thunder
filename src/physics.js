@@ -561,8 +561,18 @@ export function updateProjectilesAndMissiles(dt) {
     m.life -= dt;
     const surfY = getActiveSurfaceY(m.x);
     if (m.life <= 0 || m.x < 0 || m.x > WORLD_W || m.y >= surfY) {
-      spawnExplosion(m.x, Math.min(m.y, surfY - 3), false);
-      if (isActiveWaterAt(m.x) && m.y >= surfY) spawnWaterPlume(m.x, surfY, false);
+      spawnExplosion(m.x, Math.min(m.y, surfY - 3), m.type === 'TV_MSL');
+      if (isActiveWaterAt(m.x) && m.y >= surfY) spawnWaterPlume(m.x, surfY, m.type === 'TV_MSL');
+      if (m.type === 'TV_MSL') {
+        const rad = m.splash || 95;
+        for (const s of state.ships) {
+          if (!s.alive || s.team === m.team || s.isSubmerged) continue;
+          if (Math.hypot(s.x - m.x, s.y - Math.min(m.y, surfY)) < rad) {
+            applyShipDamage(s, (m.dmg || 225) * 0.85, m.shooter, m.x, surfY, 'TV-GUIDED MSL');
+          }
+        }
+      }
+      if (state.activeGuidedMissile === m) state.activeGuidedMissile = null;
       state.missiles.splice(i, 1);
       continue;
     }
@@ -573,7 +583,32 @@ export function updateProjectilesAndMissiles(dt) {
       m.speed = Math.max(380, m.speed - 95 * dt);
     }
 
-    if (m.type === 'ASM') {
+    if (m.type === 'TV_MSL') {
+      // Submarine Surface-Launched Player-Controlled TV-Guided Missile!
+      if (m.isPlayerGuided && state.activeGuidedMissile === m && state.gameState === 'PLAYING') {
+        const steerUp = state.keys['ArrowUp'] || state.keys['KeyW'] || state.touchState.up;
+        const steerDown = state.keys['ArrowDown'] || state.keys['KeyS'] || state.touchState.down;
+        const steerLeft = state.keys['ArrowLeft'] || state.keys['KeyA'] || state.touchState.ccw;
+        const steerRight = state.keys['ArrowRight'] || state.keys['KeyD'] || state.touchState.cw;
+        if (state.steerMode === 'MOUSE') {
+          const wmx = state.cam.x - state.screenW / 2 + state.mouseState.clientX;
+          const wmy = state.cam.y - state.screenH / 2 + state.mouseState.clientY;
+          const desired = Math.atan2(wmy - m.y, wmx - m.x);
+          const diff = wrapAngle(desired - m.angle);
+          m.angle = wrapAngle(m.angle + clamp(diff * 5.0, -m.turnRate, m.turnRate) * dt);
+        } else {
+          const facingRight = Math.cos(m.angle) >= 0;
+          if (steerUp) m.angle = wrapAngle(m.angle + (facingRight ? -m.turnRate : m.turnRate) * dt);
+          if (steerDown) m.angle = wrapAngle(m.angle + (facingRight ? m.turnRate : -m.turnRate) * dt);
+          if (steerLeft && facingRight) m.angle = wrapAngle(m.angle - m.turnRate * 1.1 * dt);
+          if (steerRight && !facingRight) m.angle = wrapAngle(m.angle + m.turnRate * 1.1 * dt);
+        }
+      } else if (m.target && m.target.alive) {
+        const desired = Math.atan2((m.target.y - 14) - m.y, m.target.x - m.x);
+        const diff = wrapAngle(desired - m.angle);
+        m.angle = wrapAngle(m.angle + clamp(diff * 4.5, -m.turnRate, m.turnRate) * dt);
+      }
+    } else if (m.type === 'ASM') {
       if (m.vlsTimer > 0) {
         m.vlsTimer -= dt;
       } else if (!m.lostLock && m.target) {
@@ -826,12 +861,12 @@ export function updateProjectilesAndMissiles(dt) {
         break;
       }
     }
-    if (!detonated && state.ships.length > 0 && m.type === 'ASM') {
+    if (!detonated && state.ships.length > 0 && (m.type === 'ASM' || m.type === 'TV_MSL')) {
       for (const s of state.ships) {
-        if (!s.alive || s.team === m.team) continue;
-        if (Math.abs(s.x - m.x) < s.hullW * 0.56 + (m.isHyper ? 22 : 6) && Math.abs((s.y - 16) - m.y) < (m.isHyper ? 56 : 38)) {
-          const label = m.isHyper ? 'ASM-84X HYPER' : 'ASM-84 HARPOON';
-          const dmg = m.isHyper ? 280 : 120;
+        if (!s.alive || s.team === m.team || s.isSubmerged) continue;
+        if (Math.abs(s.x - m.x) < s.hullW * 0.56 + (m.isHyper ? 22 : 10) && Math.abs((s.y - 16) - m.y) < (m.isHyper ? 56 : 42)) {
+          const label = m.type === 'TV_MSL' ? 'TV-GUIDED MSL' : (m.isHyper ? 'ASM-84X HYPER' : 'ASM-84 HARPOON');
+          const dmg = m.dmg || (m.isHyper ? 280 : 120);
           spawnExplosion(m.x, m.y, true);
           spawnWaterPlume(m.x, SEA_SURFACE_Y, true);
           applyShipDamage(s, dmg, m.shooter, m.x, m.y, label);
@@ -848,12 +883,12 @@ export function updateProjectilesAndMissiles(dt) {
         }
       }
     }
-    if (!detonated && state.tanks.length > 0 && m.type === 'ATGM') {
+    if (!detonated && state.tanks.length > 0 && (m.type === 'ATGM' || m.type === 'TV_MSL')) {
       for (const t of state.tanks) {
         if (!t.alive || t.team === m.team) continue;
         if (Math.abs(t.x - m.x) < t.hullW * 0.56 + (m.isHyper ? 24 : 8) && Math.abs((t.y - 16) - m.y) < (m.isHyper ? 52 : 36)) {
-          const label = m.isHyper ? 'HYPER ATGM' : 'ATGM';
-          const dmg = m.isHyper ? 300 : 165;
+          const label = m.type === 'TV_MSL' ? 'TV-GUIDED MSL' : (m.isHyper ? 'HYPER ATGM' : 'ATGM');
+          const dmg = m.dmg || (m.isHyper ? 300 : 165);
           spawnExplosion(m.x, m.y, true);
           applyTankDamage(t, dmg, m.shooter, m.x, m.y, label);
           if (m.isHyper) {
@@ -870,6 +905,7 @@ export function updateProjectilesAndMissiles(dt) {
       }
     }
     if (detonated) {
+      if (state.activeGuidedMissile === m) state.activeGuidedMissile = null;
       state.missiles.splice(i, 1);
     }
   }

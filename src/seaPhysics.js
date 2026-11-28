@@ -1,6 +1,6 @@
 // Naval ship AI, ship physics & helm controls, CIWS point defense, shells, bombs, torpedoes, and naval missiles.
 import { WORLD_W, wrapAngle, clamp } from './constants.js';
-import { SEA_SURFACE_Y, SEA_FLOOR_Y } from './seaConstants.js';
+import { SEA_SURFACE_Y, SEA_FLOOR_Y, SUBMERGED_VISIBILITY_RATIO } from './seaConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 import {
@@ -217,6 +217,17 @@ export function updateShipAI(s, dt) {
       s.throttle = 0.15;
     }
 
+    // Submarine AI: dive underwater for stealth, surface periodically for TV missiles, fire torpedoes!
+    if (s.isSubmarine) {
+      const threatClose = Boolean(inboundMsl || (dist < 1800 && s.hp < s.hpMax * 0.75));
+      const targetDepth = threatClose ? 220 : (s.tvMissileAmmo > 0 && dist > 2200 ? 0 : 150);
+      s.depth = clamp(s.depth + clamp((targetDepth - s.depth) * 1.4, -70, 70) * dt, 0, s.maxDepth);
+      if (s.torpAmmo > 0 && dist > 380 && dist < 3600 && s.torpCooldown <= 0 && Math.random() < 0.024) {
+        fireShipTorpedo(s);
+      }
+      return;
+    }
+
     // Solve ballistic elevation for Next-Gen Heavy HE Cannon
     const idealElev = solveBallisticElevation(dist, s.def.shellSpeed, SHELL_GRAVITY);
     const scatter = (Math.random() - 0.5) * 0.04;
@@ -304,35 +315,44 @@ export function updateShips(dt) {
         s.throttle *= Math.max(0, 1 - 1.6 * dt);
       }
 
-      if (state.steerMode === 'MOUSE') {
-        const worldMX = state.cam.x - state.screenW / 2 + state.mouseState.clientX;
-        const worldMY = state.cam.y - state.screenH / 2 + state.mouseState.clientY;
-        const dx = worldMX - s.x;
-        const dy = worldMY - (s.y - s.hullH * 0.62);
-        if (Math.abs(dx) > 12) s.facing = dx >= 0 ? 1 : -1;
-        const rawAng = Math.atan2(Math.min(-10, dy), dx);
-        s.aimAngle = rawAng;
-        s.turretElev = s.facing === 1 ? clamp(-rawAng, 0.06, 1.32) : clamp(wrapAngle(rawAng - Math.PI), 0.06, 1.32);
-      } else {
-        if (elevUp) s.turretElev = clamp(s.turretElev + 0.95 * dt, 0.08, 1.28);
-        if (elevDown) s.turretElev = clamp(s.turretElev - 0.95 * dt, 0.08, 1.28);
-        s.aimAngle = s.facing === 1 ? -s.turretElev : wrapAngle(Math.PI + s.turretElev);
-      }
-
-      if (state.keys['Space'] || state.touchState.gun || (state.steerMode === 'MOUSE' && state.mouseState.down)) {
-        fireShipCannon(s);
-      }
-
-      if (state.keys['KeyG'] || state.touchState.gatling) {
-        // Manual Gatling CIWS: prioritize aiming at nearest inbound missile, else locked target / aimAngle
-        let gatAng = s.aimAngle;
-        const nearMsl = state.missiles.find((m) => m.team !== s.team && Math.hypot(m.x - s.x, m.y - s.y) < 1400);
-        if (nearMsl) {
-          gatAng = Math.atan2(nearMsl.y - (s.y - 26), nearMsl.x - s.x);
-        } else if (s.radarTarget && s.radarTarget.alive && Math.hypot(s.radarTarget.x - s.x, s.radarTarget.y - s.y) < 1600) {
-          gatAng = Math.atan2((s.radarTarget.y - 14) - (s.y - 26), s.radarTarget.x - s.x);
+      if (s.isSubmarine) {
+        // Submarine Dive [↓/S] & Surface [↑/W] Controls
+        if (elevDown) s.depth = clamp(s.depth + 115 * dt, 0, s.maxDepth);
+        if (elevUp) s.depth = clamp(s.depth - 115 * dt, 0, s.maxDepth);
+        if (state.keys['Space'] || state.touchState.gun) {
+          fireShipTorpedo(s);
         }
-        fireShipGatling(s, gatAng);
+      } else {
+        if (state.steerMode === 'MOUSE') {
+          const worldMX = state.cam.x - state.screenW / 2 + state.mouseState.clientX;
+          const worldMY = state.cam.y - state.screenH / 2 + state.mouseState.clientY;
+          const dx = worldMX - s.x;
+          const dy = worldMY - (s.y - s.hullH * 0.62);
+          if (Math.abs(dx) > 12) s.facing = dx >= 0 ? 1 : -1;
+          const rawAng = Math.atan2(Math.min(-10, dy), dx);
+          s.aimAngle = rawAng;
+          s.turretElev = s.facing === 1 ? clamp(-rawAng, 0.06, 1.32) : clamp(wrapAngle(rawAng - Math.PI), 0.06, 1.32);
+        } else {
+          if (elevUp) s.turretElev = clamp(s.turretElev + 0.95 * dt, 0.08, 1.28);
+          if (elevDown) s.turretElev = clamp(s.turretElev - 0.95 * dt, 0.08, 1.28);
+          s.aimAngle = s.facing === 1 ? -s.turretElev : wrapAngle(Math.PI + s.turretElev);
+        }
+
+        if (state.keys['Space'] || state.touchState.gun || (state.steerMode === 'MOUSE' && state.mouseState.down)) {
+          fireShipCannon(s);
+        }
+
+        if (state.keys['KeyG'] || state.touchState.gatling) {
+          // Manual Gatling CIWS: prioritize aiming at nearest inbound missile, else locked target / aimAngle
+          let gatAng = s.aimAngle;
+          const nearMsl = state.missiles.find((m) => m.team !== s.team && Math.hypot(m.x - s.x, m.y - s.y) < 1400);
+          if (nearMsl) {
+            gatAng = Math.atan2(nearMsl.y - (s.y - 26), nearMsl.x - s.x);
+          } else if (s.radarTarget && s.radarTarget.alive && Math.hypot(s.radarTarget.x - s.x, s.radarTarget.y - s.y) < 1600) {
+            gatAng = Math.atan2((s.radarTarget.y - 14) - (s.y - 26), s.radarTarget.x - s.x);
+          }
+          fireShipGatling(s, gatAng);
+        }
       }
     } else if (!s.isPlayer) {
       updateShipAI(s, dt);
@@ -343,11 +363,20 @@ export function updateShips(dt) {
     // Captain-activated Emergency C-RAM missile defense (4 ammo per intercept)
     runEmergencyCRAM(s, dt);
 
-    // Naval Hull Propulsion Physics
+    // Naval Hull Propulsion & Submarine Depth Physics
     const targetVx = s.facing * s.throttle * s.def.maxSpeed * (s.isOverpowered ? 1.35 : (0.45 + 0.55 * s.comp.engine));
     s.vx += (targetVx - s.vx) * Math.min(1, 2.2 * dt);
     s.x = clamp(s.x + s.vx * dt, 240, WORLD_W - 240);
-    s.y = SEA_SURFACE_Y;
+    if (s.isSubmarine) {
+      s.depth = clamp(s.depth || 0, 0, s.maxDepth);
+      s.isSubmerged = s.depth > 25;
+      s.visibilityRatio = s.isSubmerged ? SUBMERGED_VISIBILITY_RATIO : 1.0;
+      s.y = SEA_SURFACE_Y + s.depth;
+    } else {
+      s.isSubmerged = false;
+      s.visibilityRatio = 1.0;
+      s.y = SEA_SURFACE_Y;
+    }
 
     // Wake foam & damage smoke particles
     s.wakeTimer -= dt;
@@ -556,8 +585,8 @@ export function updateSeaProjectiles(dt) {
         const dir = t.target.x >= t.x ? 1 : -1;
         const desiredVx = dir * t.speed;
         t.vx += (desiredVx - t.vx) * Math.min(1, (t.isHyper ? 4.5 : 1.8) * dt);
-        const desiredY = SEA_SURFACE_Y + 14;
-        t.vy += ((desiredY - t.y) * 1.4 - t.vy) * Math.min(1, 3.0 * dt);
+        const desiredY = t.target.isSubmarine ? Math.max(SEA_SURFACE_Y + 14, t.target.y) : (SEA_SURFACE_Y + 14);
+        t.vy += ((desiredY - t.y) * 1.6 - t.vy) * Math.min(1, 3.0 * dt);
       }
     } else if (t.target && t.target.alive) {
       const dir = t.target.x >= t.x ? 1 : -1;
@@ -584,15 +613,16 @@ export function updateSeaProjectiles(dt) {
       });
     }
 
-    // Keel Impact Detonation!
+    // Keel / Submarine Hull Impact Detonation!
     let hit = false;
     const hitPad = t.isHyper ? 26 : 12;
     for (const s of state.ships) {
       if (!s.alive || s.team === t.team) continue;
-      if (Math.abs(s.x - t.x) < s.hullW * 0.52 + hitPad && t.y <= SEA_SURFACE_Y + 42) {
-        spawnExplosion(t.x, SEA_SURFACE_Y - 8, true);
-        spawnWaterPlume(t.x, SEA_SURFACE_Y, true);
-        applyShipDamage(s, t.dmg, t.shooter, t.x, SEA_SURFACE_Y, t.isHyper ? 'HYPER MK-48X TORP' : 'MK-48 TORPEDO');
+      const depthMatch = s.isSubmarine ? Math.abs(s.y - t.y) < 52 : (t.y <= SEA_SURFACE_Y + 42);
+      if (Math.abs(s.x - t.x) < s.hullW * 0.52 + hitPad && depthMatch) {
+        spawnExplosion(t.x, s.y - 8, true);
+        if (!s.isSubmerged) spawnWaterPlume(t.x, SEA_SURFACE_Y, true);
+        applyShipDamage(s, t.dmg, t.shooter, t.x, s.y, t.isHyper ? 'HYPER MK-48X TORP' : 'MK-48 TORPEDO');
         hit = true;
         break;
       }

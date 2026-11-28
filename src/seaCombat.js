@@ -366,7 +366,7 @@ export function startSeaMission() {
       x: 3400,
       facing: 1
     });
-    const blueIds = ['arleigh', 'kraken', 'titan'];
+    const blueIds = state.submarinesEnabled ? ['arleigh', 'kraken', 'virginia'] : ['arleigh', 'kraken', 'titan'];
     for (let i = 0; i < 3; i++) {
       createShip({
         defId: blueIds[i],
@@ -376,7 +376,7 @@ export function startSeaMission() {
         facing: 1
       });
     }
-    const redIds = ['arleigh', 'kraken', 'viper', 'titan'];
+    const redIds = state.submarinesEnabled ? ['arleigh', 'kraken', 'virginia', 'titan'] : ['arleigh', 'kraken', 'viper', 'titan'];
     for (let i = 0; i < 4; i++) {
       createShip({
         defId: redIds[i],

@@ -1,6 +1,6 @@
 // Hangar mode/vehicle cards, CRT radar scope, azimuthal RWR scope, and telemetry HUD updates.
 import { AIRCRAFT_DEFS, BASE_Y, BASES, PX_TO_M, RADAR_RANGES, hasLineOfSight, wrapAngle } from './constants.js';
-import { SHIP_DEFS, BOMBER_DEFS, SEA_SURFACE_Y } from './seaConstants.js';
+import { SHIP_DEFS, SUBMARINE_DEFS, BOMBER_DEFS, SEA_SURFACE_Y } from './seaConstants.js';
 import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS, getGroundTerrainY } from './groundConstants.js';
 import { audio } from './audio.js';
 import { SPRITE_CACHE, SHIP_SPRITE_CACHE, TANK_SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
@@ -162,7 +162,11 @@ export function renderPlaneCards() {
       state.selectedTankId = groundPool[0].id;
     }
   }
-  const defs = isSeaShips ? SHIP_DEFS : (isGroundTanks ? groundPool : (isBomberPick ? BOMBER_DEFS : AIRCRAFT_DEFS));
+  const seaPool = state.submarinesEnabled ? [...SHIP_DEFS, ...SUBMARINE_DEFS] : SHIP_DEFS;
+  if (isSeaShips && !seaPool.some((d) => d.id === state.selectedShipId)) {
+    state.selectedShipId = seaPool[0].id;
+  }
+  const defs = isSeaShips ? seaPool : (isGroundTanks ? groundPool : (isBomberPick ? BOMBER_DEFS : AIRCRAFT_DEFS));
   const selectedId = isSeaShips
     ? state.selectedShipId
     : (isGroundTanks ? state.selectedTankId : (isBomberPick ? state.selectedBomberId : state.selectedPlaneId));
