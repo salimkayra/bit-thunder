@@ -1,6 +1,6 @@
 // Rough-terrain tank physics, AI tank tactics, convoy/base AA & SAM defenses, and ground shell/bomb simulation.
 import { WORLD_W, wrapAngle, clamp } from './constants.js';
-import { getGroundTerrainY, getGroundSlope } from './groundConstants.js';
+import { GROUND_WORLD_W, getGroundTerrainY, getGroundSlope } from './groundConstants.js';
 import { audio } from './audio.js';
 import { state } from './state.js';
 import { solvePredictiveBallisticAim } from './ballistics.js';
@@ -180,8 +180,10 @@ export function updateTanks(dt) {
     if (t.mgCooldown > 0) t.mgCooldown -= dt;
     if (t.atgmCooldown > 0) t.atgmCooldown -= dt;
     if (t.cmCooldown > 0) t.cmCooldown -= dt;
+    if (t.droneCooldown > 0) t.droneCooldown -= dt;
 
-    if (t.isPlayer && state.gameState === 'PLAYING') {
+    const pilotedDrone = state.activeDrone && state.activeDrone.alive && state.activeDrone.owner === t && state.activeDrone.manualControl;
+    if (t.isPlayer && state.gameState === 'PLAYING' && !pilotedDrone) {
       if (t.isOverpowered) {
         t.shellAmmo = 9999;
         t.mgAmmo = 9999;
@@ -232,8 +234,10 @@ export function updateTanks(dt) {
       if (state.keys['KeyG'] || state.touchState.gatling) {
         fireTankMG(t, t.aimAngle);
       }
-    } else {
+    } else if (!t.isPlayer) {
       updateTankAI(t, dt);
+    } else {
+      t.throttle *= Math.max(0, 1 - 3.2 * dt);
     }
 
     // Rough-Terrain Slope Physics: climbing uphill taxes speed slightly, going downhill assists
@@ -243,7 +247,8 @@ export function updateTanks(dt) {
     const engMult = t.isOverpowered ? 1.4 : (0.45 + 0.55 * t.comp.engine);
     const targetVx = t.facing * t.throttle * t.def.maxSpeed * engMult * uphillPenalty;
     t.vx += (targetVx - t.vx) * Math.min(1, 3.6 * dt);
-    t.x = clamp(t.x + t.vx * dt, 320, WORLD_W - 320);
+    const maxWorldX = (state.selectedMode === 'ground_artillery' || state.artilleryEnabled) ? GROUND_WORLD_W : WORLD_W;
+    t.x = clamp(t.x + t.vx * dt, 320, maxWorldX - 320);
     t.y = getGroundTerrainY(t.x);
     t.vy = Math.sin(slope) * Math.abs(t.vx) * Math.sign(t.vx || 1);
 
@@ -358,14 +363,37 @@ export function updateGroundProjectiles(dt) {
 
     let directTank = null;
     let directTarget = null;
-    for (const t of state.tanks) {
-      if (!t.alive || t.team === sh.team) continue;
-      if (Math.abs(t.x - sh.x) < t.hullW * 0.55 && sh.y >= t.y - t.hullH - 6 && sh.y <= t.y + 8) {
-        directTank = t;
-        break;
+    let directAir = null;
+    if (sh.isFlak || sh.isHyper) {
+      for (const p of state.planes) {
+        if (!p.alive || p.team === sh.team) continue;
+        if (Math.hypot(p.x - sh.x, p.y - sh.y) < (sh.isFlak ? 58 : 42)) {
+          directAir = p;
+          applyDamage(p, sh.dmg * 1.4, sh.owner, sh.x, sh.y, 'AA PROX-FLAK');
+          break;
+        }
+      }
+      if (!directAir) {
+        for (const h of state.helicopters) {
+          if (!h.alive || h.team === sh.team) continue;
+          if (Math.hypot(h.x - sh.x, h.y - sh.y) < 58) {
+            directAir = h;
+            h.hp -= sh.dmg * 1.4;
+            break;
+          }
+        }
       }
     }
-    if (!directTank) {
+    if (!directAir) {
+      for (const t of state.tanks) {
+        if (!t.alive || t.team === sh.team) continue;
+        if (Math.abs(t.x - sh.x) < t.hullW * 0.55 && sh.y >= t.y - t.hullH - 6 && sh.y <= t.y + 8) {
+          directTank = t;
+          break;
+        }
+      }
+    }
+    if (!directAir && !directTank) {
       for (const gt of state.groundTargets) {
         if (!gt.alive || gt.team === sh.team) continue;
         if (Math.abs(gt.x - sh.x) < gt.width * 0.55 && sh.y >= gt.y - gt.height - 4 && sh.y <= gt.y + 8) {
@@ -377,10 +405,10 @@ export function updateGroundProjectiles(dt) {
 
     const gy = getGroundTerrainY(sh.x);
     const hitGround = sh.y >= gy;
-    if (directTank || directTarget || hitGround || sh.life <= 0 || sh.x < 0 || sh.x > WORLD_W) {
+    if (directAir || directTank || directTarget || hitGround || sh.life <= 0 || sh.x < 0 || sh.x > GROUND_WORLD_W) {
       const impY = hitGround ? gy : sh.y;
-      spawnExplosion(sh.x, impY - 4, Boolean(directTank || directTarget || sh.isHyper));
-      const label = sh.isHyper ? 'HYPER RAIL-HE' : 'HE SHELL';
+      spawnExplosion(sh.x, impY - 4, Boolean(directAir || directTank || directTarget || sh.isHyper || sh.isArtillery));
+      const label = sh.isHyper ? 'HYPER RAIL-HE' : (sh.isArtillery ? 'ARTILLERY HE' : (sh.isFlak ? 'AA FLAK' : 'HE SHELL'));
 
       for (const t of state.tanks) {
         if (!t.alive || t.team === sh.team) continue;

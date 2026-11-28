@@ -1,10 +1,14 @@
 // Tank entities, ground targets (convoy trucks, base bunkers, SAM/AAA sites), tank radar/RWR, and tank weapons.
 import { WORLD_W, PX_TO_M, wrapAngle, clamp } from './constants.js';
-import { getGroundTerrainY, getGroundSlope, hasGroundLineOfSight, getTankDef } from './groundConstants.js';
+import { GROUND_WORLD_W, getGroundTerrainY, getGroundSlope, hasGroundLineOfSight, getTankDef } from './groundConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 
 export const TANK_SHELL_GRAVITY = 260;
+
+export function getActiveGroundWorldW() {
+  return (state.selectedMode === 'ground_artillery' || (state.theater === 'GROUND' && state.artilleryEnabled)) ? GROUND_WORLD_W : WORLD_W;
+}
 
 export function createTank({
   defId = 'abrams',
@@ -22,10 +26,10 @@ export function createTank({
   const opMode = Boolean(isPlayer && (isOverpowered || state.selectedMode === 'ground_overpowered'));
   const standardEnemyInOp = Boolean(!isPlayer && team !== 'blue' && state.selectedMode === 'ground_overpowered');
   const dir = facing !== null ? facing : (team === 'blue' ? 1 : (x > WORLD_W / 2 ? -1 : 1));
-  const clampedX = clamp(x, 320, WORLD_W - 320);
+  const clampedX = clamp(x, 320, GROUND_WORLD_W - 320);
   const totalHp = opMode ? def.hpMax * 6 : def.hpMax;
   const atgmCount = opMode ? 99 : (standardEnemyInOp ? Math.min(1, def.atgmMax) : def.atgmMax);
-  const elev = 0.24;
+  const elev = def.isAA ? 0.65 : (def.isArtillery ? 0.55 : 0.24);
 
   const t = {
     id: state.nextEntityId++,
@@ -69,6 +73,9 @@ export function createTank({
     mgAmmo: opMode ? 9999 : def.mgMax,
     atgmAmmo: atgmCount,
     cmAmmo: opMode ? 99 : def.cmMax,
+    attackDroneAmmo: def.isArtillery ? 0 : (opMode ? 99 : 1),
+    hasReaper: Boolean(def.hasReaper),
+    droneCooldown: 0,
 
     shellCooldown: 0,
     mgCooldown: 0,
@@ -104,7 +111,7 @@ export function createGroundTarget({
   hasAA = false,
   hasSAM = false
 }) {
-  const clampedX = clamp(x, 400, WORLD_W - 300);
+  const clampedX = clamp(x, 400, GROUND_WORLD_W - 300);
   const gt = {
     id: state.nextEntityId++,
     entityType: 'groundTarget',
@@ -172,6 +179,11 @@ export function evaluateTankRadarDetection(scanner, target) {
   }
 
   const maxM = (mode === 'ACM' ? Math.min(4800, scanner.def.maxRadarM) : scanner.def.maxRadarM) * (0.45 + 0.55 * scanner.comp.radar);
+  // Artillery beyond 20 km requires MQ-9 Reaper drone nearby to spot/designate targets > 16 km!
+  if (scanner.def.isArtillery && distM > 16000) {
+    const reaperSpot = state.drones.some((d) => d.alive && d.team === scanner.team && d.type === 'mq9_reaper' && Math.hypot(d.x - target.x, d.y - target.y) * PX_TO_M < 9000);
+    if (!reaperSpot) return { detected: false, reason: 'NEED_REAPER' };
+  }
   if (distM > maxM) return { detected: false, reason: 'RANGE' };
 
   if (mode === 'ACM') {
@@ -205,6 +217,26 @@ export function lockOrCycleTankTarget(t) {
     const res = evaluateTankRadarDetection(t, gt);
     if (res.detected) {
       candidates.push({ target: gt, score: res.distM * 1.1 });
+    }
+  }
+  // Anti-Air vehicles (and Combined Arms tanks!) can lock hostile aircraft, helicopters & ships!
+  if (t.def.isAA || state.theater === 'COMBINED' || state.selectedMode === 'ground_convoy_defend' || state.selectedMode === 'ground_killstreak') {
+    for (const pl of state.planes) {
+      if (!pl.alive || pl.abandoned || pl.team === t.team) continue;
+      const res = evaluateTankRadarDetection(t, pl);
+      if (res.detected) candidates.push({ target: pl, score: res.distM * (t.def.isAA ? 0.55 : 0.95) });
+    }
+    for (const hl of state.helicopters) {
+      if (!hl.alive || hl.team === t.team) continue;
+      const res = evaluateTankRadarDetection(t, hl);
+      if (res.detected) candidates.push({ target: hl, score: res.distM * (t.def.isAA ? 0.55 : 0.9) });
+    }
+  }
+  if (state.theater === 'COMBINED') {
+    for (const sh of state.ships) {
+      if (!sh.alive || sh.team === t.team) continue;
+      const res = evaluateTankRadarDetection(t, sh);
+      if (res.detected) candidates.push({ target: sh, score: res.distM });
     }
   }
   candidates.sort((a, b) => a.score - b.score);
@@ -290,6 +322,8 @@ export function fireTankCannon(t) {
       team: t.team,
       owner: t,
       isTankShell: true,
+      isFlak: Boolean(t.def.isAA),
+      isArtillery: Boolean(t.def.isArtillery),
       x: muzzleX + Math.cos(ang) * 20,
       y: muzzleY + Math.sin(ang) * 20,
       vx: t.vx * 0.2 + Math.cos(ang) * speed,
@@ -297,7 +331,7 @@ export function fireTankCannon(t) {
       dmg: isOp ? 155 : t.def.shellDmg,
       splash: isOp ? 125 : t.def.shellSplash,
       isHyper: isOp,
-      life: 14.0
+      life: t.def.isArtillery ? 34.0 : 14.0
     });
   }
 
@@ -403,48 +437,65 @@ export function fireTankATGM(t) {
     return false;
   }
 
-  const target = (t.radarTarget && t.radarTarget.alive)
-    ? t.radarTarget
-    : state.tanks
+  let target = (t.radarTarget && t.radarTarget.alive) ? t.radarTarget : null;
+  if (!target && t.def.isAA) {
+    const airPool = [
+      ...state.planes.filter((p) => p.alive && !p.abandoned && p.team !== t.team),
+      ...state.helicopters.filter((h) => h.alive && h.team !== t.team)
+    ].sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y));
+    target = airPool[0] || null;
+  }
+  if (!target) {
+    target = state.tanks
       .filter((o) => o !== t && o.team !== t.team && o.alive && Math.sign(o.x - t.x) === t.facing)
       .sort((a, b) => Math.abs(a.x - t.x) - Math.abs(b.x - t.x))[0] || null;
+  }
 
   if (!target && t.isPlayer) {
     audio.beep(240, 0.09, 0.04, 'sawtooth');
-    pushEventToast('LOCK ENEMY TANK [R] OR FACE TARGET TO LAUNCH ATGM!', 'text-amber-300 border-amber-400');
+    pushEventToast(
+      t.def.isAA ? 'LOCK ENEMY AIRCRAFT OR TANK [R] TO LAUNCH SAM/ATGM!' : 'LOCK ENEMY TANK [R] OR FACE TARGET TO LAUNCH ATGM!',
+      'text-amber-300 border-amber-400'
+    );
     return false;
   }
 
+  const isAirTarget = Boolean(target && (target.entityType === 'plane' || target.entityType === 'helicopter'));
   t.atgmAmmo--;
-  t.atgmCooldown = 0.9;
-  const launchAng = t.facing === 1 ? -0.65 : wrapAngle(Math.PI + 0.65);
+  t.atgmCooldown = t.def.isAA ? 0.55 : 0.9;
+  const launchAng = isAirTarget
+    ? Math.atan2(target.y - (t.y - 28), target.x - t.x)
+    : (t.facing === 1 ? -0.65 : wrapAngle(Math.PI + 0.65));
   state.missiles.push({
     id: state.nextEntityId++,
-    type: 'ATGM',
+    type: isAirTarget ? 'SAM' : 'ATGM',
     isHyper: false,
     team: t.team,
     shooter: t,
     target,
     x: t.x + t.facing * 14,
     y: t.y - 28,
-    vx: Math.cos(launchAng) * 240,
-    vy: Math.sin(launchAng) * 240,
+    vx: Math.cos(launchAng) * (isAirTarget ? 320 : 240),
+    vy: Math.sin(launchAng) * (isAirTarget ? 320 : 240),
     angle: launchAng,
-    speed: 310,
-    maxSpeed: 740,
-    accel: 420,
-    turnRate: 4.8,
-    loftTimer: 0.36,
+    speed: isAirTarget ? 460 : 310,
+    maxSpeed: isAirTarget ? 940 : 740,
+    accel: isAirTarget ? 540 : 420,
+    turnRate: isAirTarget ? 5.6 : 4.8,
+    loftTimer: isAirTarget ? 0 : 0.36,
     life: 13.0,
     lostLock: false,
     smokeAcc: 0
   });
 
   if (state.gameState === 'PLAYING' && (t.isPlayer || Math.hypot(t.x - state.cam.x, t.y - state.cam.y) < 1800)) {
-    audio.playMissileLaunch(false);
+    audio.playMissileLaunch(isAirTarget);
   }
   if (t.isPlayer) {
-    pushEventToast(`ATGM AWAY! (${t.atgmAmmo} LEFT)`, 'text-orange-300 border-orange-400');
+    pushEventToast(
+      isAirTarget ? `ADATS SAM AWAY! (${t.atgmAmmo} LEFT)` : `ATGM AWAY! (${t.atgmAmmo} LEFT)`,
+      'text-orange-300 border-orange-400'
+    );
   }
   return true;
 }

@@ -3,9 +3,10 @@ import { WORLD_W, BASE_Y, BASES, FFA_CALLSIGNS, FFA_PALETTES, clamp } from './co
 import { audio } from './audio.js';
 import { state, resetEntities, pushEventToast } from './state.js';
 import { createPlane } from './entities.js';
+import { createGroundTarget } from './groundEntities.js';
 import { setupAcademyStep } from './combat.js';
 import { startSeaMenuBattle, startSeaMission } from './seaCombat.js';
-import { startGroundMenuBattle, startGroundMission } from './groundCombat.js';
+import { startGroundMenuBattle, startGroundMission, spawnDefendAirWave } from './groundCombat.js';
 import { renderModeGrid, renderPlaneCards, updateMenuTextForTheater, syncHUDLabelsForMode } from './hud.js';
 
 export function setTheater(nextTheater) {
@@ -266,6 +267,43 @@ export function startMission() {
       airborne: true
     });
     spawnSurvivalWave(1);
+  } else if (state.selectedMode === 'air_escort') {
+    state.playerPlane = createPlane({
+      defId: state.selectedPlaneId,
+      team: 'blue',
+      isPlayer: true,
+      callsign: 'ESCORT-1',
+      x: 3400,
+      y: BASE_Y - 940,
+      angle: 0,
+      airborne: true
+    });
+    createPlane({
+      defId: 'tomcat',
+      team: 'blue',
+      callsign: 'ESCORT-2',
+      x: 2900,
+      y: BASE_Y - 1140,
+      angle: 0,
+      airborne: true
+    });
+    // Friendly Blue rolling supply convoy to escort across the valley!
+    for (let i = 0; i < 5; i++) {
+      createGroundTarget({
+        kind: 'truck',
+        team: 'blue',
+        callsign: `BLUE-CONVOY-${i + 1}`,
+        x: 2400 + i * 260,
+        hp: 160,
+        width: 56,
+        height: 26,
+        moveSpeed: 38,
+        facing: 1,
+        isPrimaryObjective: true
+      });
+    }
+    spawnDefendAirWave(1);
+    pushEventToast('JET ESCORT! PROTECT THE BLUE SUPPLY CONVOY FROM RED AIR RAIDERS!', 'text-sky-300 border-sky-400');
   } else if (state.selectedMode === 'academy') {
     state.playerPlane = createPlane({
       defId: state.selectedPlaneId,
@@ -443,6 +481,15 @@ export function maintainSquadronSpawns(dt) {
           });
         }
         spawnSurvivalWave(state.match.wave + 1);
+      }
+    }
+  } else if (state.selectedMode === 'air_escort') {
+    const redActive = state.planes.filter((p) => p.team === 'red' && p.alive && !p.abandoned).length;
+    if (redActive === 0) {
+      state.match.waveCooldown += dt;
+      if (state.match.waveCooldown >= 2.8) {
+        state.match.waveCooldown = 0;
+        spawnDefendAirWave(state.match.wave + 1);
       }
     }
   } else if (state.selectedMode === 'academy') {

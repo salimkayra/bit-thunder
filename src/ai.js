@@ -3,6 +3,7 @@ import { WORLD_W, BASE_Y, getSurfaceY, wrapAngle, clamp } from './constants.js';
 import { state } from './state.js';
 import { evaluateRadarDetection, updateIRSeeker } from './avionics.js';
 import { fireCannon, fireMissile, deployCountermeasures } from './weapons.js';
+import { dropBomberBomb } from './seaEntities.js';
 
 export function updatePlaneAI(p, dt) {
   if (p.isDrone) {
@@ -52,12 +53,25 @@ export function updatePlaneAI(p, dt) {
     ai.thinkTimer = 0.35 + Math.random() * 0.3;
     let best = null;
     let bestDist = Infinity;
-    for (const other of state.planes) {
-      if (other.team === p.team || !other.alive || other.abandoned) continue;
-      const d = Math.hypot(other.x - p.x, other.y - p.y);
-      if (d < bestDist) {
-        bestDist = d;
-        best = other;
+    // In Convoy Escort / Convoy Defense modes, Red raiders dive on Blue convoy trucks!
+    if ((state.selectedMode === 'air_escort' || state.selectedMode === 'ground_convoy_defend') && p.team === 'red') {
+      for (const gt of state.groundTargets) {
+        if (!gt.alive || gt.team === p.team) continue;
+        const d = Math.hypot(gt.x - p.x, gt.y - p.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = gt;
+        }
+      }
+    }
+    if (!best) {
+      for (const other of state.planes) {
+        if (other.team === p.team || !other.alive || other.abandoned) continue;
+        const d = Math.hypot(other.x - p.x, other.y - p.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = other;
+        }
       }
     }
     ai.target = best;
@@ -88,17 +102,22 @@ export function updatePlaneAI(p, dt) {
     desiredAngle = Math.PI + 0.12;
   } else if (ai.target && ai.target.alive) {
     const t = ai.target;
+    const isGroundConvoyTarget = t.entityType === 'groundTarget';
     const dx = t.x - p.x;
-    const dy = t.y - p.y;
+    const dy = (isGroundConvoyTarget ? (t.y - 340) : t.y) - p.y;
     const dist = Math.hypot(dx, dy);
     const leadTime = Math.min(0.85, dist / 950);
-    const aimX = t.x + t.vx * leadTime;
-    const aimY = t.y + t.vy * leadTime;
+    const aimX = t.x + (t.vx || 0) * leadTime;
+    const aimY = (isGroundConvoyTarget ? (t.y - 340) : t.y) + (t.vy || 0) * leadTime;
     desiredAngle = Math.atan2(aimY - p.y, aimX - p.x);
 
     p.throttle = dist > 1100 ? 106 : (dist < 380 ? 68 : 92);
 
     const aimErr = Math.abs(wrapAngle(desiredAngle - p.angle));
+
+    if (isGroundConvoyTarget && p.bombAmmo > 0 && Math.abs(t.x - p.x) < 280 && p.y < t.y - 120 && p.bombCooldown <= 0) {
+      dropBomberBomb(p);
+    }
 
     if (dist < 760 && aimErr < 0.14 && p.gunAmmo > 0) {
       fireCannon(p);

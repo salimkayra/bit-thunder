@@ -113,10 +113,10 @@ class TestStaticIntegrity(unittest.TestCase):
             self.assertEqual({len(r) for r in rows}, {24}, msg=f"Bomber {bomber_id} width mismatch")
             self.assertEqual(set("".join(rows)) - valid_chars, set(), msg=f"Bomber {bomber_id} unknown pixels")
 
-        # Verify 4 Tanks (12x28) in groundConstants.js
+        # Verify Ground Vehicles (4 Tanks + 2 AA Vehicles + 2 Artillery = 8 sprites, 12x28) in groundConstants.js
         ground_constants_js = (SRC_DIR / "groundConstants.js").read_text(encoding="utf-8")
         tank_arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", ground_constants_js, re.S)
-        self.assertEqual(len(tank_arts), 4)
+        self.assertEqual(len(tank_arts), 8)
         tank_chars = set(".OBLDTWYR")
         for tank_id, block in tank_arts:
             rows = re.findall(r"'([^']+)'", block)

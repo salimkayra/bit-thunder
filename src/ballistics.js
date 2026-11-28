@@ -18,7 +18,8 @@ export function solvePredictiveBallisticAim({
   currentElevRad = 0.4,
   shooterFacing = 1,
   groundYFn = null,
-  targetYOffset = 0
+  targetYOffset = 0,
+  worldW = WORLD_W
 }) {
   const initialR = Math.max(10, Math.abs(targetX - muzzleX));
   let tEst = initialR / Math.max(120, speed * 0.85);
@@ -29,7 +30,7 @@ export function solvePredictiveBallisticAim({
   let dir = targetX >= muzzleX ? 1 : -1;
 
   for (let iter = 0; iter < 5; iter++) {
-    const futureTargetX = clamp(targetX + targetVx * tEst, 40, WORLD_W - 40);
+    const futureTargetX = clamp(targetX + targetVx * tEst, 40, worldW - 40);
     const effectiveTargetX = futureTargetX - shooterVx * vxCarry * tEst;
     const futureTargetY = groundYFn
       ? groundYFn(futureTargetX) - targetYOffset
@@ -57,7 +58,7 @@ export function solvePredictiveBallisticAim({
         let clipped = false;
         for (let s = 1; s <= 9; s++) {
           const st = lowFlightT * (s / 10);
-          const sx = clamp(muzzleX + lowVx * st, 0, WORLD_W);
+          const sx = clamp(muzzleX + lowVx * st, 0, worldW);
           const sy = muzzleY + lowVy * st + 0.5 * gravity * st * st;
           if (sy > groundYFn(sx) - 6) {
             clipped = true;

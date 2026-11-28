@@ -49,6 +49,32 @@ export function fireCannon(p) {
     return;
   }
 
+  // Iconic A-10C Warthog 30mm GAU-8 Avenger BRRRT burst!
+  if (p.def && p.def.isWarthog) {
+    p.gunAmmo = Math.max(0, p.gunAmmo - 3);
+    p.gunCooldown = 0.045;
+    const muzzleX = p.x + Math.cos(p.angle) * 28;
+    const muzzleY = p.y + Math.sin(p.angle) * 28;
+    for (let k = -1; k <= 1; k++) {
+      const ang = p.angle + k * 0.02 + (Math.random() - 0.5) * 0.015;
+      state.bullets.push({
+        team: p.team,
+        owner: p,
+        x: muzzleX,
+        y: muzzleY,
+        vx: p.vx * 0.35 + Math.cos(ang) * 1240,
+        vy: p.vy * 0.35 + Math.sin(ang) * 1240,
+        life: 1.8,
+        dmg: 22,
+        isHyper: false
+      });
+    }
+    if (state.gameState === 'PLAYING' && (p.isPlayer || Math.hypot(p.x - state.cam.x, p.y - state.cam.y) < 1200)) {
+      audio.playCannon();
+    }
+    return;
+  }
+
   p.gunAmmo--;
   p.gunCooldown = 0.075;
 

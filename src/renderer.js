@@ -377,6 +377,28 @@ export function renderWorld(dt) {
   drawAirbase(BASES.blue);
   drawAirbase(BASES.red);
 
+  // Friendly Blue Supply Convoy in Air Jet Escort Mode
+  for (const gt of state.groundTargets) {
+    if (!gt.alive) continue;
+    skyCtx.save();
+    skyCtx.translate(Math.round(gt.x), Math.round(gt.y));
+    skyCtx.scale(gt.facing || 1, 1);
+    skyCtx.fillStyle = gt.team === 'blue' ? '#1d4ed8' : '#991b1b';
+    skyCtx.fillRect(-26, -22, 34, 15);
+    skyCtx.fillStyle = gt.team === 'blue' ? '#38bdf8' : '#d97706';
+    skyCtx.fillRect(8, -19, 16, 12);
+    skyCtx.fillStyle = '#0f172a';
+    skyCtx.fillRect(-22, -7, 9, 7);
+    skyCtx.fillRect(-4, -7, 9, 7);
+    skyCtx.fillRect(12, -7, 9, 7);
+    skyCtx.restore();
+    const hpFrac = clamp(gt.hp / gt.hpMax, 0, 1);
+    skyCtx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    skyCtx.fillRect(Math.round(gt.x - 23), Math.round(gt.y - 36), 46, 5);
+    skyCtx.fillStyle = gt.team === 'blue' ? '#38bdf8' : '#facc15';
+    skyCtx.fillRect(Math.round(gt.x - 22), Math.round(gt.y - 35), Math.round(44 * hpFrac), 3);
+  }
+
   // Countermeasures
   for (const cm of state.countermeasures) {
     if (cm.type === 'chaff') {

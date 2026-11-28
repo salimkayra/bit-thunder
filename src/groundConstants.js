@@ -1,6 +1,7 @@
-// Ground theater constants, rough multi-ridge terrain heightmap, 4 playable tanks, and ground target specs.
+// Ground theater constants, rough multi-ridge terrain heightmap (up to 30 km for >20 km artillery), 4 tanks, AA vehicles, and Artillery vehicles.
 import { WORLD_W, BASE_Y, clamp } from './constants.js';
 
+export const GROUND_WORLD_W = 24000; // 24,000 px * 1.25 m/px = 30.0 km wide for >20 km artillery & MQ-9 Reaper spotting!
 export const GROUND_BASE_Y = BASE_Y;
 export const GROUND_RED_BASE_Y = BASE_Y - 60;
 
@@ -37,11 +38,11 @@ export const TANK_PALETTES = {
   cyan:    { O: '#083344', B: '#06b6d4', L: '#cffafe', D: '#0e7490', T: '#334155', W: '#94a3b8', Y: '#fb7185', R: '#22d3ee' }
 };
 
-// Rough multi-ridge battlefield terrain heightmap (hills, craters, ridges, valleys & flat staging plateaus)
-export const groundTerrainHeights = new Float32Array(WORLD_W + 1);
+// Rough multi-ridge battlefield terrain heightmap (0..16000 main battlefield + 16000..24000 deep >20km artillery sector)
+export const groundTerrainHeights = new Float32Array(GROUND_WORLD_W + 1);
 
 export function buildGroundTerrainProfile() {
-  for (let x = 0; x <= WORLD_W; x++) {
+  for (let x = 0; x <= GROUND_WORLD_W; x++) {
     let h = GROUND_BASE_Y;
     if (x <= 1500) {
       h = GROUND_BASE_Y;
@@ -53,11 +54,16 @@ export function buildGroundTerrainProfile() {
       const roughBumps = Math.sin(t * Math.PI * 29.0) * 38 * env + Math.cos(t * Math.PI * 61.0) * 16 * env;
       const baseRise = t * (GROUND_RED_BASE_Y - GROUND_BASE_Y);
       h = GROUND_BASE_Y + baseRise + majorRidges + steepHills + roughBumps;
-    } else {
+    } else if (x <= 16000) {
       h = GROUND_RED_BASE_Y;
+    } else {
+      // Deep long-range artillery sector (20 km .. 30 km!)
+      const dt = (x - 16000) / (GROUND_WORLD_W - 16000);
+      const env = Math.sin(dt * Math.PI);
+      h = GROUND_RED_BASE_Y - Math.pow(Math.sin(dt * Math.PI * 3.0), 2) * 240 * env + Math.sin(dt * Math.PI * 9.0) * 65 * env;
     }
 
-    if (x > 1500 && x < 13500) {
+    if ((x > 1500 && x < 13500) || x > 16000) {
       h = Math.round(h / 3) * 3;
     }
     groundTerrainHeights[x] = h;
@@ -66,11 +72,11 @@ export function buildGroundTerrainProfile() {
 buildGroundTerrainProfile();
 
 export function getGroundTerrainY(x) {
-  const cx = clamp(x, 0, WORLD_W);
+  const cx = clamp(x, 0, GROUND_WORLD_W);
   const i = Math.floor(cx);
   const frac = cx - i;
   const h0 = groundTerrainHeights[i];
-  const h1 = groundTerrainHeights[Math.min(WORLD_W, i + 1)];
+  const h1 = groundTerrainHeights[Math.min(GROUND_WORLD_W, i + 1)];
   return h0 + (h1 - h0) * frac;
 }
 
@@ -257,6 +263,182 @@ export const TANK_DEFS = [
   }
 ];
 
+// Anti-Air Armored Vehicles (28x12 pixel art, facing right)
+export const AA_VEHICLE_DEFS = [
+  {
+    id: 'adats',
+    name: 'M247 ADATS',
+    code: 'AD',
+    role: 'ANTI-AIR SAM/FLAK TANK',
+    vehicleClass: 'aa',
+    isAA: true,
+    avionicsNote: 'AIR-SEARCH PD (16km) • TWIN 35mm PROX-FLAK • 8x SAM/ATGM • 22x FLARES',
+    radarModes: ['PD', 'ACM', 'SRC', 'OFF'],
+    hasPD: true,
+    maxRadarM: 16000,
+    maxSpeed: 144,
+    accel: 140,
+    hpMax: 250,
+    shellMax: 240,
+    shellDmg: 26,
+    shellSplash: 56,
+    shellSpeed: 1080,
+    shellBurst: 2,
+    shellCooldown: 0.24,
+    mgMax: 950,
+    mgCooldown: 0.05,
+    atgmMax: 8,
+    cmMax: 22,
+    hullW: 74,
+    hullH: 34,
+    art: [
+      '.........ORRRRRO............',
+      '...........OO...............',
+      '.......OOWWWWWOO............',
+      '......OOBBBBBBBBO...........',
+      '.....OOBBYYYYBBBBO..........',
+      '..OOOBBBBBBBBBBBBBBBBOO.....',
+      '.OOBBBBBBBBBBBBBBBBBBBBO....',
+      '.ODDDDDDDDDDDDDDDDDDDDDDO...',
+      '.OTTTTTTTTTTTTTTTTTTTTTTO...',
+      '.OTWWTTWWTTWWTTWWTTWWTTTO...',
+      '..OTTTTTTTTTTTTTTTTTTTTO....',
+      '...OOOOOOOOOOOOOOOOOOOO.....'
+    ]
+  },
+  {
+    id: 'shilka',
+    name: 'ZSU-23 SHILKA',
+    code: 'AA',
+    role: 'QUAD RADAR FLAK SPAA',
+    vehicleClass: 'aa',
+    isAA: true,
+    avionicsNote: 'TRACKING PD (14km) • QUAD 23mm HYPER-FLAK • 4x STRELA SAM • 24x FLARES',
+    radarModes: ['PD', 'ACM', 'SRC', 'OFF'],
+    hasPD: true,
+    maxRadarM: 14000,
+    maxSpeed: 152,
+    accel: 148,
+    hpMax: 225,
+    shellMax: 320,
+    shellDmg: 18,
+    shellSplash: 48,
+    shellSpeed: 1120,
+    shellBurst: 3,
+    shellCooldown: 0.18,
+    mgMax: 1200,
+    mgCooldown: 0.04,
+    atgmMax: 4,
+    cmMax: 24,
+    hullW: 72,
+    hullH: 34,
+    art: [
+      '..........ORRO..............',
+      '........OORRRROO............',
+      '.......OOBBBBBBOO...........',
+      '......OOBBYYBBBBBO..........',
+      '....OOOBBBBBBBBBBBBOO.......',
+      '..OOBBBBBBBBBBBBBBBBBBOO....',
+      '.OOBBBBBBBBBBBBBBBBBBBBBO...',
+      '.ODDDDDDDDDDDDDDDDDDDDDDDO..',
+      '.OTTTTTTTTTTTTTTTTTTTTTTTO..',
+      '.OTWWTTWWTTWWTTWWTTWWTTWTO..',
+      '..OTTTTTTTTTTTTTTTTTTTTTO...',
+      '...OOOOOOOOOOOOOOOOOOOOO....'
+    ]
+  }
+];
+
+// Long-Range Artillery Vehicles (>20km Range + MQ-9 Reaper Scout Drone!) (28x12 pixel art)
+export const ARTILLERY_DEFS = [
+  {
+    id: 'paladin',
+    name: 'M109 PALADIN',
+    code: 'AR',
+    role: '28KM SPG + MQ-9 REAPER',
+    vehicleClass: 'artillery',
+    isArtillery: true,
+    hasReaper: true,
+    avionicsNote: 'MQ-9 REAPER >20KM SPOTTER • 155mm EXCALIBUR HE (28km) • 1x ATGM • 16x FLR',
+    radarModes: ['PD', 'SRC', 'ACM', 'OFF'],
+    hasPD: true,
+    maxRadarM: 30000,
+    maxSpeed: 108,
+    accel: 96,
+    hpMax: 240,
+    shellMax: 75,
+    shellDmg: 125,
+    shellSplash: 120,
+    shellSpeed: 2400,
+    shellBurst: 1,
+    shellCooldown: 1.75,
+    mgMax: 400,
+    mgCooldown: 0.09,
+    atgmMax: 1,
+    cmMax: 16,
+    hullW: 80,
+    hullH: 36,
+    art: [
+      '......ORRO..................',
+      '....OOLLLLOO................',
+      '...OOBBBBBBBBO..............',
+      '..OOBBBYYBBBBBBO............',
+      '..OOBBBBBBBBBBBBOO..........',
+      '..OOBBBBBBBBBBBBBBBBBBBOO...',
+      '.OOBBBBBBBBBBBBBBBBBBBBBBO..',
+      '.ODDDDDDDDDDDDDDDDDDDDDDDO..',
+      '.OTTTTTTTTTTTTTTTTTTTTTTTO..',
+      '.OTWWTTWWTTWWTTWWTTWWTTWTO..',
+      '..OTTTTTTTTTTTTTTTTTTTTTO...',
+      '...OOOOOOOOOOOOOOOOOOOOO....'
+    ]
+  },
+  {
+    id: 'smerch',
+    name: 'BM-30 SMERCH',
+    code: 'ML',
+    role: '30KM ROCKET ARTILLERY',
+    vehicleClass: 'artillery',
+    isArtillery: true,
+    hasReaper: true,
+    avionicsNote: 'MQ-9 REAPER >20KM SPOTTER • 3x 300mm HE SALVO (30km) • 1x ATGM • 16x FLR',
+    radarModes: ['PD', 'SRC', 'ACM', 'OFF'],
+    hasPD: true,
+    maxRadarM: 30000,
+    maxSpeed: 118,
+    accel: 105,
+    hpMax: 215,
+    shellMax: 90,
+    shellDmg: 72,
+    shellSplash: 105,
+    shellSpeed: 2460,
+    shellBurst: 3,
+    shellCooldown: 2.35,
+    mgMax: 350,
+    mgCooldown: 0.1,
+    atgmMax: 1,
+    cmMax: 16,
+    hullW: 82,
+    hullH: 36,
+    art: [
+      '....OOWWWWWWOO..............',
+      '...OORRRRRRRROO.............',
+      '..OOWWWWWWWWWOO.............',
+      '..OOBBBBBBBBBBO.....OOOO....',
+      '..OOBBBBBBBBBBBBOO.OBYYBO...',
+      '..OOBBBBBBBBBBBBBBBBBBBBOO..',
+      '.OOBBBBBBBBBBBBBBBBBBBBBBO..',
+      '.ODDDDDDDDDDDDDDDDDDDDDDDO..',
+      '.OTTTTTTTTTTTTTTTTTTTTTTTO..',
+      '.OTWWTTWWTTWWTTWWTTWWTTWTO..',
+      '..OTTTTTTTTTTTTTTTTTTTTTO...',
+      '...OOOOOOOOOOOOOOOOOOOOO....'
+    ]
+  }
+];
+
+export const ALL_GROUND_DEFS = [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS];
+
 export function getTankDef(id) {
-  return TANK_DEFS.find((d) => d.id === id) || TANK_DEFS[0];
+  return ALL_GROUND_DEFS.find((d) => d.id === id) || TANK_DEFS[0];
 }

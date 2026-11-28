@@ -1,7 +1,7 @@
 // Hangar mode/vehicle cards, CRT radar scope, azimuthal RWR scope, and telemetry HUD updates.
 import { AIRCRAFT_DEFS, BASE_Y, BASES, PX_TO_M, RADAR_RANGES, hasLineOfSight, wrapAngle } from './constants.js';
 import { SHIP_DEFS, BOMBER_DEFS, SEA_SURFACE_Y } from './seaConstants.js';
-import { TANK_DEFS, getGroundTerrainY } from './groundConstants.js';
+import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS, getGroundTerrainY } from './groundConstants.js';
 import { audio } from './audio.js';
 import { SPRITE_CACHE, SHIP_SPRITE_CACHE, TANK_SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
 import { state } from './state.js';
@@ -17,6 +17,7 @@ export const AIR_MODES = [
   { id: 'overpowered', title: '⚡ OVERPOWERED', color: 'text-yellow-300', desc: 'ONLY YOU are OP: 5x plasma gun, 4x swarm, 6x armor & ∞ lives!' },
   { id: 'duel', title: '1v1 ACE DUEL', color: 'text-rose-300', desc: 'High-stakes BVR radar joust & merge duel vs an Ace.' },
   { id: 'survival', title: 'ENDLESS WAVES', color: 'text-emerald-300', desc: 'Escalating interceptor waves. Land on runway to rearm!' },
+  { id: 'air_escort', title: '🛡 JET CONVOY ESCORT', color: 'text-cyan-300', desc: 'Fly fighter escort protecting a rolling Blue supply convoy from Red air raiders!' },
   { id: 'academy', title: 'RADAR ACADEMY', color: 'text-sky-300', desc: 'Practice SARH Radar Locks, IR Seekers & Flares vs Drones.' }
 ];
 
@@ -30,8 +31,11 @@ export const SEA_MODES = [
 ];
 
 export const GROUND_MODES = [
-  { id: 'ground_convoy', title: '✈ CONVOY STRIKE', color: 'text-orange-300', desc: 'Bomb a rolling enemy supply convoy while dodging escort fighters & AAA trucks (flares included!).' },
-  { id: 'ground_base', title: '✈ BASE BOMBING', color: 'text-rose-300', desc: 'Level 5 enemy base targets defended by Anti-Air SAM missiles & AAA guns (flares included!).' },
+  { id: 'ground_convoy', title: '✈ CONVOY STRIKE (LGB)', color: 'text-orange-300', desc: 'Drop Laser-Guided Bombs on a rolling enemy supply convoy while dodging escorts (flares included!).' },
+  { id: 'ground_base', title: '✈ BASE BOMBING (LGB)', color: 'text-rose-300', desc: 'Level 5 fortified enemy base targets with Laser-Guided Bombs through SAMs & AAA (flares included!).' },
+  { id: 'ground_convoy_defend', title: '🛡 AA CONVOY DEFENSE', color: 'text-cyan-300', desc: 'Command an Anti-Air Tank (ADATS/Shilka) protecting a Blue supply convoy from Red air raids!' },
+  { id: 'ground_killstreak', title: '🔥 8v8 KILLSTREAK WAR', color: 'text-yellow-300', desc: '8v8 Armor + AA battle! 10 Kills = Bomber • 15 Kills = A-10 Warthog • 20 Kills = Helicopter!' },
+  { id: 'ground_artillery', title: '🎯 ARTILLERY >20KM', color: 'text-emerald-300', desc: 'Long-range Paladin/Smerch bombardment >20 km with an MQ-9 Reaper drone [U] to spot & aim!' },
   { id: 'ground_dogfight', title: '4v4 TANK BATTLE', color: 'text-amber-300', desc: 'Blue Platoon vs Red Platoon armored clash across rough hilly terrain.' },
   { id: 'ground_duel', title: '1v1 TANK DUEL', color: 'text-rose-300', desc: 'High-stakes long-range radar fire-control duel vs a Red Ace MBT.' },
   { id: 'ground_ffa', title: 'TANK FREE-FOR-ALL', color: 'text-purple-300', desc: '8-tank rough-terrain mayhem, every commander for themselves, infinite lives!' },
@@ -143,7 +147,22 @@ export function renderPlaneCards() {
   const isSeaShips = state.theater === 'SEA' && state.selectedMode !== 'sea_bomber';
   const isGroundTanks = state.theater === 'GROUND' && !isGroundStrikeMode();
   const isBomberPick = (state.theater === 'SEA' && state.selectedMode === 'sea_bomber') || (state.theater === 'GROUND' && isGroundStrikeMode());
-  const defs = isSeaShips ? SHIP_DEFS : (isGroundTanks ? TANK_DEFS : (isBomberPick ? BOMBER_DEFS : AIRCRAFT_DEFS));
+  let groundPool = TANK_DEFS;
+  if (isGroundTanks) {
+    if (state.selectedMode === 'ground_convoy_defend') {
+      groundPool = AA_VEHICLE_DEFS;
+    } else if (state.selectedMode === 'ground_artillery') {
+      groundPool = ARTILLERY_DEFS;
+    } else if (state.selectedMode === 'ground_killstreak') {
+      groundPool = state.artilleryEnabled ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS] : [...TANK_DEFS, ...AA_VEHICLE_DEFS];
+    } else {
+      groundPool = state.artilleryEnabled ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS] : [...TANK_DEFS, ...AA_VEHICLE_DEFS];
+    }
+    if (!groundPool.some((d) => d.id === state.selectedTankId)) {
+      state.selectedTankId = groundPool[0].id;
+    }
+  }
+  const defs = isSeaShips ? SHIP_DEFS : (isGroundTanks ? groundPool : (isBomberPick ? BOMBER_DEFS : AIRCRAFT_DEFS));
   const selectedId = isSeaShips
     ? state.selectedShipId
     : (isGroundTanks ? state.selectedTankId : (isBomberPick ? state.selectedBomberId : state.selectedPlaneId));
@@ -724,6 +743,11 @@ export function updateFlightHUD(dt) {
     leftEl.textContent = `KILLS: ${state.match.blueScore}`;
     modeEl.textContent = `WAVE ${state.match.wave}`;
     rightEl.textContent = `JETS: ${state.match.playerLives}`;
+  } else if (state.selectedMode === 'air_escort') {
+    const convoyLeft = state.groundTargets.filter((g) => g.team === 'blue' && g.alive).length;
+    leftEl.textContent = `RAIDERS: ${state.match.blueScore}`;
+    modeEl.textContent = `ESCORT W${state.match.wave}`;
+    rightEl.textContent = `CONVOY: ${convoyLeft}/5`;
   } else if (state.selectedMode === 'sea_bomber') {
     leftEl.textContent = `SUNK: ${state.match.blueScore}`;
     modeEl.textContent = `FLEET WAVE ${state.match.wave}`;

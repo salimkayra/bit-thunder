@@ -1,13 +1,14 @@
 // Ground combat damage, Convoy Strike, Base Bombing, Tank PvP modes, and 4-step Tank Academy.
 import { WORLD_W, clamp } from './constants.js';
 import {
+  GROUND_WORLD_W,
   GROUND_BASE_Y,
   GROUND_BLUE_BASE,
   GROUND_RED_BASE,
   TANK_FFA_CALLSIGNS
 } from './groundConstants.js';
 import { audio } from './audio.js';
-import { state, resetEntities, pushEventToast } from './state.js';
+import { state, resetEntities, pushEventToast, recordKillstreakKill } from './state.js';
 import { createPlane } from './entities.js';
 import { createTank, createGroundTarget } from './groundEntities.js';
 import { spawnExplosion, endMatch } from './combat.js';
@@ -97,6 +98,7 @@ export function destroyTank(victim, killer, weaponLabel = 'DESTROYED') {
       else state.match.redScore++;
 
       if (killer && killer.isPlayer) {
+        recordKillstreakKill(killer);
         pushEventToast(`TANK DESTROYED! ${victim.def.name} [${weaponLabel}]`, 'text-amber-300 border-amber-400');
       } else if (victim.isPlayer) {
         pushEventToast(`TANK KNOCKED OUT [${weaponLabel}]`, 'text-rose-300 border-rose-400');
@@ -142,14 +144,20 @@ export function destroyGroundTarget(target, killer, weaponLabel = 'BOMB') {
     if (p.radarTarget === target) p.radarTarget = null;
   }
 
-  if (state.gameState === 'PLAYING' && target.team === 'red') {
-    if (target.isPrimaryObjective) {
-      state.match.blueScore++;
-      pushEventToast(`OBJECTIVE DESTROYED: ${target.callsign} [${weaponLabel}]!`, 'text-amber-300 border-amber-400');
-    } else {
-      pushEventToast(`AA DEFENSE KNOCKED OUT: ${target.callsign} [${weaponLabel}]!`, 'text-emerald-300 border-emerald-400');
+  if (state.gameState === 'PLAYING') {
+    if (target.team === 'red') {
+      if (target.isPrimaryObjective) {
+        state.match.blueScore++;
+        recordKillstreakKill(killer);
+        pushEventToast(`OBJECTIVE DESTROYED: ${target.callsign} [${weaponLabel}]!`, 'text-amber-300 border-amber-400');
+      } else {
+        pushEventToast(`AA DEFENSE KNOCKED OUT: ${target.callsign} [${weaponLabel}]!`, 'text-emerald-300 border-emerald-400');
+      }
+      checkGroundWinConditions();
+    } else if (target.team === 'blue' && target.isPrimaryObjective) {
+      pushEventToast(`FRIENDLY CONVOY LOST: ${target.callsign}!`, 'text-rose-300 border-rose-400');
+      checkGroundWinConditions();
     }
-    checkGroundWinConditions();
   }
 }
 
@@ -160,6 +168,12 @@ export function checkGroundWinConditions() {
       endMatch(true, `Blue Armored Division captured the ridge (${state.match.blueScore} - ${state.match.redScore})!`);
     } else if (state.match.redScore >= 12) {
       endMatch(false, `Red Armored Division overran the sector (${state.match.redScore} - ${state.match.blueScore}).`);
+    }
+  } else if (state.selectedMode === 'ground_killstreak') {
+    if (state.match.blueScore >= 30) {
+      endMatch(true, `8v8 Ground Assault Victory! (${state.match.blueScore} - ${state.match.redScore} • Streak: ${state.killstreak.kills})`);
+    } else if (state.match.redScore >= 30) {
+      endMatch(false, `Red Division won the 8v8 Ground Assault (${state.match.redScore} - ${state.match.blueScore}).`);
     }
   } else if (state.selectedMode === 'ground_duel') {
     if (state.match.blueScore >= 3) {
@@ -172,7 +186,114 @@ export function checkGroundWinConditions() {
     if (remainingPrimary === 0 && state.match.blueScore > 0) {
       endMatch(true, `Enemy Military Base completely leveled! (${state.match.blueScore} Primary Targets Destroyed!)`);
     }
+  } else if (state.selectedMode === 'ground_convoy_defend' || state.selectedMode === 'air_escort') {
+    const friendlyLeft = state.groundTargets.filter((gt) => gt.team === 'blue' && gt.isPrimaryObjective && gt.alive).length;
+    if (friendlyLeft === 0) {
+      endMatch(false, `Friendly Blue Supply Convoy was wiped out! Enemy attackers destroyed: ${state.match.blueScore}.`);
+    }
+  } else if (state.selectedMode === 'ground_artillery') {
+    const redTargetsLeft =
+      state.groundTargets.filter((gt) => gt.team === 'red' && gt.isPrimaryObjective && gt.alive).length +
+      state.tanks.filter((t) => t.team === 'red' && t.alive).length;
+    if (redTargetsLeft === 0 && state.match.blueScore > 0) {
+      endMatch(true, `All Red Long-Range (>20 km) Batteries & Armor obliterated! (${state.match.blueScore} Kills)`);
+    }
   }
+}
+
+// 8v8 Killstreak Air Support Activation: 10 kills = Bomber, 15 kills = A-10 Warthog, 20 kills = Attack Helicopter!
+let heliStreakFactory = null;
+export function registerHeliStreakFactory(fn) {
+  heliStreakFactory = fn;
+}
+
+export function activateGroundKillstreak(tier = null) {
+  if (state.selectedMode !== 'ground_killstreak' || state.gameState !== 'PLAYING') return false;
+  const ks = state.killstreak;
+
+  // If already flying a killstreak aircraft/heli, pressing [K] returns smoothly to your tank!
+  if (ks.activeStreak && tier === null) {
+    if (state.playerPlane && state.playerPlane.isPlayer) {
+      state.playerPlane.isPlayer = false;
+      state.playerPlane.alive = false;
+      state.playerPlane = null;
+    }
+    if (state.playerHeli && state.playerHeli.isPlayer) {
+      state.playerHeli.isPlayer = false;
+      state.playerHeli.alive = false;
+      state.playerHeli = null;
+    }
+    if (ks.savedTank && ks.savedTank.alive) {
+      ks.savedTank.isPlayer = true;
+      state.playerTank = ks.savedTank;
+    }
+    ks.activeStreak = null;
+    pushEventToast('RETURNED TO GROUND COMMAND VEHICLE!', 'text-sky-300 border-sky-400');
+    return true;
+  }
+
+  // Pick requested or highest unlocked killstreak
+  let chosen = tier;
+  if (!chosen) {
+    if (ks.heliUnlocked) chosen = 'heli';
+    else if (ks.a10Unlocked) chosen = 'a10';
+    else if (ks.bomberUnlocked) chosen = 'bomber';
+  }
+  if (!chosen) {
+    pushEventToast(`KILLSTREAKS: 10=BOMBER • 15=A-10 WARTHOG • 20=HELI (${ks.kills} KILLS)`, 'text-slate-300 border-slate-500');
+    return false;
+  }
+  if ((chosen === 'bomber' && !ks.bomberUnlocked) || (chosen === 'a10' && !ks.a10Unlocked) || (chosen === 'heli' && !ks.heliUnlocked)) {
+    pushEventToast(`STREAK LOCKED! CURRENT KILLS: ${ks.kills} (10/15/20)`, 'text-amber-300 border-amber-400');
+    return false;
+  }
+
+  if (state.playerTank && state.playerTank.alive) {
+    ks.savedTank = state.playerTank;
+    state.playerTank.isPlayer = false;
+    state.playerTank = null;
+  }
+  if (state.playerPlane && state.playerPlane.isPlayer) {
+    state.playerPlane.alive = false;
+    state.playerPlane = null;
+  }
+  if (state.playerHeli && state.playerHeli.isPlayer) {
+    state.playerHeli.alive = false;
+    state.playerHeli = null;
+  }
+
+  ks.activeStreak = chosen;
+  if (chosen === 'heli' && heliStreakFactory) {
+    state.playerHeli = heliStreakFactory({
+      defId: 'apache',
+      team: 'blue',
+      isPlayer: true,
+      callsign: 'REAPER-HELI',
+      x: 2400,
+      y: GROUND_BASE_Y - 620
+    });
+    pushEventToast('🚁 20-KILL STREAK DEPLOYED: AH-64D APACHE GUNSHIP! ([K] RETURN TO TANK)', 'text-emerald-300 border-emerald-400');
+    return true;
+  }
+
+  const defId = chosen === 'a10' ? 'a10' : 'intruder';
+  state.playerPlane = createPlane({
+    defId,
+    team: 'blue',
+    isPlayer: true,
+    callsign: chosen === 'a10' ? 'HOG-1 (BRRRT)' : 'STRIKE-10',
+    x: 2200,
+    y: GROUND_BASE_Y - 920,
+    angle: 0,
+    airborne: true
+  });
+  pushEventToast(
+    chosen === 'a10'
+      ? '⚡ 15-KILL STREAK: A-10C WARTHOG AIRBORNE — GAU-8 BRRRT + 8x LGBs! ([K] RETURN)'
+      : '🔥 10-KILL STREAK: STRIKE BOMBER AIRBORNE — 12x LGBs! ([K] RETURN)',
+    'text-amber-300 border-amber-400'
+  );
+  return true;
 }
 
 // =========================================================================
@@ -370,6 +491,27 @@ export function spawnEnemyBaseTargets() {
   createGroundTarget({ kind: 'aaa_gun', team: 'red', callsign: 'AAA-EAST', x: bx + 1460, hp: 110, width: 46, height: 26, isPrimaryObjective: false, hasAA: true });
 }
 
+export function spawnDefendAirWave(waveNum) {
+  state.match.wave = waveNum;
+  const count = Math.min(5, 2 + waveNum);
+  const attackerPool = ['intruder', 'corsair', 'mig21', 'dauntless'];
+  for (let i = 0; i < count; i++) {
+    const atk = createPlane({
+      defId: attackerPool[(waveNum + i) % attackerPool.length],
+      team: 'red',
+      callsign: `RAIDER-${waveNum}-${i + 1}`,
+      x: 11200 + i * 520,
+      y: GROUND_BASE_Y - 1150 - (i % 3) * 180,
+      angle: Math.PI,
+      airborne: true
+    });
+    atk.bombAmmo = Math.max(atk.bombAmmo || 0, 4);
+    atk.irAmmo = 1;
+    atk.sarhAmmo = 0;
+  }
+  pushEventToast(`INBOUND AIR RAID WAVE ${waveNum} (${count} ATTACKERS) — DEFEND BLUE CONVOY!`, 'text-rose-300 border-rose-400');
+}
+
 export function spawnTankFFACombatant(slotIdx = 0) {
   const ids = ['abrams', 't90m', 'leopard', 'bradley'];
   const defId = ids[Math.floor(Math.random() * ids.length)];
@@ -485,6 +627,52 @@ export function startGroundMission() {
       createTank({ defId: redPool[i % redPool.length], team: 'red', callsign: `HOSTILE-T${i + 1}`, x: 6200 + i * 1050, facing: -1 });
     }
     pushEventToast('⚡ ONLY YOU ARE OP! 5x RAIL-HE + 4x ATGM SWARM + 6x ARMOR! ⚡', 'text-yellow-300 border-yellow-400');
+  } else if (state.selectedMode === 'ground_convoy_defend') {
+    const aaId = (state.selectedTankId === 'adats' || state.selectedTankId === 'shilka') ? state.selectedTankId : 'adats';
+    state.playerTank = createTank({ defId: aaId, team: 'blue', isPlayer: true, callsign: 'SHIELD-AA1', x: 4600, facing: 1 });
+    // Friendly Blue rolling supply convoy to protect!
+    for (let i = 0; i < 5; i++) {
+      createGroundTarget({
+        kind: 'truck',
+        team: 'blue',
+        callsign: `BLUE-CONVOY-${i + 1}`,
+        x: 3400 + i * 280,
+        hp: 150,
+        width: 56,
+        height: 26,
+        moveSpeed: 42,
+        facing: 1,
+        isPrimaryObjective: true
+      });
+    }
+    spawnDefendAirWave(1);
+    pushEventToast('AA CONVOY DEFENSE! PROTECT BLUE CONVOY — LOCK ENEMY BOMBERS [R] & FIRE FLAK/SAM!', 'text-sky-300 border-sky-400');
+  } else if (state.selectedMode === 'ground_killstreak') {
+    state.playerTank = createTank({ defId: state.selectedTankId, team: 'blue', isPlayer: true, callsign: 'STREAK-1', x: 3200, facing: 1 });
+    const bluePool = state.artilleryEnabled
+      ? ['abrams', 'leopard', 'bradley', 'adats', 'shilka', 'paladin', 't90m']
+      : ['abrams', 'leopard', 'bradley', 'adats', 'shilka', 'abrams', 'bradley'];
+    for (let i = 0; i < 7; i++) {
+      createTank({ defId: bluePool[i % bluePool.length], team: 'blue', callsign: `BLUE-${i + 2}`, x: 1800 + i * 280, facing: 1 });
+    }
+    const redPool = state.artilleryEnabled
+      ? ['t90m', 'abrams', 'leopard', 'bradley', 'shilka', 'adats', 'smerch', 't90m']
+      : ['t90m', 'abrams', 'leopard', 'bradley', 'shilka', 'adats', 'abrams', 't90m'];
+    for (let i = 0; i < 8; i++) {
+      createTank({ defId: redPool[i % redPool.length], team: 'red', callsign: `RED-${i + 1}`, x: 11800 - i * 320, facing: -1 });
+    }
+    pushEventToast('8v8 KILLSTREAK WAR! 10=BOMBER [1] • 15=A-10 WARTHOG [2] • 20=HELICOPTER [3]!', 'text-amber-300 border-amber-400');
+  } else if (state.selectedMode === 'ground_artillery') {
+    const artyId = (state.selectedTankId === 'paladin' || state.selectedTankId === 'smerch') ? state.selectedTankId : 'paladin';
+    state.playerTank = createTank({ defId: artyId, team: 'blue', isPlayer: true, callsign: 'THUNDER-1', x: 1800, facing: 1 });
+    // Enemy batteries & armor positioned BEYOND 20 KM (18,600..22,600 px => 21.0 km .. 26.0 km from player!)
+    createGroundTarget({ kind: 'hq', team: 'red', callsign: 'DEEP HQ (22km)', x: 19400, hp: 220, width: 92, height: 46, isPrimaryObjective: true });
+    createGroundTarget({ kind: 'depot', team: 'red', callsign: 'AMMO DEPOT (24km)', x: 21000, hp: 180, width: 84, height: 38, isPrimaryObjective: true });
+    createGroundTarget({ kind: 'radar_site', team: 'red', callsign: 'EW RADAR (25km)', x: 22200, hp: 160, width: 70, height: 46, isPrimaryObjective: true });
+    createTank({ defId: 'smerch', team: 'red', callsign: 'RED-ARTY-1', x: 18800, facing: -1 });
+    createTank({ defId: 't90m', team: 'red', callsign: 'RED-MBT-22KM', x: 20200, facing: -1 });
+    createTank({ defId: 'paladin', team: 'red', callsign: 'RED-ARTY-2', x: 21800, facing: -1 });
+    pushEventToast('ARTILLERY >20KM! PRESS [U] TO LAUNCH MQ-9 REAPER DRONE TO SPOT & GUIDE FIRE BEYOND 20KM!', 'text-emerald-300 border-emerald-400');
   } else if (state.selectedMode === 'ground_academy') {
     state.playerTank = createTank({ defId: state.selectedTankId, team: 'blue', isPlayer: true, callsign: 'CADET-T1', x: 4200, facing: 1 });
     setupGroundAcademyStep(1);
@@ -547,16 +735,31 @@ export function maintainGroundSpawns(dt) {
     return;
   }
 
-  // Tank PvP & Tank Academy player respawn
-  const tankActive = state.playerTank && state.playerTank.alive;
+  // Tank PvP, AA Convoy Defense, 8v8 Killstreaks, Artillery & Tank Academy player respawn
+  const usingKillstreakAir = Boolean(state.selectedMode === 'ground_killstreak' && state.killstreak.activeStreak && ((state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) || (state.playerHeli && state.playerHeli.alive)));
+  if (state.selectedMode === 'ground_killstreak' && state.killstreak.activeStreak && !usingKillstreakAir) {
+    // Killstreak sortie ended — restore player tank!
+    state.killstreak.activeStreak = null;
+    if (state.killstreak.savedTank && state.killstreak.savedTank.alive) {
+      state.killstreak.savedTank.isPlayer = true;
+      state.playerTank = state.killstreak.savedTank;
+      pushEventToast('AIR SUPPORT SORTIE COMPLETE — BACK IN GROUND VEHICLE!', 'text-sky-300 border-sky-400');
+    }
+  }
+  const tankActive = usingKillstreakAir || (state.playerTank && state.playerTank.alive);
   if (!tankActive) {
     state.match.respawnTimer -= dt;
     if (state.match.respawnTimer <= 0) {
       const respawnX = state.selectedMode === 'ground_ffa'
         ? (2400 + Math.random() * (WORLD_W - 4800))
-        : (state.selectedMode === 'ground_duel' ? 5200 : 3400);
+        : (state.selectedMode === 'ground_artillery' ? 1800 : (state.selectedMode === 'ground_duel' ? 5200 : 3400));
+      const respawnDef = state.selectedMode === 'ground_convoy_defend'
+        ? ((state.selectedTankId === 'adats' || state.selectedTankId === 'shilka') ? state.selectedTankId : 'adats')
+        : (state.selectedMode === 'ground_artillery'
+          ? ((state.selectedTankId === 'paladin' || state.selectedTankId === 'smerch') ? state.selectedTankId : 'paladin')
+          : state.selectedTankId);
       state.playerTank = createTank({
-        defId: state.selectedTankId,
+        defId: respawnDef,
         team: 'blue',
         paletteKey: state.selectedMode === 'ground_overpowered' ? 'gold' : 'blue',
         isPlayer: true,
@@ -574,7 +777,25 @@ export function maintainGroundSpawns(dt) {
     }
   }
 
-  if (state.selectedMode === 'ground_ffa') {
+  if (state.selectedMode === 'ground_convoy_defend') {
+    const redPlanes = state.planes.filter((p) => p.team === 'red' && p.alive && !p.abandoned).length;
+    if (redPlanes === 0) {
+      state.match.waveCooldown += dt;
+      if (state.match.waveCooldown >= 2.8) {
+        state.match.waveCooldown = 0;
+        spawnDefendAirWave(state.match.wave + 1);
+      }
+    }
+  } else if (state.selectedMode === 'ground_killstreak') {
+    const blueAI = state.tanks.filter((t) => t.team === 'blue' && !t.isPlayer && t.alive).length;
+    const redAI = state.tanks.filter((t) => t.team === 'red' && t.alive).length;
+    const pool = state.artilleryEnabled ? ['abrams', 't90m', 'leopard', 'bradley', 'adats', 'shilka', 'paladin'] : ['abrams', 't90m', 'leopard', 'bradley', 'adats', 'shilka'];
+    if (blueAI < 7) createTank({ defId: pool[Math.floor(Math.random() * pool.length)], team: 'blue', callsign: `BLUE-${blueAI + 2}`, x: 1800 + Math.random() * 1600, facing: 1 });
+    if (redAI < 8) createTank({ defId: pool[Math.floor(Math.random() * pool.length)], team: 'red', callsign: `RED-${redAI + 1}`, x: 10800 + Math.random() * 1800, facing: -1 });
+  } else if (state.selectedMode === 'ground_artillery') {
+    // Keep track of world bounds > 20 km cleanly
+    void GROUND_WORLD_W;
+  } else if (state.selectedMode === 'ground_ffa') {
     const aiCount = state.tanks.filter((t) => !t.isPlayer && t.alive).length;
     if (aiCount < 7) spawnTankFFACombatant(Math.floor(Math.random() * 16));
   } else if (state.selectedMode === 'ground_overpowered') {

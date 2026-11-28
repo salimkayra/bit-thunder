@@ -1,7 +1,7 @@
 // Explosions, damage, kill scoring, match win conditions, and Radar Academy lessons.
 import { WORLD_W, BASE_Y, clamp } from './constants.js';
 import { audio } from './audio.js';
-import { state, pushEventToast } from './state.js';
+import { state, pushEventToast, recordKillstreakKill } from './state.js';
 import { createPlane } from './entities.js';
 
 export function spawnExplosion(x, y, big = true) {
@@ -111,6 +111,7 @@ export function destroyPlane(victim, killer, weaponLabel = 'CRASH') {
       else state.match.redScore++;
 
       if (killer && killer.isPlayer) {
+        recordKillstreakKill(killer);
         pushEventToast(`SPLASH ${victim.def.name} [${weaponLabel}]!`, 'text-amber-300 border-amber-400');
       } else if (victim.isPlayer && !victim.abandoned) {
         pushEventToast(`AIRCRAFT DESTROYED [${weaponLabel}]`, 'text-rose-300 border-rose-400');
@@ -119,11 +120,13 @@ export function destroyPlane(victim, killer, weaponLabel = 'CRASH') {
 
     if (victim.isPlayer && !victim.abandoned) {
       state.match.playerDeaths++;
-      if (state.selectedMode === 'survival' || state.selectedMode === 'sea_bomber' || state.selectedMode === 'ground_convoy' || state.selectedMode === 'ground_base') {
+      if (state.selectedMode === 'survival' || state.selectedMode === 'air_escort' || state.selectedMode === 'sea_bomber' || state.selectedMode === 'ground_convoy' || state.selectedMode === 'ground_base') {
         state.match.playerLives--;
         if (state.match.playerLives <= 0) {
           let msg = `Shot down during Wave ${state.match.wave}! Total Bandits Splashed: ${state.match.blueScore}.`;
-          if (state.selectedMode === 'sea_bomber') {
+          if (state.selectedMode === 'air_escort') {
+            msg = `Escort shot down during Raider Wave ${state.match.wave}! Enemy Raiders Splashed: ${state.match.blueScore}.`;
+          } else if (state.selectedMode === 'sea_bomber') {
             msg = `Shot down during Fleet Wave ${state.match.wave}! Enemy Warships Sunk: ${state.match.blueScore}.`;
           } else if (state.selectedMode === 'ground_convoy') {
             msg = `Shot down during Convoy Wave ${state.match.wave}! Supply Trucks Destroyed: ${state.match.blueScore}.`;

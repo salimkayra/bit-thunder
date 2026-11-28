@@ -1,7 +1,8 @@
 // Offscreen pixel-art aircraft, warship, and tank sprite compiler + cloud generator.
 import { AIRCRAFT_DEFS, PALETTES, WORLD_W } from './constants.js';
 import { SHIP_DEFS, BOMBER_DEFS, SHIP_PALETTES } from './seaConstants.js';
-import { TANK_DEFS, TANK_PALETTES } from './groundConstants.js';
+import { ALL_GROUND_DEFS, TANK_PALETTES } from './groundConstants.js';
+import { A10_WARTHOG_DEF } from './entities.js';
 
 export const SPRITE_CACHE = {};
 export const SHIP_SPRITE_CACHE = {};
@@ -43,8 +44,9 @@ export function compilePlaneSprites() {
   if (typeof document === 'undefined') return;
   AIRCRAFT_DEFS.forEach((def) => compileSpriteGrid(def, PALETTES, SPRITE_CACHE));
   BOMBER_DEFS.forEach((def) => compileSpriteGrid(def, PALETTES, SPRITE_CACHE));
+  compileSpriteGrid(A10_WARTHOG_DEF, PALETTES, SPRITE_CACHE);
   SHIP_DEFS.forEach((def) => compileSpriteGrid(def, SHIP_PALETTES, SHIP_SPRITE_CACHE));
-  TANK_DEFS.forEach((def) => compileSpriteGrid(def, TANK_PALETTES, TANK_SPRITE_CACHE));
+  ALL_GROUND_DEFS.forEach((def) => compileSpriteGrid(def, TANK_PALETTES, TANK_SPRITE_CACHE));
 }
 
 export function initClouds() {

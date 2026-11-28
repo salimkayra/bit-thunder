@@ -15,12 +15,16 @@ export const state = {
 
   gameState: 'MENU', // 'MENU' | 'PLAYING' | 'GAMEOVER'
   isPausedForHelp: false,
-  theater: 'AIR', // 'AIR' | 'SEA' | 'GROUND'
+  theater: 'AIR', // 'AIR' | 'SEA' | 'GROUND' | 'HELI' | 'COMBINED'
   selectedMode: 'dogfight',
   selectedPlaneId: 'sabre',
   selectedShipId: 'arleigh',
   selectedBomberId: 'intruder',
   selectedTankId: 'abrams',
+  selectedHeliId: 'apache',
+  selectedCombinedCat: 'plane', // 'plane' | 'heli' | 'ground' | 'sea'
+  artilleryEnabled: true,
+  submarinesEnabled: true,
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
@@ -29,6 +33,8 @@ export const state = {
   planes: [],
   ships: [],
   tanks: [],
+  helicopters: [],
+  drones: [],
   groundTargets: [],
   pilots: [],
   bullets: [],
@@ -57,10 +63,23 @@ export const state = {
     academyDoneTimer: 0
   },
 
+  killstreak: {
+    kills: 0,
+    bomberUnlocked: false,
+    a10Unlocked: false,
+    heliUnlocked: false,
+    activeStreak: null, // null | 'bomber' | 'a10' | 'heli'
+    savedTank: null
+  },
+
   playerPlane: null,
   playerShip: null,
   playerTank: null,
+  playerHeli: null,
   playerPilot: null,
+  activeDrone: null,
+  activeGuidedMissile: null,
+  activeLobbyMatch: null,
 
   keys: {},
   touchState: {
@@ -76,8 +95,17 @@ export const state = {
     clientY: 720 * 0.45,
     down: false
   },
-  isTouchDevice: false
+  isTouchDevice: false,
+  mobileControlsForced: false
 };
+
+export function detectMobileDevice() {
+  if (typeof window === 'undefined' && typeof navigator === 'undefined') return false;
+  const hasTouch =
+    (typeof window !== 'undefined' && ('ontouchstart' in window || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches))) ||
+    (typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 0 || /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent || '')));
+  return Boolean(hasTouch);
+}
 
 export function initCanvases() {
   state.skyCanvas = document.getElementById('sky-canvas');
@@ -86,9 +114,7 @@ export function initCanvases() {
   state.radarCtx = state.radarCanvas.getContext('2d');
   state.rwrCanvas = document.getElementById('rwr-canvas');
   state.rwrCtx = state.rwrCanvas.getContext('2d');
-  state.isTouchDevice =
-    (typeof window !== 'undefined' && 'ontouchstart' in window) ||
-    (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+  state.isTouchDevice = detectMobileDevice();
   resizeCanvases();
   state.mouseState.clientX = state.screenW * 0.65;
   state.mouseState.clientY = state.screenH * 0.45;
@@ -110,6 +136,8 @@ export function resetEntities() {
   state.planes = [];
   state.ships = [];
   state.tanks = [];
+  state.helicopters = [];
+  state.drones = [];
   state.groundTargets = [];
   state.pilots = [];
   state.bullets = [];
@@ -122,7 +150,16 @@ export function resetEntities() {
   state.playerPlane = null;
   state.playerShip = null;
   state.playerTank = null;
+  state.playerHeli = null;
   state.playerPilot = null;
+  state.activeDrone = null;
+  state.activeGuidedMissile = null;
+  state.killstreak.kills = 0;
+  state.killstreak.bomberUnlocked = false;
+  state.killstreak.a10Unlocked = false;
+  state.killstreak.heliUnlocked = false;
+  state.killstreak.activeStreak = null;
+  state.killstreak.savedTank = null;
   state.match.blueScore = 0;
   state.match.redScore = 0;
   state.match.playerDeaths = 0;
@@ -152,4 +189,22 @@ export function triggerAlertBanner(text, styleClass, duration = 1.6) {
   state.match.alertText = text;
   state.match.alertClass = styleClass;
   state.match.alertTimer = duration;
+}
+
+export function recordKillstreakKill(killer) {
+  if (state.selectedMode !== 'ground_killstreak' || !killer || !killer.isPlayer) return;
+  const ks = state.killstreak;
+  ks.kills++;
+  if (ks.kills >= 10 && !ks.bomberUnlocked) {
+    ks.bomberUnlocked = true;
+    pushEventToast('🔥 10 KILLSTREAK! STRIKE BOMBER UNLOCKED — PRESS [1] OR [K]!', 'text-amber-300 border-amber-400');
+  }
+  if (ks.kills >= 15 && !ks.a10Unlocked) {
+    ks.a10Unlocked = true;
+    pushEventToast('⚡ 15 KILLSTREAK! A-10C WARTHOG (BRRRT!) UNLOCKED — PRESS [2] OR [K]!', 'text-orange-300 border-orange-400');
+  }
+  if (ks.kills >= 20 && !ks.heliUnlocked) {
+    ks.heliUnlocked = true;
+    pushEventToast('🚁 20 KILLSTREAK! ATTACK HELICOPTER UNLOCKED — PRESS [3] OR [K]!', 'text-emerald-300 border-emerald-400');
+  }
 }

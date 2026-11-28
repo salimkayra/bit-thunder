@@ -19,7 +19,7 @@ import {
   fireTankATGM,
   deployTankFlares
 } from './groundEntities.js';
-import { isGroundStrikeMode } from './groundCombat.js';
+import { isGroundStrikeMode, activateGroundKillstreak } from './groundCombat.js';
 import { setTheater, startActiveMenuBattle, startActiveMission } from './scenarios.js';
 
 export function toggleHelpModal(forceOpen = null) {
@@ -54,6 +54,8 @@ export function getNormalizedKeyCode(e) {
     v: 'KeyV', V: 'KeyV', q: 'KeyQ', Q: 'KeyQ', x: 'KeyX', X: 'KeyX',
     z: 'KeyZ', Z: 'KeyZ', e: 'KeyE', E: 'KeyE', f: 'KeyF', F: 'KeyF',
     c: 'KeyC', C: 'KeyC', g: 'KeyG', G: 'KeyG', b: 'KeyB', B: 'KeyB', t: 'KeyT', T: 'KeyT',
+    u: 'KeyU', U: 'KeyU', i: 'KeyI', I: 'KeyI', k: 'KeyK', K: 'KeyK',
+    '1': 'Digit1', '2': 'Digit2', '3': 'Digit3',
     '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight'
   };
   return map[k] || '';
@@ -64,6 +66,7 @@ function isShipModeActive() {
 }
 
 function isTankModeActive() {
+  if (state.selectedMode === 'ground_killstreak' && state.killstreak.activeStreak) return false;
   return state.theater === 'GROUND' && !isGroundStrikeMode();
 }
 
@@ -100,6 +103,9 @@ export function handleKeyDown(e) {
     toggleSteerMode();
   } else if (code === 'Slash' || code === 'BracketLeft' || code === 'BracketRight') {
     cycleRadarRange();
+  } else if (state.selectedMode === 'ground_killstreak' && (code === 'KeyK' || code === 'Digit1' || code === 'Digit2' || code === 'Digit3')) {
+    const tier = code === 'Digit1' ? 'bomber' : (code === 'Digit2' ? 'a10' : (code === 'Digit3' ? 'heli' : null));
+    activateGroundKillstreak(tier);
   } else if (isShipModeActive()) {
     if (code === 'KeyR') lockOrCycleShipTarget(state.playerShip);
     else if (code === 'KeyV') cycleShipRadarMode();

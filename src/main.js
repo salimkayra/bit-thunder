@@ -42,6 +42,10 @@ export function stepFrame(dt) {
       renderGroundWorld(dt);
     } else {
       maintainSquadronSpawns(dt);
+      if (state.selectedMode === 'air_escort') {
+        updateGroundTargets(dt);
+        updateGroundProjectiles(dt);
+      }
       updatePlanes(dt);
       updatePilots(dt);
       updateProjectilesAndMissiles(dt);

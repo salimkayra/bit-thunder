@@ -4,7 +4,49 @@ import { BOMBER_DEFS, CARRIER_BLUE } from './seaConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 
+// Iconic A-10C Warthog (unlocked at 15 kills in 8v8 Ground Killstreak mode & selectable in Combined!)
+export const A10_WARTHOG_DEF = {
+  id: 'a10',
+  name: 'A-10C WARTHOG',
+  code: '10',
+  role: 'GAU-8 BRRRT CAS STRIKER',
+  avionicsNote: '30mm GAU-8 HYPER-BRRRT • 8x LGB BOMBS • 4x IR • TITANIUM TUB ARMOR • 48x FLR',
+  radarModes: ['PD', 'ACM', 'SRC', 'OFF'],
+  hasPD: true,
+  maxRadarM: 14000,
+  maxSpeed: 375,
+  wepSpeed: 445,
+  accel: 215,
+  turnRate: 3.65,
+  hpMax: 320,
+  gunMax: 1350,
+  bombMax: 8,
+  bombDmg: 250,
+  bombSplash: 145,
+  asmMax: 2,
+  torpMax: 0,
+  irMax: 4,
+  sarhMax: 0,
+  cmMax: 48,
+  isJet: true,
+  isBomber: true,
+  isWarthog: true,
+  art: [
+    '.OOO....................',
+    '.OBBO.......OOO.........',
+    '..OBBO.....OOBBO........',
+    '..OBBBO...OOBBBO.OOOO...',
+    '.OOBBBBBBBBBBBBBCCCGGO..',
+    'NNBBBBYYYYBBBBBBBBBBBBYO',
+    'NNDDDDDDLLLLLLLLDDDDDDDO',
+    '..OOOOOOLLLLLLLOOOOOO...',
+    '......OOYYYYYYOO........',
+    '.....OOOOOOOOOO.........'
+  ]
+};
+
 function resolveAirDef(id) {
+  if (id === 'a10') return A10_WARTHOG_DEF;
   const bomber = BOMBER_DEFS.find((d) => d.id === id);
   return bomber || getDef(id);
 }

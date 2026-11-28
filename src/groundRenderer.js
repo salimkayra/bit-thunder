@@ -1,6 +1,7 @@
 // Ground theater renderer: rough terrain, Blue Airbase, Red Military Base, Supply Convoys, slope-tilted Tanks, Predictive FCC, CCIP & Tank HUD.
 import { WORLD_W, WORLD_H, PX_TO_M, SUN_POS, RADAR_RANGES, clamp } from './constants.js';
 import {
+  GROUND_WORLD_W,
   GROUND_BASE_Y,
   GROUND_BLUE_BASE,
   GROUND_RED_BASE,
@@ -41,7 +42,8 @@ export function updateGroundCamera(dt) {
 
   const halfW = state.screenW / 2;
   const halfH = state.screenH / 2;
-  state.cam.targetX = clamp(state.cam.targetX, halfW, Math.max(halfW, WORLD_W - halfW));
+  const worldLimitW = (state.selectedMode === 'ground_artillery' || state.artilleryEnabled) ? GROUND_WORLD_W : WORLD_W;
+  state.cam.targetX = clamp(state.cam.targetX, halfW, Math.max(halfW, worldLimitW - halfW));
   state.cam.targetY = clamp(state.cam.targetY, halfH, Math.max(halfH, WORLD_H - halfH));
 
   state.cam.x += (state.cam.targetX - state.cam.x) * Math.min(1, 6.2 * dt);
@@ -60,10 +62,10 @@ function drawGroundTargetSprite(skyCtx, gt) {
   if (gt.kind === 'truck' || gt.kind === 'aaa_truck') {
     const dir = gt.facing || 1;
     skyCtx.scale(dir, 1);
-    // Cargo/AA Truck Chassis
-    skyCtx.fillStyle = gt.kind === 'aaa_truck' ? '#7f1d1d' : '#991b1b';
+    // Cargo/AA Truck Chassis (Blue friendly convoy vs Red enemy convoy)
+    skyCtx.fillStyle = gt.team === 'blue' ? '#1d4ed8' : (gt.kind === 'aaa_truck' ? '#7f1d1d' : '#991b1b');
     skyCtx.fillRect(-26, -22, 34, 15);
-    skyCtx.fillStyle = gt.kind === 'aaa_truck' ? '#475569' : '#d97706';
+    skyCtx.fillStyle = gt.team === 'blue' ? '#38bdf8' : (gt.kind === 'aaa_truck' ? '#475569' : '#d97706');
     skyCtx.fillRect(8, -19, 16, 12); // Cab
     skyCtx.fillStyle = '#38bdf8';
     skyCtx.fillRect(15, -17, 7, 5); // Windshield
@@ -230,7 +232,8 @@ export function drawTankBallisticReticle(skyCtx, t, viewX, viewY) {
       currentElevRad: t.turretElev,
       shooterFacing: t.facing,
       groundYFn: getGroundTerrainY,
-      targetYOffset: 14
+      targetYOffset: 14,
+      worldW: GROUND_WORLD_W
     });
 
     // Ghost recommended turret elevation guide line from tank cannon
@@ -432,9 +435,10 @@ export function renderGroundWorld(dt) {
     skyCtx.fillRect(Math.round(cl.x + cl.w * 0.18), cl.y - 14, Math.round(cl.w * 0.62), 16);
   }
 
-  // 4. Rough Multi-Layered Ground Terrain Polygon
+  // 4. Rough Multi-Layered Ground Terrain Polygon (supports up to 30km GROUND_WORLD_W!)
+  const maxTerrainX = (state.selectedMode === 'ground_artillery' || state.artilleryEnabled) ? GROUND_WORLD_W : WORLD_W;
   const startX = Math.max(0, Math.floor(viewX / 8) * 8 - 16);
-  const endX = Math.min(WORLD_W, Math.ceil((viewX + screenW) / 8) * 8 + 16);
+  const endX = Math.min(maxTerrainX, Math.ceil((viewX + screenW) / 8) * 8 + 16);
 
   skyCtx.fillStyle = '#3b2f26';
   skyCtx.beginPath();
@@ -880,6 +884,21 @@ export function updateTankHUD(dt) {
     leftEl.textContent = `BLUE: ${state.match.blueScore}/12`;
     modeEl.textContent = '4v4 TANKS';
     rightEl.textContent = `RED: ${state.match.redScore}/12`;
+  } else if (state.selectedMode === 'ground_convoy_defend') {
+    const trucksLeft = state.groundTargets.filter((g) => g.team === 'blue' && g.alive).length;
+    leftEl.textContent = `RAIDERS: ${state.match.blueScore}`;
+    modeEl.textContent = `AA ESCORT W${state.match.wave}`;
+    rightEl.textContent = `CONVOY: ${trucksLeft}/5`;
+  } else if (state.selectedMode === 'ground_killstreak') {
+    const ks = state.killstreak;
+    const ready = ks.heliUnlocked ? '3:HELI' : (ks.a10Unlocked ? '2:A-10' : (ks.bomberUnlocked ? '1:BOMB' : `STRK ${ks.kills}/10`));
+    leftEl.textContent = `BLUE: ${state.match.blueScore}/30`;
+    modeEl.textContent = `8v8 • ${ready}`;
+    rightEl.textContent = `RED: ${state.match.redScore}/30`;
+  } else if (state.selectedMode === 'ground_artillery') {
+    leftEl.textContent = `KILLS: ${state.match.blueScore}`;
+    modeEl.textContent = 'ARTILLERY >20KM';
+    rightEl.textContent = 'REAPER [U]';
   } else if (state.selectedMode === 'ground_ffa') {
     leftEl.textContent = `YOU: ${state.match.blueScore}`;
     modeEl.textContent = 'TANK FFA • ∞';
