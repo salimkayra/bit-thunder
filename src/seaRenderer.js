@@ -24,6 +24,7 @@ import {
   renderDynamicWorldLighting,
   renderScreenPostFX
 } from './graphics.js';
+import { drawShipModel, drawPlaneModel } from './models.js';
 
 export function updateSeaCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -510,27 +511,8 @@ export function renderSeaWorld(dt) {
     if (pSubSubmerged && !s.isPlayer && Math.hypot(s.x - state.playerShip.x, s.y - state.playerShip.y) > subVisualRangePx) {
       continue;
     }
-    const spriteKey = s.isDrone ? 'drone' : (s.paletteKey || (SHIP_SPRITE_CACHE[s.def.id][s.team] ? s.team : 'red'));
-    const sprite = SHIP_SPRITE_CACHE[s.def.id][spriteKey];
-
-    // Main Heavy Explosive Cannon Turret Barrel (surface warships only)
-    if (!s.isSubmarine) {
-      const turretX = s.x + s.facing * (s.hullW * 0.28);
-      const turretY = s.y - s.hullH * 0.62;
-      skyCtx.strokeStyle = s.isOverpowered ? '#38bdf8' : '#cbd5e1';
-      skyCtx.lineWidth = s.def.shellBurst >= 3 || s.isOverpowered ? 5 : 3.5;
-      skyCtx.beginPath();
-      skyCtx.moveTo(Math.round(turretX), Math.round(turretY));
-      skyCtx.lineTo(Math.round(turretX + Math.cos(s.aimAngle) * 24), Math.round(turretY + Math.sin(s.aimAngle) * 24));
-      skyCtx.stroke();
-    }
-
-    // Draw crisp scaled pixel warship / submarine sprite
-    skyCtx.save();
-    skyCtx.translate(Math.round(s.x), Math.round(s.y - s.hullH * 0.36));
-    skyCtx.scale(s.facing, 1);
-    skyCtx.drawImage(sprite, -Math.round(s.hullW * 0.5), -Math.round(s.hullH * 0.5), s.hullW, s.hullH);
-    skyCtx.restore();
+    // Draw Warship / Submarine (CLASSIC Pixel -> HIGH Shaded -> ULTRA Realistic Naval Engineering!)
+    drawShipModel(skyCtx, s, { timeSec: state.match.timeSec });
 
     // Waterline hull foam (when on surface)
     if (!s.isSubmerged) {
@@ -685,42 +667,11 @@ export function renderSeaWorld(dt) {
     skyCtx.fillRect(px - stride, py - 2, 3, 4);
   }
 
-  // 16. Carrier Bomber Aircraft (Bomber Mode)
+  // 16. Carrier Bomber / Seaplane / Stealth Sea Hawk Aircraft (3-Tier Realism!)
   for (const p of state.planes) {
     if (!p.alive) continue;
-    const spriteKey = p.paletteKey || (SPRITE_CACHE[p.def.id] && SPRITE_CACHE[p.def.id][p.team] ? p.team : 'blue');
-    const sprite = SPRITE_CACHE[p.def.id][spriteKey];
-
-    skyCtx.save();
-    skyCtx.translate(Math.round(p.x), Math.round(p.y));
-    skyCtx.rotate(p.angle);
-    skyCtx.scale(1, p.upright);
-
-    if (p.throttle > 95 && !p.abandoned) {
-      const flLen = p.throttle > 100 ? 18 + Math.floor(Math.random() * 10) : 9;
-      skyCtx.fillStyle = p.throttle > 100 ? '#f97316' : '#facc15';
-      skyCtx.fillRect(-36 - flLen + 6, -4, flLen, 8);
-    }
-    if (p.onGround || (p.y > CARRIER_BLUE.deckY - 95 && Math.abs(p.x - CARRIER_BLUE.x) < 420)) {
-      skyCtx.fillStyle = '#cbd5e1';
-      skyCtx.fillRect(-12, 8, 3, 6);
-      skyCtx.fillRect(10, 8, 3, 6);
-      skyCtx.fillStyle = '#0f172a';
-      skyCtx.fillRect(-13, 12, 5, 4);
-      skyCtx.fillRect(9, 12, 5, 4);
-    }
-    const w = sprite.width * 3;
-    const h = sprite.height * 3;
-    if (p.stealthActive) {
-      skyCtx.globalAlpha = 0.68;
-      skyCtx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
-      skyCtx.lineWidth = 2;
-      skyCtx.setLineDash([4, 3]);
-      skyCtx.strokeRect(-Math.round(w * 0.5), -Math.round(h * 0.56), w + 4, h + 4);
-      skyCtx.setLineDash([]);
-    }
-    skyCtx.drawImage(sprite, -Math.round(w * 0.46), -Math.round(h * 0.52), w, h);
-    skyCtx.restore();
+    const showGear = p.onGround || (p.y > CARRIER_BLUE.deckY - 95 && Math.abs(p.x - CARRIER_BLUE.x) < 420);
+    drawPlaneModel(skyCtx, p, { showGear, timeSec: state.match.timeSec });
     if (p.stealthActive && p.isPlayer) {
       skyCtx.font = 'bold 10px "JetBrains Mono", monospace';
       skyCtx.fillStyle = '#22d3ee';

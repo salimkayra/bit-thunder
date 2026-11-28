@@ -19,6 +19,7 @@ import {
   renderDynamicWorldLighting,
   renderScreenPostFX
 } from './graphics.js';
+import { drawHeliModel, drawTankModel } from './models.js';
 
 const HELI_FFA_PALETTES = ['red', 'emerald', 'purple', 'gold', 'cyan', 'drone'];
 
@@ -847,27 +848,7 @@ export function maintainHeliSpawns(dt) {
 export function renderHelicopters(skyCtx) {
   for (const h of state.helicopters) {
     if (!h.alive) continue;
-    const spriteKey = h.isDrone ? 'drone' : (h.paletteKey || (HELI_SPRITE_CACHE[h.def.id] && HELI_SPRITE_CACHE[h.def.id][h.team] ? h.team : 'red'));
-    const sprite = HELI_SPRITE_CACHE[h.def.id] && HELI_SPRITE_CACHE[h.def.id][spriteKey];
-
-    skyCtx.save();
-    skyCtx.translate(Math.round(h.x), Math.round(h.y));
-    skyCtx.rotate(h.tilt);
-    skyCtx.scale(h.facing, 1);
-
-    // Animated spinning main rotor blade blur!
-    const mainSpan = Math.round(32 + Math.abs(Math.cos(h.rotorPhase)) * 34);
-    skyCtx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-    skyCtx.fillRect(-mainSpan, -Math.round(h.hullH * 0.52) - 4, mainSpan * 2, 3);
-    // Spinning tail rotor
-    const tailR = Math.round(5 + Math.abs(Math.sin(h.rotorPhase * 1.6)) * 5);
-    skyCtx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-    skyCtx.fillRect(-Math.round(h.hullW * 0.45), -tailR - 2, 2, tailR * 2);
-
-    if (sprite) {
-      skyCtx.drawImage(sprite, -Math.round(h.hullW * 0.5), -Math.round(h.hullH * 0.5), h.hullW, h.hullH);
-    }
-    skyCtx.restore();
+    drawHeliModel(skyCtx, h, { timeSec: state.match.timeSec });
 
     if (state.gameState === 'PLAYING' && Math.abs(h.x - state.cam.x) * PX_TO_M < 3800) {
       const hpFrac = clamp(h.hp / h.hpMax, 0, 1);
@@ -949,13 +930,10 @@ export function renderHeliWorld(dt) {
     timeSec: state.match.timeSec
   });
 
-  // Enemy ground tanks & AA targets (for Heli Ground Strike & Academy!)
+  // Enemy ground tanks & AA targets (for Heli Ground Strike & Academy — 3-Tier Armor Models!)
   for (const t of state.tanks) {
     if (!t.alive) continue;
-    skyCtx.fillStyle = t.team === 'blue' ? '#38bdf8' : '#e11d48';
-    skyCtx.fillRect(Math.round(t.x - 30), Math.round(t.y - 24), 60, 22);
-    skyCtx.fillStyle = '#1e293b';
-    skyCtx.fillRect(Math.round(t.x - 32), Math.round(t.y - 8), 64, 8);
+    drawTankModel(skyCtx, t, { timeSec: state.match.timeSec });
   }
   for (const gt of state.groundTargets) {
     if (!gt.alive) continue;

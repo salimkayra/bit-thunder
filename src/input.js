@@ -493,6 +493,7 @@ export function handleKeyDown(e) {
   }
   if (code === 'KeyP') {
     const cfg = setGraphicsQuality(null, true);
+    if (state.gameState === 'MENU') renderPlaneCards();
     audio.beep(cfg.tier === 3 ? 1040 : (cfg.tier === 2 ? 780 : 520), 0.06, 0.04, 'triangle');
     return;
   }
@@ -683,6 +684,7 @@ export function bindInputs() {
   const cycleGfx = () => {
     audio.init();
     const cfg = setGraphicsQuality(null, true);
+    if (state.gameState === 'MENU') renderPlaneCards();
     audio.beep(cfg.tier === 3 ? 1040 : (cfg.tier === 2 ? 780 : 520), 0.06, 0.04, 'triangle');
   };
   const btnMenuGfx = document.getElementById('btn-menu-graphics');

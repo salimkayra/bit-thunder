@@ -268,6 +268,10 @@ export function applyGraphicsCanvasStyle() {
     state.skyCtx.webkitImageSmoothingEnabled = Boolean(cfg.smoothCanvas);
   }
   if (typeof document !== 'undefined') {
+    if (document.body && document.body.classList) {
+      document.body.classList.remove('gfx-tier-1', 'gfx-tier-2', 'gfx-tier-3');
+      document.body.classList.add(`gfx-tier-${cfg.tier}`);
+    }
     const menuBtn = document.getElementById('btn-menu-graphics');
     const menuLbl = document.getElementById('menu-gfx-label');
     const hudBtn = document.getElementById('btn-hud-graphics');

@@ -15,6 +15,7 @@ import {
   renderDynamicWorldLighting,
   renderScreenPostFX
 } from './graphics.js';
+import { drawPlaneModel } from './models.js';
 
 export function updateCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -463,39 +464,12 @@ export function renderWorld(dt) {
     skyCtx.fillRect(px - stride, py - 2, 3, 4);
   }
 
-  // Pixel Fighter Aircraft
+  // Fighter Aircraft (CLASSIC Pixel -> HIGH Shaded -> ULTRA Photorealistic Jet!)
   for (const p of state.planes) {
     if (!p.alive) continue;
-    const spriteKey = p.isDrone ? 'drone' : (p.paletteKey || (SPRITE_CACHE[p.def.id][p.team] ? p.team : 'red'));
-    const sprite = SPRITE_CACHE[p.def.id][spriteKey];
-
-    skyCtx.save();
-    skyCtx.translate(Math.round(p.x), Math.round(p.y));
-    skyCtx.rotate(p.angle);
-    skyCtx.scale(1, p.upright);
-
-    if (p.throttle > 95 && !p.abandoned) {
-      const flLen = p.throttle > 100 ? (p.isOverpowered ? 28 + Math.floor(Math.random() * 12) : 18 + Math.floor(Math.random() * 10)) : 9;
-      skyCtx.fillStyle = p.isOverpowered ? '#06b6d4' : (p.throttle > 100 ? '#f97316' : '#facc15');
-      skyCtx.fillRect(-36 - flLen + 6, -4, flLen, 8);
-      skyCtx.fillStyle = '#fef08a';
-      skyCtx.fillRect(-36 - Math.floor(flLen * 0.55) + 6, -2, Math.floor(flLen * 0.55), 4);
-    }
-
     const pBase = BASES[p.team] || (p.x < WORLD_W / 2 ? BASES.blue : BASES.red);
-    if (p.onGround || (p.y > pBase.y - 95 && Math.abs(p.x - (pBase.x1 + pBase.x2) * 0.5) < 520)) {
-      skyCtx.fillStyle = '#cbd5e1';
-      skyCtx.fillRect(-12, 8, 3, 6);
-      skyCtx.fillRect(10, 8, 3, 6);
-      skyCtx.fillStyle = '#0f172a';
-      skyCtx.fillRect(-13, 12, 5, 4);
-      skyCtx.fillRect(9, 12, 5, 4);
-    }
-
-    const w = sprite.width * 3;
-    const h = sprite.height * 3;
-    skyCtx.drawImage(sprite, -Math.round(w * 0.46), -Math.round(h * 0.52), w, h);
-    skyCtx.restore();
+    const showGear = p.onGround || (p.y > pBase.y - 95 && Math.abs(p.x - (pBase.x1 + pBase.x2) * 0.5) < 520);
+    drawPlaneModel(skyCtx, p, { showGear, timeSec: state.match.timeSec });
 
     if (state.gameState === 'PLAYING' && !p.isPlayer && !p.abandoned) {
       const distM = Math.hypot(p.x - cam.x, p.y - cam.y) * PX_TO_M;

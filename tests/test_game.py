@@ -364,13 +364,13 @@ function makeCtx2d() {{
     textAlign: 'left',
     textBaseline: 'alphabetic',
     save() {{}}, restore() {{}}, translate() {{}}, rotate() {{}}, scale() {{}}, setTransform() {{}},
-    beginPath() {{}}, closePath() {{}}, moveTo() {{}}, lineTo() {{}}, arc() {{ this.calls.push(['arc']); }}, ellipse() {{ this.calls.push(['ellipse']); }},
-    fill() {{ this.calls.push(['fill']); }}, stroke() {{}}, fillRect(x, y, w, h) {{ this.calls.push(['fillRect', this.fillStyle, x, y, w, h]); }}, strokeRect() {{}}, clearRect() {{}},
+    beginPath() {{}}, closePath() {{}}, moveTo() {{}}, lineTo() {{}}, quadraticCurveTo() {{}}, arc() {{ this.calls.push(['arc']); }}, ellipse() {{ this.calls.push(['ellipse']); }},
+    fill() {{ this.calls.push(['fill']); }}, stroke() {{ this.calls.push(['stroke']); }}, fillRect(x, y, w, h) {{ this.calls.push(['fillRect', this.fillStyle, x, y, w, h]); }}, strokeRect() {{}}, clearRect() {{}},
     fillText(txt, x, y) {{ this.calls.push(['fillText', txt, x, y]); }},
     rect() {{}},
-    drawImage() {{}},
+    drawImage() {{ this.calls.push(['drawImage']); }},
     setLineDash(dash) {{ this.calls.push(['setLineDash', dash]); }},
-    createLinearGradient() {{ return {{ addColorStop() {{}} }}; }},
+    createLinearGradient() {{ this.calls.push(['linearGrad']); return {{ addColorStop() {{}} }}; }},
     createRadialGradient() {{ this.calls.push(['radialGrad']); return {{ addColorStop() {{}} }}; }},
   }};
 }}
@@ -3088,6 +3088,84 @@ console.log(JSON.stringify({
         self.assertGreater(result["seaMetrics"]["ULTRA"]["radialGrads"], result["seaMetrics"]["HIGH"]["radialGrads"])
         self.assertEqual(result["renderedTheaters"], ["AIR", "SEA", "GROUND", "HELI", "COMBINED"])
         self.assertEqual(result["activeCfgId"], "ULTRA")
+
+    def test_progressive_vehicle_model_realism_across_graphics_tiers(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, setGraphicsQuality } = await mod('src/state.js');
+const { initGame } = await mod('src/main.js');
+const { createPlane, A10_WARTHOG_DEF, SEAPLANE_DEF, SEAHAWK_PLANE_DEF } = await mod('src/entities.js');
+const { createShip } = await mod('src/seaEntities.js');
+const { createTank } = await mod('src/groundEntities.js');
+const { createHelicopter } = await mod('src/helicopters.js');
+const { drawPlaneModel, drawShipModel, drawTankModel, drawHeliModel, drawPreviewModel } = await mod('src/models.js');
+
+initGame();
+const ctx = state.skyCtx;
+
+function measure(fn) {
+  ctx.calls.length = 0;
+  fn();
+  return {
+    total: ctx.calls.length,
+    drawImages: ctx.calls.filter((c) => c[0] === 'drawImage').length,
+    linearGrads: ctx.calls.filter((c) => c[0] === 'linearGrad').length,
+    fills: ctx.calls.filter((c) => c[0] === 'fill').length,
+    strokes: ctx.calls.filter((c) => c[0] === 'stroke').length,
+  };
+}
+
+const plane = createPlane({ defId: 'tomcat', team: 'blue', isPlayer: true, x: 2000, y: 2000, airborne: true });
+plane.throttle = 110;
+const a10 = { def: A10_WARTHOG_DEF, team: 'blue', x: 2000, y: 2000, angle: 0, upright: 1, throttle: 105, id: 99 };
+const seaplane = { def: SEAPLANE_DEF, team: 'blue', x: 2000, y: 2000, angle: 0, upright: 1, throttle: 95, id: 100 };
+const seahawk = { def: SEAHAWK_PLANE_DEF, team: 'blue', x: 2000, y: 2000, angle: 0, upright: 1, throttle: 110, stealthActive: true, id: 101 };
+const ship = createShip({ defId: 'arleigh', team: 'blue', x: 3000 });
+ship.vx = 45;
+const sub = createShip({ defId: 'ohio', team: 'blue', x: 3200 });
+const tank = createTank({ defId: 'abrams', team: 'blue', x: 3400 });
+const himars = createTank({ defId: 'himars', team: 'blue', x: 3600 });
+const heli = createHelicopter({ defId: 'apache', team: 'blue', x: 3800, y: 2600 });
+const ka52 = createHelicopter({ defId: 'ka52', team: 'red', x: 4000, y: 2600 });
+
+const tiers = ['CLASSIC', 'HIGH', 'ULTRA'];
+const report = {};
+for (const q of tiers) {
+  setGraphicsQuality(q);
+  report[q] = {
+    plane: measure(() => drawPlaneModel(ctx, plane, { showGear: true, timeSec: 1.0 })),
+    specialPlanes: measure(() => {
+      drawPlaneModel(ctx, a10, { timeSec: 1.0 });
+      drawPlaneModel(ctx, seaplane, { timeSec: 1.0 });
+      drawPlaneModel(ctx, seahawk, { timeSec: 1.0 });
+    }),
+    ship: measure(() => drawShipModel(ctx, ship, { timeSec: 1.0 })),
+    sub: measure(() => drawShipModel(ctx, sub, { timeSec: 1.0 })),
+    tank: measure(() => drawTankModel(ctx, tank, { timeSec: 1.0 })),
+    himars: measure(() => drawTankModel(ctx, himars, { timeSec: 1.0 })),
+    heli: measure(() => drawHeliModel(ctx, heli, { timeSec: 1.0 })),
+    ka52: measure(() => drawHeliModel(ctx, ka52, { timeSec: 1.0 })),
+    preview: measure(() => drawPreviewModel(ctx, 88, 36, 'ground', himars.def)),
+  };
+}
+
+console.log(JSON.stringify(report));
+"""
+        )
+        # Tier 1 CLASSIC uses crisp pixel sprites (drawImage > 0, zero linear gradients)
+        for kind in ("plane", "ship", "sub", "tank", "himars", "heli", "preview"):
+            self.assertGreater(result["CLASSIC"][kind]["drawImages"], 0, msg=f"CLASSIC {kind} should use pixel sprite")
+            self.assertEqual(result["CLASSIC"][kind]["linearGrads"], 0, msg=f"CLASSIC {kind} should not use shaded gradients")
+
+        # Tier 2 HIGH switches to smooth shaded multi-part vector models (linearGrads > 0, drawImages == 0)
+        for kind in ("plane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52", "preview"):
+            self.assertGreater(result["HIGH"][kind]["linearGrads"], 0, msg=f"HIGH {kind} should use metallic shading")
+            self.assertEqual(result["HIGH"][kind]["drawImages"], 0, msg=f"HIGH {kind} should render upgraded vector model")
+            self.assertGreater(result["HIGH"][kind]["total"], result["CLASSIC"][kind]["total"], msg=f"HIGH {kind} more detailed than CLASSIC")
+
+        # Tier 3 ULTRA adds even richer geometry/optics/details over HIGH on every major vehicle class!
+        for kind in ("plane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52"):
+            self.assertGreater(result["ULTRA"][kind]["total"], result["HIGH"][kind]["total"], msg=f"ULTRA {kind} should be more detailed than HIGH")
 
 
 if __name__ == "__main__":

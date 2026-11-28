@@ -34,6 +34,7 @@ import {
   renderDynamicWorldLighting,
   renderScreenPostFX
 } from './graphics.js';
+import { drawTankModel, drawPlaneModel } from './models.js';
 
 export function updateGroundCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -497,25 +498,7 @@ export function renderGroundWorld(dt) {
   // 8. Pixel Tanks Tilted Along Rough Terrain Slope
   for (const t of state.tanks) {
     if (!t.alive) continue;
-    const spriteKey = t.isDrone ? 'drone' : (t.paletteKey || (TANK_SPRITE_CACHE[t.def.id][t.team] ? t.team : 'red'));
-    const sprite = TANK_SPRITE_CACHE[t.def.id][spriteKey];
-
-    // Articulated Tank Cannon Barrel
-    const turretX = t.x + t.facing * 10;
-    const turretY = t.y - 24;
-    skyCtx.strokeStyle = t.isOverpowered ? '#38bdf8' : '#cbd5e1';
-    skyCtx.lineWidth = t.isOverpowered ? 5 : 3.5;
-    skyCtx.beginPath();
-    skyCtx.moveTo(Math.round(turretX), Math.round(turretY));
-    skyCtx.lineTo(Math.round(turretX + Math.cos(t.aimAngle) * 26), Math.round(turretY + Math.sin(t.aimAngle) * 26));
-    skyCtx.stroke();
-
-    skyCtx.save();
-    skyCtx.translate(Math.round(t.x), Math.round(t.y - t.hullH * 0.44));
-    skyCtx.rotate(t.slope || 0);
-    skyCtx.scale(t.facing, 1);
-    skyCtx.drawImage(sprite, -Math.round(t.hullW * 0.5), -Math.round(t.hullH * 0.5), t.hullW, t.hullH);
-    skyCtx.restore();
+    drawTankModel(skyCtx, t, { timeSec: state.match.timeSec });
 
     if (state.gameState === 'PLAYING' && Math.abs(t.x - cam.x) * PX_TO_M < 3600) {
       const hpFrac = clamp(t.hp / t.hpMax, 0, 1);
@@ -659,25 +642,11 @@ export function renderGroundWorld(dt) {
     skyCtx.fillRect(px - stride, py - 2, 3, 4);
   }
 
-  // 13. Aircraft (Ground Strike Bomber + Enemy Convoy Escorts)
+  // 13. Aircraft (Ground Strike Bomber, A-10 Warthog & Convoy Escorts — 3-Tier Realism!)
   for (const p of state.planes) {
     if (!p.alive) continue;
-    const spriteKey = p.paletteKey || (SPRITE_CACHE[p.def.id] && SPRITE_CACHE[p.def.id][p.team] ? p.team : 'red');
-    const sprite = SPRITE_CACHE[p.def.id][spriteKey];
-
-    skyCtx.save();
-    skyCtx.translate(Math.round(p.x), Math.round(p.y));
-    skyCtx.rotate(p.angle);
-    skyCtx.scale(1, p.upright);
-    if (p.throttle > 95 && !p.abandoned) {
-      const flLen = p.throttle > 100 ? 18 + Math.floor(Math.random() * 10) : 9;
-      skyCtx.fillStyle = p.throttle > 100 ? '#f97316' : '#facc15';
-      skyCtx.fillRect(-36 - flLen + 6, -4, flLen, 8);
-    }
-    const w = sprite.width * 3;
-    const h = sprite.height * 3;
-    skyCtx.drawImage(sprite, -Math.round(w * 0.46), -Math.round(h * 0.52), w, h);
-    skyCtx.restore();
+    const showGear = p.onGround || (p.y > GROUND_BLUE_BASE.y - 95 && Math.abs(p.x - (GROUND_BLUE_BASE.x1 + GROUND_BLUE_BASE.x2) * 0.5) < 520);
+    drawPlaneModel(skyCtx, p, { showGear, timeSec: state.match.timeSec });
   }
 
   // 13b. Tactical Drones & Killstreak Attack Helicopters

@@ -25,6 +25,7 @@ import {
   renderDynamicWorldLighting,
   renderScreenPostFX
 } from './graphics.js';
+import { drawPlaneModel, drawShipModel, drawTankModel } from './models.js';
 
 export const COMBINED_COAST_X = 11800;
 export const COMBINED_WORLD_W = 20000;
@@ -465,42 +466,22 @@ export function renderCombinedWorld(dt) {
     timeSec: state.match.timeSec
   });
 
-  // Ships & Submarines
+  // Ships & Submarines (3-Tier Realism)
   for (const s of state.ships) {
     if (!s.alive) continue;
-    const key = s.isDrone ? 'drone' : (s.paletteKey || (SHIP_SPRITE_CACHE[s.def.id][s.team] ? s.team : 'red'));
-    const sp = SHIP_SPRITE_CACHE[s.def.id] && SHIP_SPRITE_CACHE[s.def.id][key];
-    skyCtx.save();
-    skyCtx.translate(Math.round(s.x), Math.round(s.y - s.hullH * 0.36));
-    skyCtx.scale(s.facing, 1);
-    if (sp) skyCtx.drawImage(sp, -Math.round(s.hullW * 0.5), -Math.round(s.hullH * 0.5), s.hullW, s.hullH);
-    skyCtx.restore();
+    drawShipModel(skyCtx, s, { timeSec: state.match.timeSec });
   }
 
-  // Tanks, AA & Artillery
+  // Tanks, AA, Artillery & HIMARS (3-Tier Realism)
   for (const t of state.tanks) {
     if (!t.alive) continue;
-    const key = t.isDrone ? 'drone' : (t.paletteKey || (TANK_SPRITE_CACHE[t.def.id][t.team] ? t.team : 'red'));
-    const sp = TANK_SPRITE_CACHE[t.def.id] && TANK_SPRITE_CACHE[t.def.id][key];
-    skyCtx.save();
-    skyCtx.translate(Math.round(t.x), Math.round(t.y - t.hullH * 0.44));
-    skyCtx.rotate(t.slope || 0);
-    skyCtx.scale(t.facing, 1);
-    if (sp) skyCtx.drawImage(sp, -Math.round(t.hullW * 0.5), -Math.round(t.hullH * 0.5), t.hullW, t.hullH);
-    skyCtx.restore();
+    drawTankModel(skyCtx, t, { timeSec: state.match.timeSec });
   }
 
-  // Aircraft
+  // Aircraft (3-Tier Realism)
   for (const p of state.planes) {
     if (!p.alive) continue;
-    const key = p.paletteKey || (SPRITE_CACHE[p.def.id] && SPRITE_CACHE[p.def.id][p.team] ? p.team : 'red');
-    const sp = SPRITE_CACHE[p.def.id] && SPRITE_CACHE[p.def.id][key];
-    skyCtx.save();
-    skyCtx.translate(Math.round(p.x), Math.round(p.y));
-    skyCtx.rotate(p.angle);
-    skyCtx.scale(1, p.upright);
-    if (sp) skyCtx.drawImage(sp, -Math.round(sp.width * 1.4), -Math.round(sp.height * 1.5), sp.width * 3, sp.height * 3);
-    skyCtx.restore();
+    drawPlaneModel(skyCtx, p, { showGear: p.onGround, timeSec: state.match.timeSec });
   }
 
   // Helicopters & Drones

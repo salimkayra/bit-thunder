@@ -12,6 +12,7 @@ import { renderShipRadarAndRWR, updateShipHUD } from './seaRenderer.js';
 import { isGroundStrikeMode } from './groundCombat.js';
 import { renderTankRadarAndRWR, updateTankHUD } from './groundRenderer.js';
 import { renderHeliRadarAndRWR, updateHeliHUD } from './helicopters.js';
+import { drawPreviewModel } from './models.js';
 
 export const AIR_MODES = [
   { id: 'dogfight', title: '4v4 SQUADRON', color: 'text-amber-300', desc: 'Blue Barn vs Red Barn ticket battle with AI wingmen.' },
@@ -337,15 +338,12 @@ export function renderPlaneCards() {
     `;
 
     const previewCanvas = document.createElement('canvas');
-    previewCanvas.width = isSeaShips ? 88 : (isGroundTanks ? 78 : 72);
-    previewCanvas.height = isSeaShips ? 34 : (isGroundTanks ? 32 : 30);
+    previewCanvas.width = isSeaShips ? 96 : (isGroundTanks ? 86 : 80);
+    previewCanvas.height = isSeaShips ? 38 : (isGroundTanks ? 36 : 34);
     previewCanvas.className = 'shrink-0';
     const pctx = previewCanvas.getContext('2d');
-    disableCanvasSmoothing(pctx);
-    const cache = isHelis ? HELI_SPRITE_CACHE : (isSeaShips ? SHIP_SPRITE_CACHE : (isGroundTanks ? TANK_SPRITE_CACHE : SPRITE_CACHE));
-    if (cache[def.id] && cache[def.id].blue) {
-      pctx.drawImage(cache[def.id].blue, 0, 0, previewCanvas.width, previewCanvas.height);
-    }
+    const previewCat = isHelis ? 'heli' : (isSeaShips ? 'sea' : (isGroundTanks ? 'ground' : 'plane'));
+    drawPreviewModel(pctx, previewCanvas.width, previewCanvas.height, previewCat, def);
 
     topRow.appendChild(titleBox);
     topRow.appendChild(previewCanvas);
