@@ -105,6 +105,18 @@ export function renderModeGrid() {
   });
 }
 
+export function syncMobileControlsUI() {
+  if (typeof document === 'undefined') return;
+  const active = Boolean(state.isTouchDevice || state.mobileControlsForced);
+  const lbl = document.getElementById('menu-mobile-label');
+  if (lbl) lbl.textContent = state.mobileControlsForced ? 'ON' : (state.isTouchDevice ? 'AUTO:ON' : 'AUTO');
+  const touchUi = document.getElementById('touch-ui');
+  if (touchUi && state.gameState === 'PLAYING') {
+    if (active) touchUi.classList.remove('hidden');
+    else touchUi.classList.add('hidden');
+  }
+}
+
 export function updateMenuTextForTheater() {
   const theaterNote = document.getElementById('menu-theater-subtitle');
   const bgNote = document.getElementById('menu-bg-note');
@@ -112,19 +124,94 @@ export function updateMenuTextForTheater() {
   const tipEl = document.getElementById('menu-footer-tip');
   const keyStrip = document.getElementById('menu-key-strip');
   const launchBtn = document.getElementById('btn-launch');
+  const logoBadge = document.getElementById('theater-logo-badge');
 
   const btnAir = document.getElementById('btn-theater-air');
   const btnSea = document.getElementById('btn-theater-sea');
   const btnGround = document.getElementById('btn-theater-ground');
+  const btnHeli = document.getElementById('btn-theater-heli');
+  const btnCombined = document.getElementById('btn-theater-combined');
+
   if (btnAir && btnSea) {
-    btnAir.className = `btn-retro text-xs font-pixel px-3 py-2 rounded ${state.theater === 'AIR' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
-    btnSea.className = `btn-retro text-xs font-pixel px-3 py-2 rounded ${state.theater === 'SEA' ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
-    if (btnGround) {
-      btnGround.className = `btn-retro text-xs font-pixel px-3 py-2 rounded ${state.theater === 'GROUND' ? 'bg-lime-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+    btnAir.className = `btn-retro text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1 ${state.theater === 'AIR' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+    btnSea.className = `btn-retro text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1 ${state.theater === 'SEA' ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+    if (btnGround) btnGround.className = `btn-retro text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1.5 ${state.theater === 'GROUND' ? 'bg-lime-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+    if (btnHeli) btnHeli.className = `btn-retro text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1.5 ${state.theater === 'HELI' ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+    if (btnCombined) btnCombined.className = `btn-retro text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1 ${state.theater === 'COMBINED' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+  }
+
+  // Bespoke pixel-art Theater Logo Badge (Ground Shield/Tank Logo & Helicopter Gunship Logo!)
+  if (logoBadge) {
+    if (state.theater === 'GROUND') {
+      logoBadge.className = 'w-11 h-11 bg-lime-400 border-2 border-white flex items-center justify-center shadow shrink-0';
+      logoBadge.innerHTML = `<svg width="32" height="26" viewBox="0 0 24 20" aria-label="Ground Mode Logo"><rect x="7" y="2" width="8" height="5" fill="#0f172a"/><rect x="15" y="3" width="8" height="3" fill="#b45309"/><rect x="3" y="7" width="16" height="5" fill="#1e293b"/><rect x="1" y="12" width="20" height="6" rx="2" fill="#0f172a"/><rect x="4" y="14" width="3" height="2" fill="#facc15"/><rect x="9" y="14" width="3" height="2" fill="#facc15"/><rect x="14" y="14" width="3" height="2" fill="#facc15"/></svg>`;
+    } else if (state.theater === 'HELI') {
+      logoBadge.className = 'w-11 h-11 bg-emerald-400 border-2 border-white flex items-center justify-center shadow shrink-0';
+      logoBadge.innerHTML = `<svg width="34" height="26" viewBox="0 0 26 20" aria-label="Helicopter Mode Logo"><rect x="2" y="2" width="22" height="2" fill="#0f172a"/><rect x="12" y="4" width="2" height="3" fill="#0f172a"/><rect x="1" y="7" width="4" height="5" fill="#0f172a"/><rect x="4" y="8" width="6" height="3" fill="#1e293b"/><rect x="9" y="6" width="12" height="7" fill="#0f172a"/><rect x="15" y="7" width="5" height="3" fill="#38bdf8"/><rect x="9" y="15" width="12" height="2" fill="#0f172a"/><rect x="11" y="13" width="2" height="2" fill="#0f172a"/><rect x="17" y="13" width="2" height="2" fill="#0f172a"/></svg>`;
+    } else if (state.theater === 'SEA') {
+      logoBadge.className = 'w-11 h-11 bg-cyan-400 border-2 border-white flex items-center justify-center shadow shrink-0';
+      logoBadge.innerHTML = '<span class="font-pixel text-slate-950 text-base">⚓</span>';
+    } else if (state.theater === 'COMBINED') {
+      logoBadge.className = 'w-11 h-11 bg-purple-400 border-2 border-white flex items-center justify-center shadow shrink-0';
+      logoBadge.innerHTML = '<span class="font-pixel text-slate-950 text-base">🌐</span>';
+    } else {
+      logoBadge.className = 'w-11 h-11 bg-amber-400 border-2 border-white flex items-center justify-center shadow shrink-0';
+      logoBadge.innerHTML = '<span class="font-pixel text-slate-950 text-sm">BT</span>';
     }
   }
 
-  if (state.theater === 'HELI') {
+  // Artillery & Submarine toggles + Combined Category Picker visibility
+  const btnArty = document.getElementById('btn-toggle-artillery');
+  const lblArty = document.getElementById('lbl-artillery-toggle');
+  const btnSub = document.getElementById('btn-toggle-submarines');
+  const lblSub = document.getElementById('lbl-submarines-toggle');
+  const catBar = document.getElementById('combined-cat-bar');
+  const btnCatSea = document.getElementById('btn-cat-sea');
+
+  if (btnArty) {
+    if (state.theater === 'GROUND' || state.theater === 'COMBINED') btnArty.classList.remove('hidden');
+    else btnArty.classList.add('hidden');
+    btnArty.className = `${(state.theater === 'GROUND' || state.theater === 'COMBINED') ? '' : 'hidden '}btn-retro text-[10px] font-bold px-2.5 py-1 rounded ${state.artilleryEnabled ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400'}`;
+    if (lblArty) lblArty.textContent = state.artilleryEnabled ? 'ON' : 'OFF';
+  }
+  if (btnSub) {
+    const showSub = state.theater === 'SEA' || (state.theater === 'COMBINED' && state.selectedMode !== 'combined_no_sea');
+    btnSub.className = `${showSub ? '' : 'hidden '}btn-retro text-[10px] font-bold px-2.5 py-1 rounded ${state.submarinesEnabled ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-400'}`;
+    if (lblSub) lblSub.textContent = state.submarinesEnabled ? 'ON' : 'OFF';
+  }
+  if (catBar) {
+    if (state.theater === 'COMBINED') {
+      catBar.classList.remove('hidden');
+      const noSea = state.selectedMode === 'combined_no_sea';
+      if (btnCatSea) {
+        if (noSea) btnCatSea.classList.add('hidden');
+        else btnCatSea.classList.remove('hidden');
+      }
+      if (noSea && state.selectedCombinedCat === 'sea') state.selectedCombinedCat = 'ground';
+      ['plane', 'heli', 'ground', 'sea'].forEach((c) => {
+        const b = document.getElementById(`btn-cat-${c}`);
+        if (b) {
+          const hide = c === 'sea' && noSea;
+          b.className = `${hide ? 'hidden ' : ''}btn-retro text-[10px] font-pixel px-2.5 py-1.5 rounded ${state.selectedCombinedCat === c ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}`;
+        }
+      });
+    } else {
+      catBar.classList.add('hidden');
+    }
+  }
+  syncMobileControlsUI();
+
+  if (state.theater === 'COMBINED') {
+    if (theaterNote) theaterNote.textContent = 'COMBINED ARMS MASHUP • PLANES + HELICOPTERS + TANKS/AA/ARTY + SHIPS/SUBS';
+    if (bgNote) bgNote.textContent = 'Live All-Domain Battle Across Land, Sea & Sky Behind Menu!';
+    if (vehHeading) vehHeading.textContent = `2. PICK ANY VEHICLE (${(state.selectedCombinedCat || 'plane').toUpperCase()} CLASS)`;
+    if (launchBtn) launchBtn.textContent = 'DEPLOY COMBINED! ▶';
+    if (tipEl) tipEl.textContent = 'TIP: Choose ANY plane, helicopter, tank/AA/artillery, or warship/submarine! Try 4v4 (1-per-class), 8v8, FFA, or Air+Heli+Ground Only!';
+    if (keyStrip) {
+      keyStrip.innerHTML = `<div><span class="text-amber-300 font-bold">[↑↓←→ / WASD]</span> Fly / Hover / Drive / Helm &bull; <span class="text-white font-bold">[SPACE]</span> Primary Fire &bull; <span class="text-emerald-300 font-bold">[R/V]</span> Radar Lock/Mode</div>
+        <div><span class="text-orange-300 font-bold">[Q/X]</span> Swap/Fire Missile &bull; <span class="text-cyan-300 font-bold">[U/I]</span> Ship/Tank/MQ-9 Drone &bull; <span class="text-rose-300 font-bold">[T]</span> C-RAM &bull; <span class="text-sky-300 font-bold">[F]</span> Flares</div>`;
+    }
+  } else if (state.theater === 'HELI') {
     if (theaterNote) theaterNote.textContent = 'HELICOPTER GUNSHIPS • HOVER COMBAT, HELLFIRE ATGMs, STINGER IR & GROUND STRIKE';
     if (bgNote) bgNote.textContent = 'Live AI Gunship Squadron Hovering Over Rough Ridges Behind Menu!';
     if (vehHeading) vehHeading.textContent = '2. SELECT ATTACK HELICOPTER (4 GUNSHIPS UNLOCKED)';

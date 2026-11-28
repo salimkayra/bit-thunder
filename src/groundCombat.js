@@ -557,7 +557,7 @@ export function startGroundMission() {
     document.getElementById('gameover-modal').classList.add('hidden');
     document.getElementById('flight-hud').classList.remove('hidden');
     document.getElementById('academy-banner').classList.add('hidden');
-    if (state.isTouchDevice) {
+    if (state.isTouchDevice || state.mobileControlsForced) {
       document.getElementById('touch-ui').classList.remove('hidden');
     }
   }

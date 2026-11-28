@@ -141,3 +141,25 @@ canvas {
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb { background: #64748b; }
+
+/* Responsive Mobile Portrait / Landscape Layout Support */
+@media (max-width: 768px) {
+  .pixel-panel {
+    border-width: 2px;
+  }
+  #flight-hud .crt-bezel {
+    transform-origin: top right;
+  }
+  #rwr-canvas {
+    width: 64px !important;
+    height: 64px !important;
+  }
+  #radar-canvas {
+    max-height: 112px;
+  }
+  #touch-ui button {
+    min-width: 44px;
+    min-height: 40px;
+    touch-action: manipulation;
+  }
+}

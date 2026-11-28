@@ -25,7 +25,7 @@
     <!-- Top Header Bar -->
     <div class="flex flex-wrap items-center justify-between gap-3 pointer-events-auto">
       <div class="pixel-panel px-4 py-2.5 rounded flex items-center gap-3">
-        <div class="w-10 h-10 bg-amber-400 border-2 border-white flex items-center justify-center shadow">
+        <div id="theater-logo-badge" class="w-11 h-11 bg-amber-400 border-2 border-white flex items-center justify-center shadow shrink-0">
           <span class="font-pixel text-slate-950 text-sm">BT</span>
         </div>
         <div>
@@ -38,26 +38,56 @@
         </div>
       </div>
 
-      <!-- Air / Sea Theater Switch + Settings -->
+      <!-- 5-Theater Mode Switch (Air / Sea / Ground / Heli / Combined) + Multiplayer + Settings -->
       <div class="flex flex-wrap items-center gap-2">
-        <div class="pixel-panel p-1 rounded flex items-center gap-1" role="group" aria-label="Theater Mode Switch">
-          <button id="btn-theater-air" class="btn-retro bg-sky-500 text-slate-950 text-xs font-pixel px-3 py-2 rounded" title="Switch to Classic Air Dogfight Theater">
+        <div class="pixel-panel p-1 rounded flex flex-wrap items-center gap-1" role="group" aria-label="Theater Mode Switch">
+          <button id="btn-theater-air" class="btn-retro bg-sky-500 text-slate-950 text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1" title="Air Dogfight &amp; Jet Escort Theater">
             ✈ AIR
           </button>
-          <button id="btn-theater-sea" class="btn-retro bg-slate-800 text-slate-300 text-xs font-pixel px-3 py-2 rounded" title="Switch to Sea Theater (Carrier Bomber &amp; Ship PvP)">
+          <button id="btn-theater-sea" class="btn-retro bg-slate-800 text-slate-300 text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1" title="Sea Theater (Carrier Bomber, Warships &amp; Submarines)">
             ⚓ SEA
           </button>
-          <button id="btn-theater-ground" class="btn-retro bg-slate-800 text-slate-300 text-xs font-pixel px-3 py-2 rounded" title="Switch to Ground Theater (Convoy Strike, Base Bombing &amp; Tank PvP)">
-            🛡 GROUND
+          <button id="btn-theater-ground" class="btn-retro bg-slate-800 text-slate-300 text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1.5" title="Ground Theater (LGB Strikes, Tanks, AA &amp; >20km Artillery)">
+            <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true" class="shrink-0">
+              <rect x="6" y="1" width="6" height="4" fill="currentColor"/>
+              <rect x="12" y="2" width="6" height="2" fill="#facc15"/>
+              <rect x="2" y="5" width="13" height="4" fill="currentColor"/>
+              <rect x="1" y="9" width="15" height="4" rx="1" fill="#0f172a"/>
+              <rect x="3" y="10" width="2" height="2" fill="#94a3b8"/>
+              <rect x="7" y="10" width="2" height="2" fill="#94a3b8"/>
+              <rect x="11" y="10" width="2" height="2" fill="#94a3b8"/>
+            </svg>
+            GROUND
+          </button>
+          <button id="btn-theater-heli" class="btn-retro bg-slate-800 text-slate-300 text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1.5" title="Helicopter Gunship Theater (4 Gunships &amp; 6 Modes)">
+            <svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true" class="shrink-0">
+              <rect x="2" y="1" width="16" height="2" fill="#facc15"/>
+              <rect x="9" y="3" width="2" height="2" fill="currentColor"/>
+              <rect x="1" y="5" width="3" height="3" fill="currentColor"/>
+              <rect x="3" y="6" width="5" height="2" fill="currentColor"/>
+              <rect x="7" y="4" width="9" height="5" fill="currentColor"/>
+              <rect x="12" y="5" width="3" height="2" fill="#38bdf8"/>
+              <rect x="7" y="11" width="9" height="2" fill="#0f172a"/>
+            </svg>
+            HELI
+          </button>
+          <button id="btn-theater-combined" class="btn-retro bg-slate-800 text-slate-300 text-[11px] font-pixel px-2.5 py-2 rounded flex items-center gap-1" title="Combined Arms Mashup (Air + Heli + Ground + Sea)">
+            🌐 COMBINED
           </button>
         </div>
-        <button id="btn-menu-audio" class="btn-retro bg-slate-800 text-emerald-300 text-xs font-bold px-3 py-2 rounded">
+        <button id="btn-menu-multiplayer" class="btn-retro bg-purple-600 text-white text-xs font-pixel px-3 py-2 rounded" title="Open 8-Player Multiplayer Party Lobby (Invite, Custom Teams / FFA, All Modes)">
+          👥 LOBBY
+        </button>
+        <button id="btn-menu-mobile" class="btn-retro bg-slate-800 text-cyan-300 text-xs font-bold px-2.5 py-2 rounded" title="Auto-detect or manually toggle Mobile Touch Controls">
+          📱 <span id="menu-mobile-label">AUTO</span>
+        </button>
+        <button id="btn-menu-audio" class="btn-retro bg-slate-800 text-emerald-300 text-xs font-bold px-2.5 py-2 rounded">
           SFX: <span id="menu-sfx-label">ON</span>
         </button>
-        <button id="btn-menu-mouse" class="btn-retro bg-slate-800 text-sky-300 text-xs font-bold px-3 py-2 rounded" title="Switch between Classic Keyboard and Mouse-Aim">
+        <button id="btn-menu-mouse" class="btn-retro bg-slate-800 text-sky-300 text-xs font-bold px-2.5 py-2 rounded" title="Switch between Classic Keyboard and Mouse-Aim">
           STEER: <span id="menu-steer-label">CLASSIC KB</span>
         </button>
-        <button id="btn-menu-help" class="btn-retro bg-amber-400 text-slate-950 text-xs font-extrabold px-3 py-2 rounded">
+        <button id="btn-menu-help" class="btn-retro bg-amber-400 text-slate-950 text-xs font-extrabold px-2.5 py-2 rounded">
           MANUAL [H]
         </button>
       </div>
@@ -99,11 +129,25 @@
         </div>
       </div>
 
-      <!-- 4 Playable Pixel Fighters / Warships / Carrier Bombers -->
+      <!-- Vehicle Selection + Ground Artillery / Sea Submarine Toggles + Combined Category Tabs -->
       <div class="pixel-panel p-3 rounded">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
           <span id="vehicle-section-heading" class="font-pixel text-[11px] text-sky-300">2. SELECT PIXEL AIRCRAFT (ALL UNLOCKED)</span>
-          <span id="selected-avionics-note" class="text-[11px] text-emerald-300 font-bold"></span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btn-toggle-artillery" class="hidden btn-retro bg-emerald-700 text-white text-[10px] font-bold px-2.5 py-1 rounded" title="Toggle Artillery Vehicles (+MQ-9 Reaper) in Ground &amp; Combined">
+              ARTILLERY: <span id="lbl-artillery-toggle">ON</span>
+            </button>
+            <button id="btn-toggle-submarines" class="hidden btn-retro bg-cyan-700 text-white text-[10px] font-bold px-2.5 py-1 rounded" title="Toggle Submarines (+2km Deep Sea Radar) in Sea &amp; Combined">
+              SUBMARINES: <span id="lbl-submarines-toggle">ON</span>
+            </button>
+            <span id="selected-avionics-note" class="text-[11px] text-emerald-300 font-bold"></span>
+          </div>
+        </div>
+        <div id="combined-cat-bar" class="hidden flex flex-wrap gap-1.5 mb-2">
+          <button id="btn-cat-plane" class="btn-retro bg-sky-500 text-slate-950 text-[10px] font-pixel px-2.5 py-1.5 rounded">✈ PLANES</button>
+          <button id="btn-cat-heli" class="btn-retro bg-slate-800 text-slate-200 text-[10px] font-pixel px-2.5 py-1.5 rounded">🚁 HELIS</button>
+          <button id="btn-cat-ground" class="btn-retro bg-slate-800 text-slate-200 text-[10px] font-pixel px-2.5 py-1.5 rounded">🛡 GROUND</button>
+          <button id="btn-cat-sea" class="btn-retro bg-slate-800 text-slate-200 text-[10px] font-pixel px-2.5 py-1.5 rounded">⚓ SEA</button>
         </div>
         <div id="plane-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <!-- Populated dynamically with crisp pixel sprite previews & stats -->
@@ -246,6 +290,9 @@
 
       <!-- Utility Buttons Row -->
       <div class="flex items-center gap-1.5 pointer-events-auto">
+        <button id="btn-hud-mobile" class="pixel-panel hover:bg-slate-800 text-[10px] text-cyan-300 font-bold px-2 py-1 rounded cursor-pointer" title="Toggle Mobile On-Screen Controls">
+          📱
+        </button>
         <button id="btn-hud-steer" class="pixel-panel hover:bg-slate-800 text-[10px] text-sky-300 font-bold px-2 py-1 rounded cursor-pointer" title="Toggle Classic Keyboard vs Mouse-Aim [M]">
           KB [M]
         </button>
@@ -296,30 +343,33 @@
       <span><b class="text-amber-300">C</b> EJECT</span>
     </div>
 
-    <!-- Mobile / Touch Controls -->
+    <!-- Mobile / Touch Controls (Auto-detected on phones/tablets or toggleable via 📱) -->
     <div id="touch-ui" class="hidden pointer-events-auto">
-      <div class="fixed bottom-20 left-3 flex flex-col gap-2">
+      <div class="fixed bottom-16 left-2.5 flex flex-col gap-2">
         <div class="flex gap-2">
-          <button id="t-up" class="btn-retro bg-slate-800/90 text-amber-300 font-bold text-xs px-4 py-3 rounded">THR+</button>
-          <button id="t-down" class="btn-retro bg-slate-800/90 text-slate-200 font-bold text-xs px-4 py-3 rounded">THR-</button>
+          <button id="t-up" class="btn-retro bg-slate-800/90 text-amber-300 font-bold text-xs px-4 py-3 rounded">▲/THR+</button>
+          <button id="t-down" class="btn-retro bg-slate-800/90 text-slate-200 font-bold text-xs px-4 py-3 rounded">▼/DIVE</button>
         </div>
         <div class="flex gap-2">
-          <button id="t-ccw" class="btn-retro bg-slate-800/90 text-white font-bold text-base px-5 py-4 rounded">↺</button>
-          <button id="t-cw" class="btn-retro bg-slate-800/90 text-white font-bold text-base px-5 py-4 rounded">↻</button>
+          <button id="t-ccw" class="btn-retro bg-slate-800/90 text-white font-bold text-base px-5 py-4 rounded">◀/↺</button>
+          <button id="t-cw" class="btn-retro bg-slate-800/90 text-white font-bold text-base px-5 py-4 rounded">▶/↻</button>
         </div>
       </div>
-      <div class="fixed bottom-3 right-3 flex flex-col items-end gap-2">
-        <div class="flex gap-1.5">
-          <button id="t-lock" class="btn-retro bg-emerald-700/90 text-white font-bold text-xs px-3 py-2.5 rounded">LOCK</button>
-          <button id="t-swap" class="btn-retro bg-amber-600/90 text-white font-bold text-xs px-3 py-2.5 rounded">IR/SARH</button>
-          <button id="t-flare" class="btn-retro bg-sky-600/90 text-white font-bold text-xs px-3 py-2.5 rounded">FLARE</button>
-          <button id="t-eject" class="btn-retro bg-purple-700/90 text-white font-bold text-xs px-3 py-2.5 rounded">EJECT</button>
+      <div class="fixed bottom-3 right-2.5 flex flex-col items-end gap-1.5">
+        <div class="flex flex-wrap justify-end gap-1">
+          <button id="t-drone" class="btn-retro bg-cyan-700/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">DRONE [U]</button>
+          <button id="t-order" class="btn-retro bg-teal-700/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">ORD [I]</button>
+          <button id="t-streak" class="btn-retro bg-yellow-600/90 text-slate-950 font-bold text-[10px] px-2.5 py-2 rounded">STRK [K]</button>
+          <button id="t-lock" class="btn-retro bg-emerald-700/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">LOCK</button>
+          <button id="t-swap" class="btn-retro bg-amber-600/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">SWAP</button>
+          <button id="t-flare" class="btn-retro bg-sky-600/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">FLARE</button>
+          <button id="t-eject" class="btn-retro bg-purple-700/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">EJECT</button>
         </div>
-        <div class="flex gap-2">
-          <button id="t-cram" class="btn-retro bg-rose-700/95 text-white font-pixel text-[10px] px-3 py-4 rounded">C-RAM</button>
-          <button id="t-ciws" class="btn-retro bg-amber-600/95 text-white font-pixel text-[10px] px-3 py-4 rounded">MG/CIWS</button>
-          <button id="t-msl" class="btn-retro bg-orange-600/95 text-white font-pixel text-[11px] px-4 py-4 rounded">MISSILE</button>
-          <button id="t-gun" class="btn-retro bg-rose-600/95 text-white font-pixel text-xs px-5 py-4 rounded">GUNS</button>
+        <div class="flex gap-1.5">
+          <button id="t-cram" class="btn-retro bg-rose-700/95 text-white font-pixel text-[10px] px-2.5 py-3.5 rounded">C-RAM</button>
+          <button id="t-ciws" class="btn-retro bg-amber-600/95 text-white font-pixel text-[10px] px-2.5 py-3.5 rounded">MG/CIWS</button>
+          <button id="t-msl" class="btn-retro bg-orange-600/95 text-white font-pixel text-[10px] px-3.5 py-3.5 rounded">MSL/BOMB</button>
+          <button id="t-gun" class="btn-retro bg-rose-600/95 text-white font-pixel text-xs px-4 py-3.5 rounded">FIRE</button>
         </div>
       </div>
     </div>
@@ -397,15 +447,100 @@
         </div>
 
         <div class="bg-slate-900/90 border border-lime-700/80 p-3 rounded">
-          <div class="font-bold text-amber-300 mb-1">8. Ground Theater: Tank Combat &amp; Tank Academy</div>
+          <div class="font-bold text-amber-300 mb-1">8. Ground: Tanks, AA, Artillery (&gt;20km) &amp; Drones</div>
           <p class="text-slate-300">
-            Battle across rough, hilly terrain in <b>4 Pixel Tanks</b> (`M1A2`, `T-90M`, `LEO-2A7V`, `M3A4`) across 4v4, 1v1, FFA, Player-Only Overpowered &amp; Tank Academy! Drive with <b>←/→ (A/D)</b>, lock enemies with <b>Radar [R]</b> for predictive speed/direction <b>AIM EL</b> elevation, fire explosive shells <b>[SPACE]</b>, coax MG <b>[G]</b>, <b>1–2 Anti-Tank Missiles [X]</b>, and decoy enemy ATGMs with <b>Flares/Smoke [F]</b>!
+            Aim below horizon down hills (<b>-31°</b> depression!), launch <b>1x Kamikaze Attack Drone [U]</b> on tanks, toggle <b>Artillery</b> (Paladin/Smerch) with an <b>MQ-9 Reaper [U]</b> to spot &amp; blast targets <b>beyond 20 km</b>, defend Blue Convoys in AA tanks, or earn <b>8v8 Killstreaks</b>: 10=Bomber <b>[1]</b>, 15=A-10 Warthog <b>[2]</b>, 20=Helicopter <b>[3]</b>!
+          </p>
+        </div>
+
+        <div class="bg-slate-900/90 border border-cyan-700/80 p-3 rounded">
+          <div class="font-bold text-cyan-300 mb-1">9. Sea: Submarines, Deep Sea Radar &amp; Ship Drone</div>
+          <p class="text-slate-300">
+            Toggle <b>Submarines</b> in Sea! Dive/Surface with <b>↓/↑ (S/W)</b>. Underwater vision drops to <b>25%</b> (rely on Sonar/Radar!), but submerged subs can ONLY be spotted by <b>2 km Deep Sea Radar</b>! Surface to launch player-steered <b>TV-Guided Missiles [X/E]</b>! Warships also launch a multi-role <b>Missile Drone [U]</b> (cycle <b>SCOUT/ATTACK/DEFEND/PILOT [I]</b>)!
+          </p>
+        </div>
+
+        <div class="bg-slate-900/90 border border-purple-700/80 p-3 rounded">
+          <div class="font-bold text-purple-300 mb-1">10. Helicopters, Combined Arms &amp; 8-Player Lobby</div>
+          <p class="text-slate-300">
+            Fly <b>4 Gunships</b> in <b>HELI</b> mode (6 modes), battle across ALL domains simultaneously in <b>COMBINED</b> (8v8, 4v4 1-per-class, FFA, Air+Heli+Ground Only &amp; Tutorial), or open <b>👥 LOBBY</b> to create an <b>8-player party</b> with invite codes, Custom Teams or FFA, and every mode!
           </p>
         </div>
       </div>
 
       <button id="btn-help-ok" class="btn-retro w-full bg-emerald-500 text-slate-950 font-pixel text-xs py-3 rounded">
         ROGER — BACK TO COCKPIT
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 8-PLAYER MULTIPLAYER PARTY & LOBBY MODAL (SERVER & DOMAIN READY)      -->
+  <!-- ===================================================================== -->
+  <div id="lobby-modal" class="hidden fixed inset-0 z-40 bg-slate-950/85 flex items-center justify-center p-3 sm:p-4">
+    <div class="pixel-panel max-w-2xl w-full p-4 sm:p-5 rounded text-white space-y-3.5 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-600 pb-2">
+        <div>
+          <h2 class="font-pixel text-xs sm:text-sm text-purple-300">👥 MULTIPLAYER PARTY LOBBY (MAX 8)</h2>
+          <p class="text-[10px] text-slate-300 mt-0.5">Server &amp; Domain Ready (/api/lobbies JSON sync + Instant Local Party Preview)</p>
+        </div>
+        <button id="btn-close-lobby" class="text-slate-300 hover:text-white font-bold text-lg px-2 cursor-pointer">&times;</button>
+      </div>
+
+      <!-- Party Invite Code & Join Row -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        <div class="bg-slate-900/90 border border-purple-500/60 p-2.5 rounded space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-300 font-bold">PARTY INVITE CODE</span>
+            <span id="lobby-code-display" class="font-pixel text-sm text-amber-300">BT-0000</span>
+          </div>
+          <div id="lobby-invite-link" class="text-[10px] text-cyan-300 truncate bg-slate-950 px-2 py-1 rounded border border-slate-700"></div>
+          <div class="flex gap-1.5">
+            <button id="btn-lobby-new" class="btn-retro flex-1 bg-purple-600 text-white text-[10px] font-bold py-1.5 rounded">NEW PARTY</button>
+            <button id="btn-lobby-sync" class="btn-retro flex-1 bg-slate-700 text-emerald-300 text-[10px] font-bold py-1.5 rounded">SYNC SERVER</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-700 p-2.5 rounded space-y-1.5">
+          <div class="text-slate-300 font-bold">JOIN PARTY / INVITE PLAYER</div>
+          <div class="flex gap-1.5">
+            <input id="lobby-name-input" type="text" value="CAPTAIN-1" maxlength="16" placeholder="Callsign" class="bg-slate-950 border border-slate-600 rounded px-2 py-1 text-xs text-white w-1/2" />
+            <input id="lobby-join-input" type="text" maxlength="10" placeholder="Code BT-XXXX" class="bg-slate-950 border border-slate-600 rounded px-2 py-1 text-xs text-amber-300 w-1/2 uppercase" />
+          </div>
+          <div class="flex gap-1.5">
+            <button id="btn-lobby-join" class="btn-retro flex-1 bg-sky-600 text-white text-[10px] font-bold py-1.5 rounded">JOIN CODE</button>
+            <button id="btn-lobby-add" class="btn-retro flex-1 bg-emerald-600 text-slate-950 text-[10px] font-extrabold py-1.5 rounded">+ INVITE / BOT</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode Selector (ALL Modes Available!) & Custom Teams vs FFA Switch -->
+      <div class="bg-slate-900/90 border border-slate-700 p-2.5 rounded flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 text-xs">
+        <div class="flex-1">
+          <label for="lobby-mode-select" class="block text-[10px] text-amber-300 font-bold mb-1">MATCH MODE (ALL THEATERS AVAILABLE)</label>
+          <select id="lobby-mode-select" class="w-full bg-slate-950 border border-slate-600 rounded px-2 py-1.5 text-xs text-white"></select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <span class="text-[10px] text-sky-300 font-bold">TEAM FORMAT</span>
+          <div class="flex gap-1">
+            <button id="btn-lobby-teams" class="btn-retro bg-sky-500 text-slate-950 text-[10px] font-pixel px-2.5 py-1.5 rounded">CUSTOM TEAMS</button>
+            <button id="btn-lobby-ffa" class="btn-retro bg-slate-800 text-slate-300 text-[10px] font-pixel px-2.5 py-1.5 rounded">FREE-FOR-ALL</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 8-Slot Party Roster -->
+      <div class="bg-slate-900/90 border border-slate-700 p-2.5 rounded space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold text-emerald-300">LOBBY ROSTER (CLICK TEAM BADGE TO SWAP BLUE/RED)</span>
+          <span id="lobby-slot-count" class="font-pixel text-[10px] text-amber-300">1 / 8 PLAYERS</span>
+        </div>
+        <div id="lobby-roster-list" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs"></div>
+        <div id="lobby-status-msg" class="text-[11px] text-amber-300 font-bold min-h-[16px]"></div>
+      </div>
+
+      <button id="btn-lobby-launch" class="btn-retro w-full bg-gradient-to-b from-emerald-400 to-emerald-600 text-slate-950 font-pixel text-xs py-3 rounded">
+        LAUNCH LOBBY MATCH ▶
       </button>
     </div>
   </div>

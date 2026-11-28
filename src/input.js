@@ -34,6 +34,107 @@ import {
   deployHeliFlares
 } from './helicopters.js';
 import { setTheater, startActiveMenuBattle, startActiveMission } from './scenarios.js';
+import { renderModeGrid, renderPlaneCards, updateMenuTextForTheater, syncMobileControlsUI, ALL_GAME_MODES } from './hud.js';
+import {
+  MAX_LOBBY_PLAYERS,
+  getActiveLobby,
+  createLobby,
+  joinLobbyByCode,
+  addLobbyMember,
+  removeLobbyMember,
+  toggleMemberTeam,
+  setLobbyTeamMode,
+  setLobbyMode,
+  buildInviteShareLink,
+  syncLobbyToServer,
+  launchLobbyMatch
+} from './multiplayer.js';
+
+export function toggleMobileControls() {
+  state.mobileControlsForced = !state.mobileControlsForced;
+  syncMobileControlsUI();
+  audio.init();
+  audio.beep(720, 0.05, 0.04, 'square');
+}
+
+export function renderLobbyModalUI(statusMsg = '') {
+  if (typeof document === 'undefined') return;
+  const lobby = getActiveLobby() || createLobby({ hostName: 'CAPTAIN-1', modeId: state.selectedMode });
+  const codeEl = document.getElementById('lobby-code-display');
+  const linkEl = document.getElementById('lobby-invite-link');
+  const slotEl = document.getElementById('lobby-slot-count');
+  const rosterEl = document.getElementById('lobby-roster-list');
+  const modeSel = document.getElementById('lobby-mode-select');
+  const btnTeams = document.getElementById('btn-lobby-teams');
+  const btnFfa = document.getElementById('btn-lobby-ffa');
+  const msgEl = document.getElementById('lobby-status-msg');
+
+  if (codeEl) codeEl.textContent = lobby.code;
+  if (linkEl) linkEl.textContent = buildInviteShareLink(lobby);
+  if (slotEl) slotEl.textContent = `${lobby.players.length} / ${MAX_LOBBY_PLAYERS} PLAYERS`;
+  if (msgEl) msgEl.textContent = statusMsg;
+
+  if (btnTeams && btnFfa) {
+    btnTeams.className = `btn-retro text-[10px] font-pixel px-2.5 py-1.5 rounded ${lobby.teamMode === 'TEAMS' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+    btnFfa.className = `btn-retro text-[10px] font-pixel px-2.5 py-1.5 rounded ${lobby.teamMode === 'FFA' ? 'bg-purple-500 text-white' : 'bg-slate-800 text-slate-300'}`;
+  }
+
+  if (modeSel) {
+    if (modeSel.children.length === 0) {
+      ALL_GAME_MODES.forEach((m) => {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = `[${m.theater}] ${m.title}`;
+        modeSel.appendChild(opt);
+      });
+    }
+    modeSel.value = lobby.modeId;
+  }
+
+  if (rosterEl) {
+    rosterEl.innerHTML = '';
+    lobby.players.forEach((p) => {
+      const row = document.createElement('div');
+      row.className = 'bg-slate-950/90 border border-slate-700 rounded px-2.5 py-1.5 flex items-center justify-between gap-2';
+      const badgeCol = p.team === 'blue' ? 'bg-sky-600 text-white' : (p.team === 'red' ? 'bg-rose-600 text-white' : 'bg-purple-600 text-white');
+      row.innerHTML = `
+        <div class="truncate">
+          <span class="font-bold text-white">${p.name}</span>
+          ${p.isHost ? '<span class="text-[9px] text-amber-300 ml-1">HOST</span>' : (p.isBot ? '<span class="text-[9px] text-slate-400 ml-1">BOT</span>' : '')}
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button data-swap="${p.id}" class="${badgeCol} text-[9px] font-pixel px-2 py-0.5 rounded cursor-pointer">${p.team.toUpperCase()}</button>
+          ${!p.isHost ? `<button data-kick="${p.id}" class="bg-slate-800 text-rose-300 text-[10px] font-bold px-1.5 py-0.5 rounded cursor-pointer">×</button>` : ''}
+        </div>
+      `;
+      row.addEventListener('click', (ev) => {
+        const target = ev.target;
+        if (!target || !target.dataset) return;
+        if (target.dataset.swap) {
+          toggleMemberTeam(lobby, target.dataset.swap);
+          renderLobbyModalUI('TEAM UPDATED!');
+        } else if (target.dataset.kick) {
+          removeLobbyMember(lobby, target.dataset.kick);
+          renderLobbyModalUI('PLAYER REMOVED');
+        }
+      });
+      rosterEl.appendChild(row);
+    });
+  }
+}
+
+export function toggleLobbyModal(forceOpen = null) {
+  const modal = document.getElementById('lobby-modal');
+  if (!modal) return;
+  const willOpen = forceOpen !== null ? forceOpen : modal.classList.contains('hidden');
+  if (willOpen) {
+    modal.classList.remove('hidden');
+    if (!getActiveLobby()) createLobby({ hostName: 'CAPTAIN-1', modeId: state.selectedMode });
+    renderLobbyModalUI();
+  } else {
+    modal.classList.add('hidden');
+  }
+}
 
 export function toggleHelpModal(forceOpen = null) {
   const modal = document.getElementById('help-modal');
@@ -202,25 +303,120 @@ export function bindInputs() {
   const btnAir = document.getElementById('btn-theater-air');
   const btnSea = document.getElementById('btn-theater-sea');
   const btnGround = document.getElementById('btn-theater-ground');
-  if (btnAir) {
-    btnAir.addEventListener('click', () => {
-      audio.init();
-      audio.beep(780, 0.06, 0.05, 'square');
-      setTheater('AIR');
+  const btnHeli = document.getElementById('btn-theater-heli');
+  const btnCombined = document.getElementById('btn-theater-combined');
+  if (btnAir) btnAir.addEventListener('click', () => { audio.init(); audio.beep(780, 0.06, 0.05, 'square'); setTheater('AIR'); });
+  if (btnSea) btnSea.addEventListener('click', () => { audio.init(); audio.beep(520, 0.08, 0.05, 'triangle'); setTheater('SEA'); });
+  if (btnGround) btnGround.addEventListener('click', () => { audio.init(); audio.beep(420, 0.08, 0.05, 'sawtooth'); setTheater('GROUND'); });
+  if (btnHeli) btnHeli.addEventListener('click', () => { audio.init(); audio.beep(640, 0.08, 0.05, 'triangle'); setTheater('HELI'); });
+  if (btnCombined) btnCombined.addEventListener('click', () => { audio.init(); audio.beep(880, 0.08, 0.05, 'square'); setTheater('COMBINED'); });
+
+  // Artillery & Submarine Toggles + Combined Category Tabs
+  const btnArty = document.getElementById('btn-toggle-artillery');
+  if (btnArty) {
+    btnArty.addEventListener('click', () => {
+      state.artilleryEnabled = !state.artilleryEnabled;
+      audio.init(); audio.beep(660, 0.05, 0.04, 'square');
+      updateMenuTextForTheater();
+      renderPlaneCards();
     });
   }
-  if (btnSea) {
-    btnSea.addEventListener('click', () => {
-      audio.init();
-      audio.beep(520, 0.08, 0.05, 'triangle');
-      setTheater('SEA');
+  const btnSub = document.getElementById('btn-toggle-submarines');
+  if (btnSub) {
+    btnSub.addEventListener('click', () => {
+      state.submarinesEnabled = !state.submarinesEnabled;
+      audio.init(); audio.beep(560, 0.05, 0.04, 'triangle');
+      updateMenuTextForTheater();
+      renderPlaneCards();
     });
   }
-  if (btnGround) {
-    btnGround.addEventListener('click', () => {
-      audio.init();
-      audio.beep(420, 0.08, 0.05, 'sawtooth');
-      setTheater('GROUND');
+  ['plane', 'heli', 'ground', 'sea'].forEach((cat) => {
+    const el = document.getElementById(`btn-cat-${cat}`);
+    if (el) {
+      el.addEventListener('click', () => {
+        state.selectedCombinedCat = cat;
+        audio.init(); audio.beep(720, 0.05, 0.04, 'square');
+        updateMenuTextForTheater();
+        renderPlaneCards();
+      });
+    }
+  });
+
+  // Mobile Controls Toggle Buttons
+  const btnMenuMobile = document.getElementById('btn-menu-mobile');
+  const btnHudMobile = document.getElementById('btn-hud-mobile');
+  if (btnMenuMobile) btnMenuMobile.addEventListener('click', toggleMobileControls);
+  if (btnHudMobile) btnHudMobile.addEventListener('click', toggleMobileControls);
+
+  // 8-Player Multiplayer Party Lobby Modal Bindings
+  const btnMp = document.getElementById('btn-menu-multiplayer');
+  const btnCloseLobby = document.getElementById('btn-close-lobby');
+  const btnLobbyNew = document.getElementById('btn-lobby-new');
+  const btnLobbySync = document.getElementById('btn-lobby-sync');
+  const btnLobbyJoin = document.getElementById('btn-lobby-join');
+  const btnLobbyAdd = document.getElementById('btn-lobby-add');
+  const btnLobbyTeams = document.getElementById('btn-lobby-teams');
+  const btnLobbyFfa = document.getElementById('btn-lobby-ffa');
+  const btnLobbyLaunch = document.getElementById('btn-lobby-launch');
+  const lobbyModeSel = document.getElementById('lobby-mode-select');
+
+  if (btnMp) btnMp.addEventListener('click', () => toggleLobbyModal(true));
+  if (btnCloseLobby) btnCloseLobby.addEventListener('click', () => toggleLobbyModal(false));
+  if (btnLobbyNew) {
+    btnLobbyNew.addEventListener('click', () => {
+      const nameInput = document.getElementById('lobby-name-input');
+      createLobby({ hostName: nameInput ? nameInput.value : 'CAPTAIN-1', modeId: state.selectedMode });
+      renderLobbyModalUI('NEW PARTY CREATED! SHARE YOUR INVITE CODE.');
+    });
+  }
+  if (btnLobbySync) {
+    btnLobbySync.addEventListener('click', async () => {
+      const res = await syncLobbyToServer();
+      renderLobbyModalUI(res.synced ? 'PARTY SYNCED WITH SERVER (/api/lobbies)!' : 'LOCAL PARTY MODE ACTIVE (DEPLOY TO SERVER FOR ONLINE SYNC)');
+    });
+  }
+  if (btnLobbyJoin) {
+    btnLobbyJoin.addEventListener('click', () => {
+      const codeInput = document.getElementById('lobby-join-input');
+      const nameInput = document.getElementById('lobby-name-input');
+      const res = joinLobbyByCode(codeInput ? codeInput.value : '', nameInput ? nameInput.value : 'WINGMAN');
+      renderLobbyModalUI(res.ok ? `JOINED PARTY ${res.lobby.code}!` : res.error);
+    });
+  }
+  if (btnLobbyAdd) {
+    btnLobbyAdd.addEventListener('click', () => {
+      const lobby = getActiveLobby() || createLobby();
+      const res = addLobbyMember(lobby, `ALLY-${lobby.players.length + 1}`, true);
+      renderLobbyModalUI(res.ok ? `ADDED ${res.player.name} (${lobby.players.length}/${MAX_LOBBY_PLAYERS})` : res.error);
+    });
+  }
+  if (btnLobbyTeams) {
+    btnLobbyTeams.addEventListener('click', () => {
+      setLobbyTeamMode(getActiveLobby(), 'TEAMS');
+      renderLobbyModalUI('CUSTOM TEAMS ENABLED — CLICK ANY BADGE TO SWAP BLUE/RED');
+    });
+  }
+  if (btnLobbyFfa) {
+    btnLobbyFfa.addEventListener('click', () => {
+      setLobbyTeamMode(getActiveLobby(), 'FFA');
+      renderLobbyModalUI('FREE-FOR-ALL ENABLED FOR ALL LOBBY PLAYERS!');
+    });
+  }
+  if (lobbyModeSel) {
+    lobbyModeSel.addEventListener('change', () => {
+      setLobbyMode(getActiveLobby(), lobbyModeSel.value);
+      renderLobbyModalUI(`MODE SET TO ${lobbyModeSel.value.toUpperCase()}`);
+    });
+  }
+  if (btnLobbyLaunch) {
+    btnLobbyLaunch.addEventListener('click', () => {
+      toggleLobbyModal(false);
+      launchLobbyMatch(getActiveLobby(), () => {
+        renderModeGrid();
+        renderPlaneCards();
+        updateMenuTextForTheater();
+        startActiveMission();
+      });
     });
   }
 
@@ -243,13 +439,15 @@ export function bindInputs() {
   document.getElementById('btn-gameover-menu').addEventListener('click', startActiveMenuBattle);
 
   document.getElementById('btn-radar-mode').addEventListener('click', () => {
-    if (isShipModeActive()) cycleShipRadarMode();
+    if (isHeliModeActive()) cycleHeliRadarMode();
+    else if (isShipModeActive()) cycleShipRadarMode();
     else if (isTankModeActive()) cycleTankRadarMode();
     else cyclePlayerRadarMode();
   });
   document.getElementById('btn-radar-range').addEventListener('click', cycleRadarRange);
   document.getElementById('btn-radar-lock').addEventListener('click', () => {
-    if (isShipModeActive()) lockOrCycleShipTarget(state.playerShip);
+    if (isHeliModeActive()) lockOrCycleHeliTarget(state.playerHeli);
+    else if (isShipModeActive()) lockOrCycleShipTarget(state.playerShip);
     else if (isTankModeActive()) lockOrCycleTankTarget(state.playerTank);
     else lockOrCycleRadarTarget(state.playerPlane);
   });
@@ -299,12 +497,15 @@ export function bindInputs() {
       fn();
     });
   };
-  bindTapButton('t-lock', () => (isShipModeActive() ? lockOrCycleShipTarget(state.playerShip) : (isTankModeActive() ? lockOrCycleTankTarget(state.playerTank) : lockOrCycleRadarTarget(state.playerPlane))));
-  bindTapButton('t-swap', () => (isShipModeActive() ? swapShipWeapon() : swapPlayerWeapon()));
-  bindTapButton('t-flare', () => (isShipModeActive() ? deployShipCountermeasures(state.playerShip) : (isTankModeActive() ? deployTankFlares(state.playerTank) : deployCountermeasures(state.playerPlane))));
+  bindTapButton('t-lock', () => (isHeliModeActive() ? lockOrCycleHeliTarget(state.playerHeli) : (isShipModeActive() ? lockOrCycleShipTarget(state.playerShip) : (isTankModeActive() ? lockOrCycleTankTarget(state.playerTank) : lockOrCycleRadarTarget(state.playerPlane)))));
+  bindTapButton('t-swap', () => (isHeliModeActive() ? swapHeliWeapon() : (isShipModeActive() ? swapShipWeapon() : swapPlayerWeapon())));
+  bindTapButton('t-flare', () => (isHeliModeActive() ? deployHeliFlares(state.playerHeli) : (isShipModeActive() ? deployShipCountermeasures(state.playerShip) : (isTankModeActive() ? deployTankFlares(state.playerTank) : deployCountermeasures(state.playerPlane)))));
   bindTapButton('t-eject', () => ejectPilot(state.playerPlane));
-  bindTapButton('t-msl', () => (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : (isTankModeActive() ? fireTankATGM(state.playerTank) : fireMissile(state.playerPlane, null))));
+  bindTapButton('t-msl', () => (isHeliModeActive() ? fireHeliMissile(state.playerHeli, null) : (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : (isTankModeActive() ? fireTankATGM(state.playerTank) : fireMissile(state.playerPlane, null)))));
   bindTapButton('t-cram', () => { if (isShipModeActive()) toggleShipCRAM(state.playerShip); });
+  bindTapButton('t-drone', () => { if (isShipModeActive()) launchOrToggleShipDrone(state.playerShip); else if (isTankModeActive()) launchTankAttackDrone(state.playerTank); });
+  bindTapButton('t-order', () => { if (isShipModeActive()) cycleShipDroneOrder(state.playerShip); });
+  bindTapButton('t-streak', () => { if (state.selectedMode === 'ground_killstreak') activateGroundKillstreak(null); });
 
   window.addEventListener('touchstart', () => {
     state.isTouchDevice = true;
