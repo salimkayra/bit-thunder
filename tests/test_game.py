@@ -416,7 +416,7 @@ for (const parentId of ['radar-stt-strip', 'row-ir', 'row-sarh']) {{
     elements.get(parentId).appendChild(makeEl(parentId + '-child', 'span'));
   }}
 }}
-for (const hiddenId of ['help-modal', 'lobby-modal', 'token-menu-modal', 'btn-hud-tokens', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar']) {{
+for (const hiddenId of ['help-modal', 'lobby-modal', 'token-menu-modal', 'btn-hud-tokens', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-difficulty', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar']) {{
   if (elements.has(hiddenId)) {{
     elements.get(hiddenId).classList.add('hidden');
   }}
@@ -1944,6 +1944,7 @@ const {
   createShip,
   evaluateShipRadarDetection,
   fireSubmarineTVMissile,
+  cycleTVMissileSpeed,
   fireShipTorpedo,
 } = await mod('src/seaEntities.js');
 const { updateShips } = await mod('src/seaPhysics.js');
@@ -1969,6 +1970,17 @@ state.keys['ArrowDown'] = true;
 updateProjectilesAndMissiles(0.1);
 state.keys['ArrowDown'] = false;
 const tvSteeredByPlayer = tvMsl.angle !== tvAngBefore;
+// Test changeable TV-guided missile speeds: PRECISION (slow) -> HYPER (fast) -> cycle back!
+const slowGear = cycleTVMissileSpeed(tvMsl, 0);
+const tvSlowSpeed = tvMsl.speed;
+const tvSlowTurnRate = tvMsl.turnRate;
+const fastGear = cycleTVMissileSpeed(tvMsl, 2);
+const tvFastSpeed = tvMsl.speed;
+const tvFastMaxSpeed = tvMsl.maxSpeed;
+// Braking from fast speed down when switching to PRECISION
+tvMsl.maxSpeed = slowGear.maxSpeed;
+updateProjectilesAndMissiles(0.2);
+const tvBrakedSpeed = tvMsl.speed;
 state.activeGuidedMissile = null;
 
 // Submerged: ~25% visibility, TV missile BLOCKED, torpedoes WORK, Deep Sea Radar strictly <= 2km!
@@ -1994,6 +2006,13 @@ console.log(JSON.stringify({
   tvSpeed,
   tvMaxSpeed,
   tvSteeredByPlayer,
+  tvSlowMode: slowGear.id,
+  tvSlowSpeed,
+  tvSlowTurnRate,
+  tvFastMode: fastGear.id,
+  tvFastSpeed,
+  tvFastMaxSpeed,
+  tvBrakedSpeed,
   subVis,
   tvBlockedSubmerged,
   torpWorksSubmerged,
@@ -2012,6 +2031,13 @@ console.log(JSON.stringify({
         self.assertGreaterEqual(result["tvSpeed"], 780)
         self.assertGreaterEqual(result["tvMaxSpeed"], 1080)
         self.assertTrue(result["tvSteeredByPlayer"])
+        self.assertEqual(result["tvSlowMode"], "PRECISION")
+        self.assertLess(result["tvSlowSpeed"], result["tvSpeed"])
+        self.assertGreater(result["tvSlowTurnRate"], 6.0)
+        self.assertEqual(result["tvFastMode"], "HYPER")
+        self.assertGreater(result["tvFastSpeed"], result["tvSpeed"])
+        self.assertGreaterEqual(result["tvFastMaxSpeed"], 1480)
+        self.assertLess(result["tvBrakedSpeed"], result["tvFastSpeed"])
         self.assertAlmostEqual(result["subVis"], 0.25, places=2)
         self.assertTrue(result["tvBlockedSubmerged"])
         self.assertTrue(result["torpWorksSubmerged"])
@@ -2259,9 +2285,9 @@ recordKillstreakKill(state.playerShip);
 const tokensAfter1 = state.killstreak.tokens;
 const seaplaneBlockedAt5 = !activateSeaTokenVehicle('seaplane');
 
-// 11 more kills -> 12 kills total = 60 tokens (= 10 + 20 + 30)!
-for (let k = 0; k < 11; k++) recordKillstreakKill(state.playerShip);
-const tokensAt60 = state.killstreak.tokens;
+// 10 more kills -> 11 kills total = 55 tokens (= 10 + 20 + 25)!
+for (let k = 0; k < 10; k++) recordKillstreakKill(state.playerShip);
+const tokensAt55 = state.killstreak.tokens;
 
 // Verify [K] Token Menu renders Sea Warship Switcher & Elite Sea Units
 const seaMenuOpen = toggleTokenMenuModal(true);
@@ -2422,7 +2448,7 @@ console.log(JSON.stringify({
   redShips8v8,
   tokensAfter1,
   seaplaneBlockedAt5,
-  tokensAt60,
+  tokensAt55,
   seaMenuOpen,
   seaMenuCardTitle3,
   seaShipGridCount,
@@ -2466,26 +2492,26 @@ console.log(JSON.stringify({
 """
         )
         self.assertEqual(result["tokensPerKill"], 5)
-        self.assertEqual(result["seaCosts"], {"seaplane": 10, "independence_x": 20, "seahawk_plane": 30})
+        self.assertEqual(result["seaCosts"], {"seaplane": 10, "independence_x": 20, "seahawk_plane": 25})
         self.assertEqual(result["blueShips8v8"], 8)
         self.assertEqual(result["redShips8v8"], 8)
         self.assertEqual(result["tokensAfter1"], 5)
         self.assertTrue(result["seaplaneBlockedAt5"])
-        self.assertEqual(result["tokensAt60"], 60)
+        self.assertEqual(result["tokensAt55"], 55)
         self.assertTrue(result["seaMenuOpen"])
         self.assertIn("SEA HAWK", result["seaMenuCardTitle3"])
         self.assertGreaterEqual(result["seaShipGridCount"], 4)
         self.assertEqual(result["switchedShipId"], "kraken")
-        self.assertEqual(result["tokensAfterFreeShip"], 60)
+        self.assertEqual(result["tokensAfterFreeShip"], 55)
         # Seaplane (10 tokens)
         self.assertTrue(result["spawnedSeaplane"])
-        self.assertEqual(result["tokensAfterSeaplane"], 50)
+        self.assertEqual(result["tokensAfterSeaplane"], 45)
         self.assertEqual(result["spStats"], {"id": "seaplane", "torps": 4, "msls": 2, "flares": 10})
         self.assertEqual(result["seaplaneDualCannonShots"], 2)
         self.assertLess(result["seaplaneCamDist"], 320)
         # Independence X (20 tokens) + 3-mode MQ-9 Reaper
         self.assertTrue(result["spawnedIndX"])
-        self.assertEqual(result["tokensAfterIndX"], 30)
+        self.assertEqual(result["tokensAfterIndX"], 25)
         self.assertEqual(result["indStats"], {"id": "independence_x", "asm": 10, "torp": 8, "isArty": True})
         self.assertGreaterEqual(result["indArtyShockwaves"], 2)
         self.assertTrue(result["indArtySplashHit"])
@@ -2517,6 +2543,101 @@ console.log(JSON.stringify({
         self.assertTrue(result["fafActiveRadar"])
         self.assertGreaterEqual(result["hawkCannonDmg"], 24)
         self.assertTrue(result["blockedAtZero"])
+
+    def test_bomber_and_strike_difficulty_modes(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, setStrikeDifficulty } = await mod('src/state.js');
+const { initGame } = await mod('src/main.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { updateMenuTextForTheater } = await mod('src/hud.js');
+
+initGame();
+
+// Verify difficulty button visibility in Hangar (shown for Bomber/Strike modes, hidden for standard dogfight)
+setTheater('AIR');
+state.selectedMode = 'dogfight';
+updateMenuTextForTheater();
+const hiddenInDogfight = document.getElementById('btn-toggle-difficulty').classList.contains('hidden');
+
+setTheater('SEA');
+state.selectedMode = 'sea_bomber';
+updateMenuTextForTheater();
+const shownInSeaBomber = !document.getElementById('btn-toggle-difficulty').classList.contains('hidden');
+
+// Compare EASY vs ACE across Sea Carrier Bomber, Ground Convoy Strike, Ground Base Bombing, and Heli Strike!
+setStrikeDifficulty('EASY');
+setTheater('SEA');
+state.selectedMode = 'sea_bomber';
+startActiveMission();
+const seaEasy = { lives: state.match.playerLives, ships: state.ships.length, hp0: state.ships[0].hpMax };
+
+setStrikeDifficulty('ACE');
+startActiveMission();
+const seaAce = { lives: state.match.playerLives, ships: state.ships.length, hp0: state.ships[0].hpMax };
+
+setStrikeDifficulty('EASY');
+setTheater('GROUND');
+state.selectedMode = 'ground_convoy';
+startActiveMission();
+const convoyEasy = { lives: state.match.playerLives, escorts: state.planes.filter((p) => p.team === 'red').length };
+
+setStrikeDifficulty('ACE');
+startActiveMission();
+const convoyAce = { lives: state.match.playerLives, escorts: state.planes.filter((p) => p.team === 'red').length };
+
+setStrikeDifficulty('EASY');
+state.selectedMode = 'ground_base';
+startActiveMission();
+const baseEasy = { lives: state.match.playerLives, sams: state.groundTargets.filter((g) => g.hasSAM).length, cap: state.planes.filter((p) => p.team === 'red').length };
+
+setStrikeDifficulty('ACE');
+startActiveMission();
+const baseAce = { lives: state.match.playerLives, sams: state.groundTargets.filter((g) => g.hasSAM).length, cap: state.planes.filter((p) => p.team === 'red').length };
+
+setStrikeDifficulty('EASY');
+setTheater('HELI');
+state.selectedMode = 'heli_strike';
+startActiveMission();
+const heliEasy = { lives: state.match.playerLives, tanks: state.tanks.length, sams: state.groundTargets.filter((g) => g.hasSAM).length };
+
+setStrikeDifficulty('ACE');
+startActiveMission();
+const heliAce = { lives: state.match.playerLives, tanks: state.tanks.length, sams: state.groundTargets.filter((g) => g.hasSAM).length };
+
+// Reset back to NORMAL
+setStrikeDifficulty('NORMAL');
+
+console.log(JSON.stringify({
+  hiddenInDogfight,
+  shownInSeaBomber,
+  seaEasy,
+  seaAce,
+  convoyEasy,
+  convoyAce,
+  baseEasy,
+  baseAce,
+  heliEasy,
+  heliAce,
+}));
+"""
+        )
+        self.assertTrue(result["hiddenInDogfight"])
+        self.assertTrue(result["shownInSeaBomber"])
+        self.assertEqual(result["seaEasy"]["lives"], 5)
+        self.assertEqual(result["seaAce"]["lives"], 2)
+        self.assertGreater(result["seaAce"]["ships"], result["seaEasy"]["ships"])
+        self.assertGreater(result["seaAce"]["hp0"], result["seaEasy"]["hp0"])
+        self.assertEqual(result["convoyEasy"]["lives"], 5)
+        self.assertEqual(result["convoyAce"]["lives"], 2)
+        self.assertGreater(result["convoyAce"]["escorts"], result["convoyEasy"]["escorts"])
+        self.assertEqual(result["baseEasy"]["sams"], 2)
+        self.assertEqual(result["baseAce"]["sams"], 3)
+        self.assertGreaterEqual(result["baseAce"]["cap"], 1)
+        self.assertEqual(result["heliEasy"]["lives"], 5)
+        self.assertEqual(result["heliAce"]["lives"], 2)
+        self.assertGreater(result["heliAce"]["tanks"], result["heliEasy"]["tanks"])
+        self.assertGreater(result["heliAce"]["sams"], result["heliEasy"]["sams"])
 
 
 if __name__ == "__main__":
