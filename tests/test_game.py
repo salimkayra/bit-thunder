@@ -3228,7 +3228,7 @@ const { initGame, stepFrame } = await mod('src/main.js');
 const { setTheater, startActiveMission } = await mod('src/scenarios.js');
 const { handleKeyDown } = await mod('src/input.js');
 const { project3DPoint, get3DCameraState } = await mod('src/renderer3d.js');
-const { apply3DMouseDelta } = await mod('src/world3d.js');
+const { apply3DMouseDelta, adjust3DZoom } = await mod('src/world3d.js');
 
 initGame();
 
@@ -3267,38 +3267,63 @@ const ultraAfterJ2 = state.cam3DMode;
 handleKeyDown({ code: 'KeyJ', repeat: false });
 const ultraAfterJ3 = state.cam3DMode;
 
-// 3. Press [O] again -> TRUE 3D MODE (Full 3D movement, 3D mouse aiming, LxWxH radar & all 8 tactical views!)
+// 3. Press [O] again -> TRUE 3D MODE (War Thunder 3rd-Person default, Mouse-Aim Instructor, Sniper Zoom, LxWxH radar & all 8 views!)
 handleKeyDown({ code: 'KeyO', repeat: false });
 const afterO2Mode = state.viewMode;
 const afterO2MenuLbl = document.getElementById('menu-view-label').textContent;
 const afterO2HudLbl = document.getElementById('btn-hud-view').textContent;
 const afterO2ViewsBarHidden = document.getElementById('hud-3d-views-bar').classList.contains('hidden');
+const defaultTrue3DView = state.true3DView;
 
-// Verify 3D Mouse Control & True 3D Movement (x, y, z all change when turning & climbing!)
+// Verify NO runaway idle spin before mouse moves + smooth War Thunder Mouse-Aim Instructor + 3D Movement (x, y, z)
 stepFrame(0.016);
+const aimBeforeIdle = state.true3D.aimYaw;
+for (let i = 0; i < 6; i++) stepFrame(0.03);
+const aimAfterIdle = state.true3D.aimYaw;
+
 const startPos = { x: pp.x, y: pp.y, z: pp.z || 0 };
-apply3DMouseDelta(180, -90); // Mouse right + up -> 3D yaw & pitch!
+apply3DMouseDelta(180, -90); // Mouse right + up -> War Thunder White Aim Circle yaw & pitch!
 state.keys['KeyW'] = true;
 for (let i = 0; i < 15; i++) stepFrame(0.04);
 state.keys['KeyW'] = false;
 const movedPos = { x: pp.x, y: pp.y, z: pp.z || 0, yaw3d: pp.yaw3d, pitch3d: pp.pitch3d };
 const aimAfterMouse = { yaw: state.true3D.aimYaw, pitch: state.true3D.aimPitch };
 
+// Verify War Thunder Sniper Zoom ([ShiftLeft] + scroll-wheel zoom) scales focal length & zoom factor!
+const camBeforeZoom = get3DCameraState();
+handleKeyDown({ code: 'ShiftLeft', repeat: false });
+for (let i = 0; i < 12; i++) stepFrame(0.05);
+const zoomAfterShift = state.true3D.zoom;
+const camAfterZoom = get3DCameraState();
+adjust3DZoom(0.4);
+for (let i = 0; i < 8; i++) stepFrame(0.05);
+const zoomAfterWheel = state.true3D.zoom;
+handleKeyDown({ code: 'ShiftLeft', repeat: false }); // toggle back off
+for (let i = 0; i < 12; i++) stepFrame(0.05);
+
+// Verify War Thunder 3D Flares [F]
+const cmBefore = state.countermeasures.length;
+handleKeyDown({ code: 'KeyF', repeat: false });
+const cmAfterFlares = state.countermeasures.length;
+
 // Verify 3D Target Lock [R] + 3D Volumetric Radar (Height x Length x Width labels & LxWxH telemetry!)
+// + Top-Center 360° Bearing Compass & Capture Zones (A/B/C) rendered on canvas
 state.radarCtx.calls.length = 0;
+state.skyCtx.calls.length = 0;
 handleKeyDown({ code: 'KeyR', repeat: false });
 stepFrame(0.016);
 const radarTexts = state.radarCtx.calls.filter((c) => c[0] === 'fillText').map((c) => c[1]);
+const skyTextsThird = state.skyCtx.calls.filter((c) => c[0] === 'fillText').map((c) => c[1]);
 const radarModeTxt = document.getElementById('radar-mode-txt').textContent;
 const radarSttTxt = document.getElementById('radar-stt-strip').firstElementChild.textContent;
 const radarClutterFlag = document.getElementById('radar-clutter-flag').textContent;
 
-// Verify 1st-Person <-> 3rd-Person toggle via [J] in TRUE 3D!
-const cam3DFpv = get3DCameraState();
+// Verify 3rd-Person <-> 1st-Person toggle via [J] in TRUE 3D! (War Thunder defaults to THIRD, [J] switches to FPV!)
+const cam3DThird = get3DCameraState();
 handleKeyDown({ code: 'KeyJ', repeat: false });
 const viewAfterJ = state.true3DView;
 stepFrame(0.016);
-const cam3DThird = get3DCameraState();
+const cam3DFpv = get3DCameraState();
 
 // Verify ALL 6 Specialized Tactical 3D Views (Bombing, MQ-9 Reaper Laser, Missile, Periscope, Tank Cannon, Deck) + [Y] cycle!
 const viewOverlayTexts = {};
@@ -3322,14 +3347,42 @@ const mslsBefore = state.missiles.length;
 handleKeyDown({ code: 'KeyX', repeat: false });
 const mslsAfterFire = state.missiles.length;
 
-// Verify [Y] cycles through True 3D views cleanly
-setTrue3DView('FPV');
+// Verify [Y] cycles through True 3D views cleanly (THIRD -> FPV -> BOMBING)
+setTrue3DView('THIRD');
 handleKeyDown({ code: 'KeyY', repeat: false });
 const viewAfterY1 = state.true3DView;
 handleKeyDown({ code: 'KeyY', repeat: false });
 const viewAfterY2 = state.true3DView;
 
-// Verify ALL 5 theaters + ALL 4 graphics tiers render cleanly in TRUE 3D!
+// Verify War Thunder Tank Armor Penetration Indicator (GREEN/YELLOW/RED) + Hit-Marker & Golden Kill Banner!
+setTheater('GROUND');
+state.selectedMode = 'ground_duel';
+startActiveMission();
+setTrue3DView('THIRD');
+const pt = state.playerTank;
+const enemyTank = state.tanks.find((t) => t.alive && t.team !== pt.team);
+const graceBefore = enemyTank.spawnGrace;
+enemyTank.x = pt.x + 260;
+enemyTank.z = pt.z || 0;
+enemyTank.hp = 30;
+state.true3D.aimYaw = 0;
+state.true3D.aimPitch = 0.04;
+pt.yaw3d = 0;
+pt.turretYaw3d = 0;
+pt.turretPitch3d = 0.04;
+stepFrame(0.05);
+const graceAfter = enemyTank.spawnGrace;
+enemyTank.spawnGrace = 0;
+const tankPenState = state.true3D.penState;
+const tankPenDistM = state.true3D.penDistM;
+handleKeyDown({ code: 'Space', repeat: false });
+state.keys['Space'] = false;
+for (let i = 0; i < 20; i++) stepFrame(0.025);
+const hitMarkerAfterKill = state.true3D.hitMarkerTimer;
+const killBannerAfterKill = state.true3D.killBannerText;
+const enemyTankAliveAfterKill = enemyTank.alive;
+
+// Verify ALL 5 theaters + ALL 4 graphics tiers render cleanly in TRUE 3D (including near-plane polygon clipping)!
 const theater3DPolys = {};
 for (const [th, modeId] of [
   ['AIR', 'dogfight'],
@@ -3341,7 +3394,7 @@ for (const [th, modeId] of [
   setTheater(th);
   state.selectedMode = modeId;
   startActiveMission();
-  setTrue3DView(th === 'SEA' ? 'DECK' : (th === 'GROUND' ? 'TANK_CANNON' : 'FPV'));
+  setTrue3DView(th === 'SEA' ? 'DECK' : (th === 'GROUND' ? 'TANK_CANNON' : 'THIRD'));
   state.skyCtx.calls.length = 0;
   stepFrame(0.016);
   theater3DPolys[th] = state.skyCtx.calls.filter((c) => c[0] === 'fill').length;
@@ -3378,16 +3431,26 @@ console.log(JSON.stringify({
   afterO2MenuLbl,
   afterO2HudLbl,
   afterO2ViewsBarHidden,
+  defaultTrue3DView,
+  aimBeforeIdle,
+  aimAfterIdle,
   startPos,
   movedPos,
   aimAfterMouse,
+  focalBeforeZoom: camBeforeZoom.focal,
+  focalAfterZoom: camAfterZoom.focal,
+  zoomAfterShift,
+  zoomAfterWheel,
+  cmBefore,
+  cmAfterFlares,
   radarTexts,
+  skyTextsThird,
   radarModeTxt,
   radarSttTxt,
   radarClutterFlag,
-  cam3DFpvHideSelf: cam3DFpv.hideSelf,
-  viewAfterJ,
   cam3DThirdHideSelf: cam3DThird.hideSelf,
+  viewAfterJ,
+  cam3DFpvHideSelf: cam3DFpv.hideSelf,
   viewOverlayTexts,
   shellsBefore,
   shellsAfterReaper,
@@ -3397,6 +3460,13 @@ console.log(JSON.stringify({
   mslsAfterFire,
   viewAfterY1,
   viewAfterY2,
+  graceBefore,
+  graceAfter,
+  tankPenState,
+  tankPenDistM,
+  hitMarkerAfterKill,
+  killBannerAfterKill,
+  enemyTankAliveAfterKill,
   theater3DPolys,
   rendered3DTiers,
   afterO3Wrap,
@@ -3406,7 +3476,7 @@ console.log(JSON.stringify({
         )
         # 1. Three View Modes: 2D -> 2D_ULTRA -> 3D
         self.assertEqual(result["order"], ["2D", "2D_ULTRA", "3D"])
-        self.assertEqual(result["true3DViews"], ["FPV", "THIRD", "BOMBING", "REAPER_LASER", "MISSILE", "PERISCOPE", "TANK_CANNON", "DECK"])
+        self.assertEqual(result["true3DViews"], ["THIRD", "FPV", "BOMBING", "REAPER_LASER", "MISSILE", "PERISCOPE", "TANK_CANNON", "DECK"])
         self.assertEqual(result["initMode"], "2D")
         self.assertTrue(result["initViewsBarHidden"])
 
@@ -3422,31 +3492,40 @@ console.log(JSON.stringify({
         self.assertEqual(result["ultraAfterJ2"], "TACTICAL")
         self.assertEqual(result["ultraAfterJ3"], "FPV")
 
-        # 3. TRUE 3D MODE: 3D Movement (x, y, z) + Mouse 3D Aiming + 1st/3rd Person + LxWxH Radar + All 6 Tactical Views!
+        # 3. TRUE 3D MODE (War Thunder Overhaul): Default THIRD + Mouse-Aim Instructor + Sniper Zoom + LxWxH Radar + All 8 Views!
         self.assertEqual(result["afterO2Mode"], "3D")
         self.assertEqual(result["afterO2MenuLbl"], "3D FULL ✦")
         self.assertEqual(result["afterO2HudLbl"], "3D FULL [O]")
         self.assertFalse(result["afterO2ViewsBarHidden"])
+        self.assertEqual(result["defaultTrue3DView"], "THIRD")
 
-        # True 3D spatial movement across Length (x), Height (y), AND Width (z) via 3D mouse aiming!
+        # No runaway spinning when mouse hasn't moved; smooth 3D movement across Length (x), Height (y), AND Width (z) via mouse delta!
+        self.assertAlmostEqual(result["aimBeforeIdle"], result["aimAfterIdle"], places=4)
         self.assertNotAlmostEqual(result["aimAfterMouse"]["yaw"], 0.0, places=2)
         self.assertNotAlmostEqual(result["aimAfterMouse"]["pitch"], 0.0, places=2)
         self.assertGreater(abs(result["movedPos"]["z"] - result["startPos"]["z"]), 15.0)
         self.assertGreater(abs(result["movedPos"]["x"] - result["startPos"]["x"]), 15.0)
         self.assertGreater(abs(result["movedPos"]["y"] - result["startPos"]["y"]), 5.0)
 
-        # True 3D Volumetric Radar with Height (HGT), Length (LEN), and Width (WID)!
+        # War Thunder Sniper Optics Zoom ([Shift] + Mouse Wheel) & 3D Flares ([F])!
+        self.assertGreater(result["zoomAfterShift"], 1.8)
+        self.assertGreater(result["focalAfterZoom"], result["focalBeforeZoom"] * 1.6)
+        self.assertGreater(result["zoomAfterWheel"], result["zoomAfterShift"])
+        self.assertGreater(result["cmAfterFlares"], result["cmBefore"])
+
+        # True 3D Volumetric Radar with Height (HGT), Length (LEN), and Width (WID) + 360° Bearing Compass!
         self.assertEqual(result["radarModeTxt"], "3D-LWH")
         self.assertEqual(result["radarClutterFlag"], "L×W×H")
         self.assertIn("LEN", result["radarTexts"])
         self.assertIn("WID", result["radarTexts"])
         self.assertIn("HGT", result["radarTexts"])
         self.assertIn("3D L:", result["radarSttTxt"])
+        self.assertTrue(any(c in result["skyTextsThird"] for c in ("N", "NE", "E", "SE", "S", "SW", "W", "NW")))
 
-        # 1st-Person <-> 3rd-Person toggle via [J]
-        self.assertTrue(result["cam3DFpvHideSelf"])
-        self.assertEqual(result["viewAfterJ"], "THIRD")
+        # 3rd-Person <-> 1st-Person toggle via [J]
         self.assertFalse(result["cam3DThirdHideSelf"])
+        self.assertEqual(result["viewAfterJ"], "FPV")
+        self.assertTrue(result["cam3DFpvHideSelf"])
 
         # All 6 Specialized Tactical 3D Views render their dedicated overlays & weapons!
         self.assertIn("3D BOMBING VIEW", result["viewOverlayTexts"]["BOMBING"])
@@ -3458,8 +3537,16 @@ console.log(JSON.stringify({
         self.assertEqual(result["shellsAfterReaper"], result["shellsBefore"] + 1)
         self.assertEqual(result["bombsAfterDrop"], result["bombsBefore"] + 1)
         self.assertEqual(result["mslsAfterFire"], result["mslsBefore"] + 1)
-        self.assertEqual(result["viewAfterY1"], "THIRD")
+        self.assertEqual(result["viewAfterY1"], "FPV")
         self.assertEqual(result["viewAfterY2"], "BOMBING")
+
+        # War Thunder Armor Penetration Indicator + spawnGrace decay + Hit-Marker & TARGET DESTROYED Kill Banner!
+        self.assertLess(result["graceAfter"], result["graceBefore"])
+        self.assertIn(result["tankPenState"], ("GREEN", "YELLOW", "RED"))
+        self.assertGreater(result["tankPenDistM"], 0)
+        self.assertFalse(result["enemyTankAliveAfterKill"])
+        self.assertGreater(result["hitMarkerAfterKill"], 0.0)
+        self.assertEqual(result["killBannerAfterKill"], "TARGET DESTROYED")
 
         # All 5 theaters + all 4 graphics tiers render rich 3D polygons in TRUE 3D!
         for th in ("AIR", "SEA", "GROUND", "HELI", "COMBINED"):

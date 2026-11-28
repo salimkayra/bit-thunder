@@ -27,9 +27,9 @@ export const state = {
   submarinesEnabled: true,
   strikeDifficulty: 'NORMAL', // 'EASY' | 'NORMAL' | 'HARD' | 'ACE' for Bomber & Strike missions!
   graphicsQuality: 'HIGH', // 'CLASSIC' (1) | 'HIGH' (2) | 'ULTRA' (3) | 'REALISTIC' (4)
-  viewMode: '2D', // '2D' | '2D_ULTRA' (combined 2.5D + 1st-person on 2D plane) | '3D' (True 3D movement & 3D aiming!)
+  viewMode: '2D', // '2D' | '2D_ULTRA' (combined 2.5D + 1st-person on 2D plane) | '3D' (War Thunder-style True 3D!)
   cam3DMode: 'FPV', // Used in 2D_ULTRA: 'FPV' | 'CHASE' | 'TACTICAL'
-  true3DView: 'FPV', // Used in TRUE 3D: 'FPV' | 'THIRD' | 'BOMBING' | 'REAPER_LASER' | 'MISSILE' | 'PERISCOPE' | 'TANK_CANNON' | 'DECK'
+  true3DView: 'THIRD', // Used in TRUE 3D (War Thunder default 3rd-Person!): 'THIRD' | 'FPV' | 'BOMBING' | 'REAPER_LASER' | 'MISSILE' | 'PERISCOPE' | 'TANK_CANNON' | 'DECK'
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
@@ -38,11 +38,23 @@ export const state = {
   true3D: {
     aimYaw: 0,
     aimPitch: 0,
+    zoom: 1.0,
+    targetZoom: 1.0,
+    sniperZoom: false,
     mouseDeltaX: 0,
     mouseDeltaY: 0,
+    lastClientX: null,
+    lastClientY: null,
     pointerLocked: false,
     laserTarget: null,
     laserWorldPos: { x: WORLD_W / 2, y: BASE_Y, z: 0 },
+    hitMarkerTimer: 0,
+    hitMarkerCrit: false,
+    killBannerText: '',
+    killBannerSub: '',
+    killBannerTimer: 0,
+    penState: 'NONE', // 'NONE' | 'GREEN' | 'YELLOW' | 'RED' (War Thunder Armor Pen Indicator!)
+    penDistM: 0,
     initialized: false
   },
 
@@ -356,7 +368,7 @@ export function setGraphicsQuality(qualityId = null, announce = false) {
 
 export const VIEW_MODE_ORDER = ['2D', '2D_ULTRA', '3D'];
 export const CAM_3D_MODES = ['FPV', 'CHASE', 'TACTICAL'];
-export const TRUE_3D_VIEWS = ['FPV', 'THIRD', 'BOMBING', 'REAPER_LASER', 'MISSILE', 'PERISCOPE', 'TANK_CANNON', 'DECK'];
+export const TRUE_3D_VIEWS = ['THIRD', 'FPV', 'BOMBING', 'REAPER_LASER', 'MISSILE', 'PERISCOPE', 'TANK_CANNON', 'DECK'];
 
 const TRUE_3D_VIEW_META = {
   FPV:          { btnId: 'btn-3dv-fpv',       short: '1ST',    label: '1ST PERSON COCKPIT / BRIDGE',  activeCls: 'bg-fuchsia-500 text-white' },
@@ -602,6 +614,12 @@ export function resetEntities() {
   state.true3D.initialized = false;
   state.true3D.aimYaw = 0;
   state.true3D.aimPitch = 0;
+  state.true3D.zoom = 1.0;
+  state.true3D.targetZoom = 1.0;
+  state.true3D.sniperZoom = false;
+  state.true3D.hitMarkerTimer = 0;
+  state.true3D.killBannerTimer = 0;
+  state.true3D.penState = 'NONE';
   state.true3D.laserTarget = null;
 }
 

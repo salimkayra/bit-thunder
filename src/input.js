@@ -1,7 +1,7 @@
 // Keyboard, mouse, touch, and menu/HUD input bindings.
 import { audio } from './audio.js';
 import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty, setGraphicsQuality, setViewMode, cycle3DCameraMode, setTrue3DView, cycleTrue3DView } from './state.js';
-import { apply3DMouseDelta, fire3DPrimaryWeapon, fire3DMissile, drop3DBomb, fire3DTorpedo, lock3DTarget } from './world3d.js';
+import { apply3DMouseDelta, toggle3DSniperZoom, adjust3DZoom, deploy3DFlares, fire3DPrimaryWeapon, fire3DMissile, drop3DBomb, fire3DTorpedo, lock3DTarget } from './world3d.js';
 import { BOMBER_DEFS, SHIP_DEFS, SUBMARINE_DEFS } from './seaConstants.js';
 import { TANK_DEFS, AA_VEHICLE_DEFS, HIMARS_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
 import { HELI_DEFS } from './heliConstants.js';
@@ -457,6 +457,7 @@ export function getNormalizedKeyCode(e) {
     u: 'KeyU', U: 'KeyU', i: 'KeyI', I: 'KeyI', k: 'KeyK', K: 'KeyK', p: 'KeyP', P: 'KeyP',
     o: 'KeyO', O: 'KeyO', j: 'KeyJ', J: 'KeyJ', y: 'KeyY', Y: 'KeyY',
     '1': 'Digit1', '2': 'Digit2', '3': 'Digit3',
+    Shift: 'ShiftLeft',
     '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight'
   };
   return map[k] || '';
@@ -533,8 +534,10 @@ export function handleKeyDown(e) {
 
   if (state.gameState !== 'PLAYING' || state.isPausedForHelp) return;
 
-  // TRUE 3D MODE Weapon, Lock & Tactical Actions
+  // TRUE 3D MODE (War Thunder Style) Weapon, Sniper Zoom, Flares, Lock & Tactical Actions
   if (state.viewMode === '3D') {
+    if (code === 'ShiftLeft' || code === 'ShiftRight') { toggle3DSniperZoom(true); return; }
+    if (code === 'KeyF') { deploy3DFlares(); return; }
     if (code === 'KeyR') { lock3DTarget(); return; }
     if (code === 'Space') { fire3DPrimaryWeapon(); return; }
     if (code === 'KeyX') { fire3DMissile(null, null); return; }
@@ -650,19 +653,41 @@ export function bindInputs() {
   window.addEventListener('blur', () => {
     for (const k in state.keys) state.keys[k] = false;
     state.mouseState.down = false;
+    state.true3D.lastClientX = null;
+    state.true3D.lastClientY = null;
     state.touchState.up = state.touchState.down = state.touchState.ccw = state.touchState.cw = state.touchState.gun = state.touchState.gatling = false;
   });
 
   window.addEventListener('mousemove', (e) => {
     state.mouseState.clientX = e.clientX;
     state.mouseState.clientY = e.clientY;
-    if (state.viewMode === '3D' && state.gameState === 'PLAYING' && (e.movementX || e.movementY)) {
+    if (state.viewMode === '3D' && state.gameState === 'PLAYING') {
       const locked = typeof document !== 'undefined' && document.pointerLockElement === state.skyCanvas;
-      if (locked || state.mouseState.down) {
-        apply3DMouseDelta(e.movementX || 0, e.movementY || 0);
+      state.true3D.pointerLocked = locked;
+      let dx = 0;
+      let dy = 0;
+      if (locked && (e.movementX || e.movementY)) {
+        dx = e.movementX || 0;
+        dy = e.movementY || 0;
+      } else if (state.true3D.lastClientX !== null && state.true3D.lastClientY !== null) {
+        dx = e.clientX - state.true3D.lastClientX;
+        dy = e.clientY - state.true3D.lastClientY;
+        if (Math.abs(dx) > 220 || Math.abs(dy) > 220) { dx = 0; dy = 0; }
       }
+      state.true3D.lastClientX = e.clientX;
+      state.true3D.lastClientY = e.clientY;
+      if (dx || dy) apply3DMouseDelta(dx, dy);
+    } else {
+      state.true3D.lastClientX = e.clientX;
+      state.true3D.lastClientY = e.clientY;
     }
   });
+  window.addEventListener('wheel', (e) => {
+    if (state.viewMode === '3D' && state.gameState === 'PLAYING') {
+      adjust3DZoom(e.deltaY < 0 ? 0.35 : -0.35);
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+    }
+  }, { passive: false });
   state.skyCanvas.addEventListener('mousedown', (e) => {
     if (e.button === 0) state.mouseState.down = true;
     else if (e.button === 2 && state.viewMode === '3D' && state.gameState === 'PLAYING') {
