@@ -6,17 +6,30 @@ from __future__ import annotations
 import argparse
 import functools
 import http.server
+import json
 import pathlib
+import random
 import socketserver
+import string
+import threading
 import urllib.parse
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROTOTYPES_DIR = PROJECT_ROOT / "prototypes"
 DEFAULT_ENTRY = "prototypes/bit_thunder_classic_2d_pixel_radar_missile_dogfight_(v2).html"
+MAX_LOBBY_PLAYERS = 8
+
+_LOBBIES_LOCK = threading.Lock()
+_LOBBIES: dict[str, dict] = {}
+
+
+def _gen_lobby_code() -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "BT-" + "".join(random.choice(alphabet) for _ in range(4))
 
 
 class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
-    """Static file handler with Cache-Control disabled for rapid local testing."""
+    """Static file + Multiplayer Lobby JSON API handler for local & server hosting."""
 
     default_entry: str = DEFAULT_ENTRY
 
@@ -26,8 +39,40 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Expires", "0")
         super().end_headers()
 
+    def _send_json(self, status: int, payload: object) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _read_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(min(length, 65536))
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path == "/api/lobbies":
+            with _LOBBIES_LOCK:
+                self._send_json(200, {"maxPlayers": MAX_LOBBY_PLAYERS, "lobbies": list(_LOBBIES.values())})
+            return
+        if parsed.path.startswith("/api/lobbies/"):
+            code = urllib.parse.unquote(parsed.path.split("/api/lobbies/", 1)[1]).strip("/").upper()
+            with _LOBBIES_LOCK:
+                lobby = _LOBBIES.get(code)
+            if not lobby:
+                self._send_json(404, {"error": "LOBBY_NOT_FOUND"})
+            else:
+                self._send_json(200, lobby)
+            return
         if parsed.path in ("", "/"):
             target = self.default_entry
             if (PROJECT_ROOT / "index.html").exists():
@@ -38,6 +83,62 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             return
         super().do_GET()
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        body = self._read_json_body()
+
+        if parsed.path == "/api/lobbies":
+            with _LOBBIES_LOCK:
+                code = str(body.get("code") or _gen_lobby_code()).upper()
+                players = body.get("players")
+                if not isinstance(players, list) or not players:
+                    players = [{
+                        "id": "p_1",
+                        "name": str(body.get("hostName") or "CAPTAIN-1")[:16],
+                        "team": "ffa" if body.get("teamMode") == "FFA" else "blue",
+                        "isHost": True,
+                        "ready": True,
+                    }]
+                players = players[:MAX_LOBBY_PLAYERS]
+                lobby = {
+                    "code": code,
+                    "modeId": str(body.get("modeId") or "combined_8v8"),
+                    "theater": str(body.get("theater") or "COMBINED"),
+                    "teamMode": "FFA" if body.get("teamMode") == "FFA" else "TEAMS",
+                    "maxPlayers": MAX_LOBBY_PLAYERS,
+                    "players": players,
+                    "status": str(body.get("status") or "WAITING"),
+                }
+                _LOBBIES[code] = lobby
+            self._send_json(201, lobby)
+            return
+
+        if parsed.path.startswith("/api/lobbies/") and parsed.path.endswith("/join"):
+            code = urllib.parse.unquote(parsed.path[len("/api/lobbies/"):-len("/join")]).strip("/").upper()
+            with _LOBBIES_LOCK:
+                lobby = _LOBBIES.get(code)
+                if not lobby:
+                    self._send_json(404, {"error": "LOBBY_NOT_FOUND"})
+                    return
+                if len(lobby["players"]) >= MAX_LOBBY_PLAYERS:
+                    self._send_json(409, {"error": "LOBBY_FULL", "maxPlayers": MAX_LOBBY_PLAYERS})
+                    return
+                blue_n = sum(1 for p in lobby["players"] if p.get("team") == "blue")
+                red_n = sum(1 for p in lobby["players"] if p.get("team") == "red")
+                team = "ffa" if lobby["teamMode"] == "FFA" else ("blue" if blue_n <= red_n else "red")
+                player = {
+                    "id": f"p_{len(lobby['players']) + 1}",
+                    "name": str(body.get("name") or f"PILOT-{len(lobby['players']) + 1}")[:16],
+                    "team": team,
+                    "isHost": False,
+                    "ready": False,
+                }
+                lobby["players"].append(player)
+                self._send_json(200, lobby)
+            return
+
+        self._send_json(404, {"error": "UNKNOWN_ENDPOINT"})
 
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
