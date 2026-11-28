@@ -42,6 +42,8 @@ export function createPlane({
     : (standardEnemyInOp ? 0 : ((isPlayer && state.selectedMode === 'academy') ? Math.max(2, def.sarhMax) : def.sarhMax));
   const irCount = opMode ? 99 : (standardEnemyInOp ? Math.min(1, def.irMax) : def.irMax);
   const bombCount = def.bombMax || 0;
+  const asmCount = (isSeaBomber && state.theater === 'SEA') ? (def.asmMax || 2) : (def.asmMax || 0);
+  const torpCount = (isSeaBomber && state.theater === 'SEA') ? (def.torpMax || 2) : 0;
   const totalHp = opMode ? def.hpMax * 6 : def.hpMax;
 
   const p = {
@@ -91,6 +93,10 @@ export function createPlane({
     gunAmmo: opMode ? 9999 : def.gunMax,
     bombAmmo: bombCount,
     bombCap: bombCount,
+    asmAmmo: asmCount,
+    asmCap: asmCount,
+    torpAmmo: torpCount,
+    torpCap: torpCount,
     irAmmo: irCount,
     sarhAmmo: sarhCount,
     sarhCap: sarhCount,
@@ -164,12 +170,16 @@ export function swapPlayerWeapon() {
   const p = state.playerPlane;
   if (!p || !p.alive || p.abandoned) return;
   if (p.isBomber) {
-    if (p.def.irMax > 0) {
-      p.activeWeapon = p.activeWeapon === 'BOMB' ? 'IR' : 'BOMB';
-    } else {
-      p.activeWeapon = 'BOMB';
+    const cycle = ['BOMB'];
+    if (state.theater === 'SEA' || state.theater === 'COMBINED') {
+      if (p.asmCap > 0) cycle.push('ASM');
+      if (p.torpCap > 0) cycle.push('TORP');
     }
+    if (p.def.irMax > 0) cycle.push('IR');
+    const idx = cycle.indexOf(p.activeWeapon);
+    p.activeWeapon = cycle[(idx + 1) % cycle.length];
     audio.beep(580, 0.05, 0.04, 'triangle');
+    pushEventToast(`ORDNANCE: ${p.activeWeapon === 'BOMB' ? (state.theater === 'GROUND' ? 'LASER-GUIDED BOMBS' : 'HE BOMBS') : (p.activeWeapon === 'ASM' ? 'ASM-84 ANTI-SHIP MISSILE' : (p.activeWeapon === 'TORP' ? 'AIR-DROPPED MK-48 TORPEDO' : 'AIM-9P IR'))}`, 'text-amber-300 border-amber-400');
     return;
   }
   p.activeWeapon = p.activeWeapon === 'IR' ? 'SARH' : 'IR';

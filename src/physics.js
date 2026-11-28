@@ -140,7 +140,7 @@ export function updatePlanes(dt) {
         const needsService =
           p.hp < p.hpMax ||
           p.comp.radar < 1 || p.comp.wings < 1 || p.comp.engine < 1 || p.comp.tail < 1 ||
-          p.gunAmmo < p.def.gunMax || p.bombAmmo < p.bombCap || p.irAmmo < p.def.irMax || p.sarhAmmo < p.sarhCap || p.cmAmmo < p.def.cmMax;
+          p.gunAmmo < p.def.gunMax || p.bombAmmo < p.bombCap || p.asmAmmo < p.asmCap || p.torpAmmo < p.torpCap || p.irAmmo < p.def.irMax || p.sarhAmmo < p.sarhCap || p.cmAmmo < p.def.cmMax;
 
         if (needsService) {
           p.repairTimer += dt;
@@ -153,6 +153,8 @@ export function updatePlanes(dt) {
             p.comp.tail = 1.0;
             p.gunAmmo = p.def.gunMax;
             p.bombAmmo = p.bombCap;
+            p.asmAmmo = p.asmCap;
+            p.torpAmmo = p.torpCap;
             p.irAmmo = p.def.irMax;
             p.sarhAmmo = p.sarhCap;
             p.cmAmmo = p.def.cmMax;

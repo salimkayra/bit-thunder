@@ -613,7 +613,9 @@ export function updateFlightHUD(dt) {
 
     document.getElementById('hud-gun').textContent = p.gunAmmo;
     document.getElementById('hud-ir').textContent = p.isBomber ? p.bombAmmo : p.irAmmo;
-    document.getElementById('hud-sarh').textContent = p.isBomber ? p.irAmmo : p.sarhAmmo;
+    document.getElementById('hud-sarh').textContent = p.isBomber
+      ? (state.theater === 'SEA' ? `${p.asmAmmo || 0}/${p.torpAmmo || 0}` : p.irAmmo)
+      : p.sarhAmmo;
     document.getElementById('hud-cm').textContent = p.cmAmmo;
 
     const rowIr = document.getElementById('row-ir');
@@ -622,14 +624,22 @@ export function updateFlightHUD(dt) {
 
     if (p.isBomber) {
       const bombSelected = p.activeWeapon === 'BOMB';
+      const isSeaB = state.theater === 'SEA';
       rowIr.className = bombSelected ? 'flex justify-between gap-2 px-1 rounded bg-orange-500/25 border border-orange-400/60' : 'flex justify-between gap-2 px-1 rounded';
-      rowSarh.className = !bombSelected ? 'flex justify-between gap-2 px-1 rounded bg-amber-500/25 border border-amber-400/60' : 'flex justify-between gap-2 px-1 rounded';
-      rowIr.firstElementChild.textContent = bombSelected ? '►HE BOMBS' : 'HE BOMBS';
-      rowSarh.firstElementChild.textContent = !bombSelected ? '►IR AIM-9' : 'IR AIM-9';
-      pill.textContent = p.bombAmmo <= 0
-        ? (state.theater === 'GROUND' ? 'BOMB BAY EMPTY — LAND ON BLUE RUNWAY TO RELOAD!' : 'BOMB BAY EMPTY — LAND ON BLUE CARRIER TO RELOAD!')
-        : (state.theater === 'GROUND' ? 'STRIKE BOMBER: ALIGN CCIP ON TARGET & PRESS [X / B] TO DROP!' : 'CARRIER BOMBER: ALIGN CCIP ON SHIP & PRESS [X / B] TO DROP!');
-      pill.className = p.bombAmmo <= 0
+      rowSarh.className = !bombSelected ? 'flex justify-between gap-2 px-1 rounded bg-emerald-500/25 border border-emerald-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowIr.firstElementChild.textContent = bombSelected
+        ? (state.theater === 'GROUND' ? '►LGB BOMBS' : '►HE BOMBS')
+        : (state.theater === 'GROUND' ? 'LGB BOMBS' : 'HE BOMBS');
+      rowSarh.firstElementChild.textContent = isSeaB
+        ? (p.activeWeapon === 'ASM' ? '►ASM/TORP' : (p.activeWeapon === 'TORP' ? 'ASM/►TORP' : 'ASM/TORP'))
+        : (!bombSelected ? '►IR AIM-9' : 'IR AIM-9');
+      const outAll = p.bombAmmo <= 0 && (!isSeaB || ((p.asmAmmo || 0) <= 0 && (p.torpAmmo || 0) <= 0));
+      pill.textContent = outAll
+        ? (state.theater === 'GROUND' ? 'LGB BAY EMPTY — LAND ON BLUE RUNWAY TO RELOAD!' : 'ORDNANCE EMPTY — LAND ON BLUE CARRIER TO RELOAD!')
+        : (state.theater === 'GROUND'
+          ? 'LASER-GUIDED BOMBS: LOCK/POINT TARGET & PRESS [X/B] — LGB GUIDES ONTO TARGET!'
+          : `CARRIER BOMBER: [Q] SWAP (ACTIVE: ${p.activeWeapon}) • [B] BOMB • [E] ASM-84 • [Z] TORPEDO`);
+      pill.className = outAll
         ? 'bg-amber-950/90 border border-amber-400 px-3 py-0.5 rounded text-[11px] font-bold text-amber-200'
         : 'bg-slate-950/80 border border-orange-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-orange-300';
     } else if (p.activeWeapon === 'IR') {

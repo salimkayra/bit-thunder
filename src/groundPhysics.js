@@ -133,7 +133,7 @@ export function updateTankAI(t, dt) {
       targetVx: tgt.vx || 0,
       speed: t.def.shellSpeed,
       gravity: TANK_SHELL_GRAVITY,
-      minElev: 0.05,
+      minElev: -0.52,
       maxElev: 1.22,
       currentElevRad: t.turretElev,
       shooterFacing: t.facing,
@@ -142,7 +142,7 @@ export function updateTankAI(t, dt) {
     });
 
     const scatter = (Math.random() - 0.5) * 0.045;
-    t.turretElev = clamp(fcc.elevRad + scatter, 0.05, 1.22);
+    t.turretElev = clamp(fcc.elevRad + scatter, -0.52, 1.22);
     t.aimAngle = t.facing === 1 ? -t.turretElev : wrapAngle(Math.PI + t.turretElev);
 
     if (dist < 3800 && dist > 180 && t.shellCooldown <= 0 && Math.random() < 0.055) {
@@ -216,12 +216,13 @@ export function updateTanks(dt) {
         const dx = worldMX - t.x;
         const dy = worldMY - (t.y - 24);
         if (Math.abs(dx) > 12) t.facing = dx >= 0 ? 1 : -1;
-        const rawAng = Math.atan2(Math.min(-6, dy), dx);
-        t.aimAngle = rawAng;
-        t.turretElev = t.facing === 1 ? clamp(-rawAng, 0.04, 1.24) : clamp(wrapAngle(rawAng - Math.PI), 0.04, 1.24);
+        const rawAng = Math.atan2(dy, dx);
+        const rawElev = t.facing === 1 ? -rawAng : wrapAngle(rawAng - Math.PI);
+        t.turretElev = clamp(rawElev, -0.55, 1.24);
+        t.aimAngle = t.facing === 1 ? -t.turretElev : wrapAngle(Math.PI + t.turretElev);
       } else {
-        if (elevUp) t.turretElev = clamp(t.turretElev + 0.95 * dt, 0.04, 1.24);
-        if (elevDown) t.turretElev = clamp(t.turretElev - 0.95 * dt, 0.04, 1.24);
+        if (elevUp) t.turretElev = clamp(t.turretElev + 0.95 * dt, -0.55, 1.24);
+        if (elevDown) t.turretElev = clamp(t.turretElev - 0.95 * dt, -0.55, 1.24);
         t.aimAngle = t.facing === 1 ? -t.turretElev : wrapAngle(Math.PI + t.turretElev);
       }
 
@@ -403,11 +404,32 @@ export function updateGroundProjectiles(dt) {
     }
   }
 
-  // 2. Ground Strike Bombs (Convoy Strike & Base Bombing!)
+  // 2. Ground Strike Bombs — Laser-Guided Bombs (LGB) steer directly onto designated targets!
   for (let i = state.bombs.length - 1; i >= 0; i--) {
     const bm = state.bombs[i];
     bm.life -= dt;
     bm.vy += 290 * dt;
+
+    if (bm.isLaserGuided) {
+      if (!bm.laserTarget || !bm.laserTarget.alive) {
+        let best = null;
+        let bestD = 900;
+        for (const gt of state.groundTargets) {
+          if (!gt.alive || gt.team === bm.team) continue;
+          const d = Math.abs(gt.x - bm.x);
+          if (d < bestD) { bestD = d; best = gt; }
+        }
+        bm.laserTarget = best;
+      }
+      if (bm.laserTarget && bm.laserTarget.alive) {
+        const dyRem = Math.max(12, (bm.laserTarget.y - 10) - bm.y);
+        const tRem = clamp((-bm.vy + Math.sqrt(Math.max(0, bm.vy * bm.vy + 2 * 290 * dyRem))) / 290, 0.08, 6.0);
+        const targetLeadX = bm.laserTarget.x + (bm.laserTarget.vx || 0) * tRem;
+        const desiredVx = clamp((targetLeadX - bm.x) / tRem, -460, 460);
+        bm.vx += (desiredVx - bm.vx) * Math.min(1, 5.5 * dt);
+      }
+    }
+
     bm.x += bm.vx * dt;
     bm.y += bm.vy * dt;
 

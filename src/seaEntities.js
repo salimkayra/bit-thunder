@@ -654,17 +654,54 @@ export function deployShipCountermeasures(s) {
 }
 
 // =========================================================================
-// CARRIER BOMBER BOMB RELEASE
+// CARRIER BOMBER ORDNANCE: LGB / NAVAL BOMBS, ANTI-SHIP MISSILES & AIR TORPEDOES
 // =========================================================================
+export function findLaserDesignatedGroundTarget(p) {
+  if (!p) return null;
+  if (p.radarTarget && p.radarTarget.alive && p.radarTarget.team !== p.team && (p.radarTarget.entityType === 'groundTarget' || p.radarTarget.entityType === 'tank')) {
+    return p.radarTarget;
+  }
+  const approxX = p.x + p.vx * 1.4;
+  let best = null;
+  let bestDist = 1100;
+  for (const gt of state.groundTargets) {
+    if (!gt.alive || gt.team === p.team) continue;
+    const d = Math.abs(gt.x - approxX);
+    if (d < bestDist) {
+      bestDist = d;
+      best = gt;
+    }
+  }
+  if (!best) {
+    for (const t of state.tanks) {
+      if (!t.alive || t.team === p.team) continue;
+      const d = Math.abs(t.x - approxX);
+      if (d < bestDist) {
+        bestDist = d;
+        best = t;
+      }
+    }
+  }
+  return best;
+}
+
 export function dropBomberBomb(p) {
   if (!p || !p.alive || p.abandoned || p.onGround || p.bombCooldown > 0) return false;
   if (p.bombAmmo <= 0) {
     if (p.isPlayer) {
       audio.beep(210, 0.09, 0.04, 'sawtooth');
-      pushEventToast('OUT OF BOMBS! LAND ON BLUE CARRIER TO RELOAD!', 'text-amber-300 border-amber-400');
+      pushEventToast(
+        state.theater === 'GROUND'
+          ? 'OUT OF LASER-GUIDED BOMBS! LAND ON BLUE RUNWAY TO RELOAD!'
+          : 'OUT OF BOMBS! LAND ON BLUE CARRIER TO RELOAD!',
+        'text-amber-300 border-amber-400'
+      );
     }
     return false;
   }
+
+  const isLgb = state.theater === 'GROUND' || state.selectedMode === 'ground_convoy' || state.selectedMode === 'ground_base' || state.theater === 'COMBINED';
+  const laserTarget = isLgb ? findLaserDesignatedGroundTarget(p) : null;
 
   p.bombAmmo--;
   p.bombCooldown = 0.42;
@@ -678,16 +715,133 @@ export function dropBomberBomb(p) {
     vy: Math.max(p.vy, 25),
     dmg: p.def.bombDmg || 155,
     splash: p.def.bombSplash || 95,
+    isLaserGuided: isLgb,
+    laserTarget,
     life: 16.0
   });
 
   if (state.gameState === 'PLAYING' && p.isPlayer) {
     audio.playBombDrop();
     if (p.bombAmmo === 0) {
-      pushEventToast('BOMB BAY EMPTY — RTB TO BLUE CARRIER FOR RELOAD!', 'text-amber-300 border-amber-400');
+      pushEventToast(
+        state.theater === 'GROUND'
+          ? 'LGB BAY EMPTY — RTB TO BLUE RUNWAY FOR RELOAD!'
+          : 'BOMB BAY EMPTY — RTB TO BLUE CARRIER FOR RELOAD!',
+        'text-amber-300 border-amber-400'
+      );
+    } else if (isLgb) {
+      pushEventToast(
+        laserTarget ? `LGB AWAY — LASER TRACKING ${laserTarget.callsign}! (${p.bombAmmo} LEFT)` : `LGB AWAY! (${p.bombAmmo} LEFT)`,
+        'text-emerald-300 border-emerald-400'
+      );
     } else {
       pushEventToast(`BOMB AWAY! (${p.bombAmmo} LEFT)`, 'text-orange-300 border-orange-400');
     }
+  }
+  return true;
+}
+
+export function fireBomberASM(p) {
+  if (!p || !p.alive || p.abandoned || p.onGround || p.mslCooldown > 0) return false;
+  if ((p.asmAmmo || 0) <= 0) {
+    if (p.isPlayer) {
+      audio.beep(210, 0.09, 0.04, 'sawtooth');
+      pushEventToast('OUT OF ANTI-SHIP MISSILES — LAND ON CARRIER TO REARM!', 'text-rose-300 border-rose-400');
+    }
+    return false;
+  }
+
+  let target = (p.radarTarget && p.radarTarget.alive && p.radarTarget.team !== p.team) ? p.radarTarget : null;
+  if (!target) {
+    const dir = Math.cos(p.angle) >= 0 ? 1 : -1;
+    target = state.ships
+      .filter((s) => s.alive && s.team !== p.team && (Math.sign(s.x - p.x) === dir || Math.abs(s.x - p.x) < 1200))
+      .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0] ||
+      state.ships.filter((s) => s.alive && s.team !== p.team).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0] ||
+      null;
+  }
+
+  if (!target) {
+    if (p.isPlayer) {
+      audio.beep(240, 0.09, 0.04, 'sawtooth');
+      pushEventToast('NO ENEMY SHIP DETECTED FOR ASM-84!', 'text-amber-300 border-amber-400');
+    }
+    return false;
+  }
+
+  p.asmAmmo--;
+  p.mslCooldown = 0.65;
+  state.missiles.push({
+    id: state.nextEntityId++,
+    type: 'ASM',
+    isHyper: Boolean(p.isOverpowered),
+    activeRadar: true,
+    team: p.team,
+    shooter: p,
+    target,
+    x: p.x + Math.cos(p.angle) * 20,
+    y: p.y + 10,
+    vx: p.vx + Math.cos(p.angle) * 180,
+    vy: Math.max(40, p.vy + 40),
+    angle: p.angle,
+    speed: Math.max(p.speed + 180, 520),
+    maxSpeed: 900,
+    accel: 460,
+    turnRate: 4.8,
+    vlsTimer: 0.16,
+    life: 16.0,
+    lostLock: false,
+    smokeAcc: 0
+  });
+
+  if (state.gameState === 'PLAYING' && p.isPlayer) {
+    audio.playMissileLaunch(true);
+    pushEventToast(`ASM-84 HARPOON LAUNCHED AT ${target.callsign}! (${p.asmAmmo} LEFT)`, 'text-emerald-300 border-emerald-400');
+  }
+  return true;
+}
+
+export function dropBomberTorpedo(p) {
+  if (!p || !p.alive || p.abandoned || p.onGround || p.mslCooldown > 0) return false;
+  if ((p.torpAmmo || 0) <= 0) {
+    if (p.isPlayer) {
+      audio.beep(210, 0.09, 0.04, 'sawtooth');
+      pushEventToast('OUT OF AIR-DROPPED TORPEDOES — LAND ON CARRIER TO REARM!', 'text-rose-300 border-rose-400');
+    }
+    return false;
+  }
+
+  const targetDir = Math.cos(p.angle) >= 0 ? 1 : -1;
+  const targetShip = (p.radarTarget && p.radarTarget.entityType === 'ship' && p.radarTarget.alive)
+    ? p.radarTarget
+    : state.ships
+      .filter((s) => s.alive && s.team !== p.team)
+      .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0] || null;
+
+  p.torpAmmo--;
+  p.mslCooldown = 0.65;
+  state.torpedoes.push({
+    id: state.nextEntityId++,
+    team: p.team,
+    shooter: p,
+    target: targetShip,
+    inAir: true,
+    x: p.x,
+    y: p.y + 10,
+    vx: p.vx * 0.72 + targetDir * 60,
+    vy: Math.max(p.vy, 35),
+    speed: 265,
+    dmg: 220,
+    isHyper: Boolean(p.isOverpowered),
+    life: 24.0,
+    alive: true,
+    decoyed: false,
+    bubbleAcc: 0
+  });
+
+  if (state.gameState === 'PLAYING' && p.isPlayer) {
+    audio.playTorpedoLaunch();
+    pushEventToast(`AIR-DROPPED MK-48 TORPEDO RELEASED! (${p.torpAmmo} LEFT)`, 'text-sky-300 border-sky-400');
   }
   return true;
 }

@@ -12,7 +12,7 @@ import {
   computeBombImpactX
 } from './seaEntities.js';
 import { solvePredictiveBallisticAim } from './ballistics.js';
-import { drawWorldAvionicsReticles } from './renderer.js';
+import { drawWorldAvionicsReticles, drawPixelCat } from './renderer.js';
 
 export function updateSeaCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -108,6 +108,9 @@ export function drawAircraftCarrier(skyCtx) {
   skyCtx.fillStyle = blink ? '#4ade80' : '#166534';
   skyCtx.fillRect(c.deckX1 - 6, y - 8, 6, 4);
   skyCtx.fillRect(c.deckX2, y - 8, 6, 4);
+
+  // Carrier mascot pixel cat sitting happily on the Blue Aircraft Carrier deck by the island!
+  drawPixelCat(skyCtx, ix + 48, y - 4, 1);
 }
 
 export function drawShipBallisticReticle(skyCtx, s, viewX, viewY) {

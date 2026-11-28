@@ -121,8 +121,8 @@ export function handleKeyDown(e) {
     else if (code === 'KeyQ') swapPlayerWeapon();
     else if (code === 'KeyX') fireMissile(state.playerPlane, null);
     else if (code === 'KeyB') dropBomberBomb(state.playerPlane);
-    else if (code === 'KeyZ') fireMissile(state.playerPlane, isBomberMode ? 'BOMB' : 'IR');
-    else if (code === 'KeyE') fireMissile(state.playerPlane, 'SARH');
+    else if (code === 'KeyZ') fireMissile(state.playerPlane, state.selectedMode === 'sea_bomber' ? 'TORP' : (isBomberMode ? 'BOMB' : 'IR'));
+    else if (code === 'KeyE') fireMissile(state.playerPlane, state.selectedMode === 'sea_bomber' ? 'ASM' : 'SARH');
     else if (code === 'KeyF') deployCountermeasures(state.playerPlane);
     else if (code === 'KeyC') ejectPilot(state.playerPlane);
   }

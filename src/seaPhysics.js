@@ -509,6 +509,22 @@ export function updateSeaProjectiles(dt) {
       continue;
     }
 
+    // Air-dropped Carrier Bomber Torpedo: falls through air, splashes into water, then switches to acoustic homing!
+    if (t.inAir) {
+      t.vy += BOMB_GRAVITY * dt;
+      t.x += t.vx * dt;
+      t.y += t.vy * dt;
+      if (t.y >= SEA_SURFACE_Y) {
+        t.inAir = false;
+        t.y = SEA_SURFACE_Y + 18;
+        t.vy = 0;
+        const dir = t.target && t.target.alive ? (t.target.x >= t.x ? 1 : -1) : (t.vx >= 0 ? 1 : -1);
+        t.vx = dir * t.speed;
+        spawnWaterPlume(t.x, SEA_SURFACE_Y, false);
+      }
+      continue;
+    }
+
     // Check Nixie acoustic decoy seduction (non-hyper torpedoes)
     if (!t.isHyper && !t.decoyed) {
       for (const cm of state.countermeasures) {

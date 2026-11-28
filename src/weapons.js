@@ -4,7 +4,7 @@ import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 import { getRadarMode } from './entities.js';
 import { updateIRSeeker } from './avionics.js';
-import { dropBomberBomb } from './seaEntities.js';
+import { dropBomberBomb, fireBomberASM, dropBomberTorpedo } from './seaEntities.js';
 
 export function fireCannon(p) {
   if (!p.alive || p.abandoned || p.gunAmmo <= 0 || p.gunCooldown > 0) return;
@@ -91,6 +91,12 @@ export function fireMissile(p, forcedType = null) {
   const type = forcedType || p.activeWeapon;
   if (type === 'BOMB') {
     return dropBomberBomb(p);
+  }
+  if (type === 'ASM') {
+    return fireBomberASM(p);
+  }
+  if (type === 'TORP') {
+    return dropBomberTorpedo(p);
   }
   if (p.mslCooldown > 0) return false;
 

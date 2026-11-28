@@ -18,7 +18,8 @@ import {
   computeGroundBombImpact
 } from './groundEntities.js';
 import { isGroundStrikeMode } from './groundCombat.js';
-import { drawAirbase, drawWorldAvionicsReticles } from './renderer.js';
+import { drawAirbase, drawWorldAvionicsReticles, drawPixelCat } from './renderer.js';
+import { findLaserDesignatedGroundTarget } from './seaEntities.js';
 
 export function updateGroundCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -224,7 +225,7 @@ export function drawTankBallisticReticle(skyCtx, t, viewX, viewY) {
       targetVy: rt.vy || 0,
       speed,
       gravity: TANK_SHELL_GRAVITY,
-      minElev: 0.04,
+      minElev: -0.55,
       maxElev: 1.24,
       currentElevRad: t.turretElev,
       shooterFacing: t.facing,
@@ -273,7 +274,28 @@ export function drawGroundBombCCIP(skyCtx, p) {
   if (!p || !p.alive || p.abandoned || p.onGround || p.bombAmmo <= 0) return;
   const imp = computeGroundBombImpact(p);
   const splashR = p.def.bombSplash || 120;
-  const aligned = state.groundTargets.some((gt) => gt.alive && gt.team !== p.team && Math.abs(gt.x - imp.x) < gt.width * 0.65 + splashR * 0.55);
+  const laserTgt = findLaserDesignatedGroundTarget(p);
+  const aligned = Boolean(laserTgt) || state.groundTargets.some((gt) => gt.alive && gt.team !== p.team && Math.abs(gt.x - imp.x) < gt.width * 0.65 + splashR * 0.55);
+
+  // Laser Designator Beam for Ground Laser-Guided Bombs (LGB)!
+  if (laserTgt) {
+    skyCtx.strokeStyle = 'rgba(74, 222, 128, 0.72)';
+    skyCtx.lineWidth = 2;
+    skyCtx.setLineDash([7, 4]);
+    skyCtx.beginPath();
+    skyCtx.moveTo(p.x, p.y + 8);
+    skyCtx.lineTo(laserTgt.x, laserTgt.y - 12);
+    skyCtx.stroke();
+    skyCtx.setLineDash([]);
+
+    skyCtx.strokeStyle = '#4ade80';
+    skyCtx.lineWidth = 2;
+    skyCtx.strokeRect(Math.round(laserTgt.x - 24), Math.round(laserTgt.y - 34), 48, 36);
+    skyCtx.font = 'bold 10px "JetBrains Mono", monospace';
+    skyCtx.fillStyle = '#4ade80';
+    skyCtx.textAlign = 'center';
+    skyCtx.fillText('LGB LASER LOCK ✓', Math.round(laserTgt.x), Math.round(laserTgt.y - 40));
+  }
 
   skyCtx.strokeStyle = aligned ? 'rgba(74, 222, 128, 0.85)' : 'rgba(251, 191, 36, 0.55)';
   skyCtx.lineWidth = aligned ? 2 : 1.5;
@@ -292,7 +314,7 @@ export function drawGroundBombCCIP(skyCtx, p) {
   skyCtx.font = 'bold 11px "JetBrains Mono", monospace';
   skyCtx.fillStyle = aligned ? '#4ade80' : '#fde047';
   skyCtx.textAlign = 'center';
-  skyCtx.fillText(aligned ? '✓ DROP NOW!' : 'CCIP', Math.round(imp.x), Math.round(imp.y + 20));
+  skyCtx.fillText(laserTgt ? '✓ LGB DROP!' : (aligned ? '✓ DROP NOW!' : 'CCIP LGB'), Math.round(imp.x), Math.round(imp.y + 20));
 }
 
 function drawGroundOffscreenIndicators(skyCtx, viewX, viewY) {
@@ -436,8 +458,11 @@ export function renderGroundWorld(dt) {
     skyCtx.fillRect(x, ty, 9, 3);
   }
 
-  // 5. Blue Airbase (Runway + Hangar Barn for Strike Planes!)
+  // 5. Blue Airbase (Runway + Hangar Barn + Barn Roof Cat for Ground Bomber Modes!)
   drawAirbase(GROUND_BLUE_BASE);
+  if (isGroundStrikeMode()) {
+    drawPixelCat(skyCtx, GROUND_BLUE_BASE.hangarX, GROUND_BLUE_BASE.y - 54, 1);
+  }
 
   // 6. Ground Targets (Supply Convoy Trucks, Red Base Structures, SAM & AAA Sites)
   for (const gt of state.groundTargets) {
@@ -531,8 +556,8 @@ export function renderGroundWorld(dt) {
     skyCtx.rotate(Math.atan2(bm.vy, bm.vx));
     skyCtx.fillStyle = '#1e293b';
     skyCtx.fillRect(-7, -3, 14, 6);
-    skyCtx.fillStyle = '#facc15';
-    skyCtx.fillRect(4, -2, 3, 4);
+    skyCtx.fillStyle = bm.isLaserGuided ? '#4ade80' : '#facc15';
+    skyCtx.fillRect(4, -2, 4, 4);
     skyCtx.restore();
   }
 
@@ -717,7 +742,7 @@ export function renderTankRadarAndRWR(dt) {
         targetVy: rt.vy || 0,
         speed: t.isOverpowered ? 1120 : t.def.shellSpeed,
         gravity: TANK_SHELL_GRAVITY,
-        minElev: 0.04,
+        minElev: -0.55,
         maxElev: 1.24,
         currentElevRad: t.turretElev,
         shooterFacing: t.facing,

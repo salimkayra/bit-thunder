@@ -31,6 +31,59 @@ export function updateCamera(dt) {
   }
 }
 
+export function drawPixelCat(skyCtx, x, y, facing = 1) {
+  const t = state.match.timeSec || 0;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const tailWag = Math.round(Math.sin(t * 4.2) * 2);
+  const blinking = (t % 4.5) > 4.32;
+
+  skyCtx.save();
+  skyCtx.translate(rx, ry);
+  skyCtx.scale(facing, 1);
+
+  // Cute swishing ginger tail
+  skyCtx.fillStyle = '#ea580c';
+  skyCtx.fillRect(-9, -6 + tailWag, 4, 2);
+  skyCtx.fillRect(-10, -9 + tailWag, 2, 4);
+
+  // Seated tabby body & paws
+  skyCtx.fillStyle = '#f97316';
+  skyCtx.fillRect(-5, -8, 10, 8);
+  skyCtx.fillStyle = '#fed7aa'; // cream belly & front paws
+  skyCtx.fillRect(0, -6, 4, 6);
+  skyCtx.fillRect(2, -2, 4, 2);
+
+  // Head + pointy ears
+  skyCtx.fillStyle = '#f97316';
+  skyCtx.fillRect(-3, -15, 9, 7);
+  skyCtx.fillRect(-3, -18, 3, 3); // Left ear
+  skyCtx.fillRect(3, -18, 3, 3);  // Right ear
+  skyCtx.fillStyle = '#fda4af';   // Pink inner ears
+  skyCtx.fillRect(-2, -17, 1, 2);
+  skyCtx.fillRect(4, -17, 1, 2);
+
+  // Cute collar with gold bell
+  skyCtx.fillStyle = '#ef4444';
+  skyCtx.fillRect(-3, -8, 8, 2);
+  skyCtx.fillStyle = '#facc15';
+  skyCtx.fillRect(2, -7, 2, 2);
+
+  // Eyes (blinks softly) + pink nose
+  skyCtx.fillStyle = '#0f172a';
+  if (blinking) {
+    skyCtx.fillRect(-1, -12, 2, 1);
+    skyCtx.fillRect(3, -12, 2, 1);
+  } else {
+    skyCtx.fillRect(-1, -13, 2, 2);
+    skyCtx.fillRect(3, -13, 2, 2);
+  }
+  skyCtx.fillStyle = '#fb7185';
+  skyCtx.fillRect(2, -11, 1, 1);
+
+  skyCtx.restore();
+}
+
 export function drawAirbase(base) {
   const skyCtx = state.skyCtx;
   const rwLen = base.x2 - base.x1;
@@ -84,6 +137,11 @@ export function drawAirbase(base) {
   skyCtx.fillRect(sx + 3, Math.round(base.y - 27 + waveY), 16, 6);
   skyCtx.fillStyle = '#ffffff';
   skyCtx.fillRect(sx + 9, Math.round(base.y - 27 + waveY), 5, 6);
+
+  // Friendly pixel mascot cat sitting right next to the Blue Hangar Barn!
+  if (base.team === 'blue') {
+    drawPixelCat(skyCtx, base.hangarX + 54, base.y, 1);
+  }
 }
 
 export function drawWorldAvionicsReticles(pp, viewX, viewY) {
