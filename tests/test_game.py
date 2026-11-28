@@ -98,9 +98,9 @@ class TestStaticIntegrity(unittest.TestCase):
             unknown = set("".join(rows)) - valid_chars
             self.assertEqual(unknown, set(), msg=f"{aircraft_id} unknown sprite pixels: {unknown}")
 
-        # Verify 4 Warships + 2 Submarines (14x36) and 4 Carrier Bombers (10x24) in seaConstants.js
+        # Verify 4 Warships + 2 Submarines + Independence X (14x36) and 4 Carrier Bombers (10x24) in seaConstants.js
         sea_arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", sea_constants_js, re.S)
-        self.assertEqual(len(sea_arts), 10)
+        self.assertEqual(len(sea_arts), 11)
         ship_chars = set(".OBLDSWYR")
         for vessel_id, block in sea_arts[:4] + sea_arts[8:]:
             rows = re.findall(r"'([^']+)'", block)
@@ -112,6 +112,16 @@ class TestStaticIntegrity(unittest.TestCase):
             self.assertEqual(len(rows), 10, msg=f"Bomber {bomber_id} height mismatch")
             self.assertEqual({len(r) for r in rows}, {24}, msg=f"Bomber {bomber_id} width mismatch")
             self.assertEqual(set("".join(rows)) - valid_chars, set(), msg=f"Bomber {bomber_id} unknown pixels")
+
+        # Verify special aircraft sprites in entities.js (A-10 Warthog, Seaplane, Sea Hawk Plane = 3 sprites, 10x24)
+        entities_js = (SRC_DIR / "entities.js").read_text(encoding="utf-8")
+        special_air_arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", entities_js, re.S)
+        self.assertEqual(len(special_air_arts), 3)
+        for sp_id, block in special_air_arts:
+            rows = re.findall(r"'([^']+)'", block)
+            self.assertEqual(len(rows), 10, msg=f"Special plane {sp_id} height mismatch")
+            self.assertEqual({len(r) for r in rows}, {24}, msg=f"Special plane {sp_id} width mismatch")
+            self.assertEqual(set("".join(rows)) - valid_chars, set(), msg=f"Special plane {sp_id} unknown pixels")
 
         # Verify Ground Vehicles (4 Tanks + 2 AA Vehicles + 2 Artillery = 8 sprites, 12x28) in groundConstants.js
         ground_constants_js = (SRC_DIR / "groundConstants.js").read_text(encoding="utf-8")
@@ -2218,6 +2228,295 @@ console.log(JSON.stringify({
         self.assertEqual(result["stateAfterLaunch"], {"theater": "HELI", "mode": "heli_strike"})
         self.assertTrue(result["detectedMobile"])
         self.assertTrue(result["touchUiVisible"])
+
+    def test_sea_token_war_seaplane_independence_x_reaper_and_seahawk_stealth(self) -> None:
+        result = run_node_module_test(
+            """
+const { PX_TO_M } = await mod('src/constants.js');
+const { state, recordKillstreakKill, TOKENS_PER_KILL, SEA_TOKEN_COSTS } = await mod('src/state.js');
+const { initGame, stepFrame } = await mod('src/main.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { createPlane, togglePlaneStealth } = await mod('src/entities.js');
+const { createShip, evaluateShipRadarDetection, fireShipCannon } = await mod('src/seaEntities.js');
+const { createTank, evaluateTankRadarDetection } = await mod('src/groundEntities.js');
+const { evaluateRadarDetection } = await mod('src/avionics.js');
+const { fireCannon, fireMissile } = await mod('src/weapons.js');
+const { activateSeaTokenVehicle, switchSeaShip } = await mod('src/seaCombat.js');
+const { updateSeaProjectiles } = await mod('src/seaPhysics.js');
+const { launchOrToggleShipDrone, cycleShipDroneOrder, updateDrones } = await mod('src/drones.js');
+const { toggleTokenMenuModal } = await mod('src/input.js');
+
+initGame();
+setTheater('SEA');
+state.selectedMode = 'sea_token_war';
+startActiveMission();
+
+const blueShips8v8 = state.ships.filter((s) => s.team === 'blue' && s.alive).length;
+const redShips8v8 = state.ships.filter((s) => s.team === 'red' && s.alive).length;
+
+// 1 kill = +5 tokens -> Seaplane (10) rejected!
+recordKillstreakKill(state.playerShip);
+const tokensAfter1 = state.killstreak.tokens;
+const seaplaneBlockedAt5 = !activateSeaTokenVehicle('seaplane');
+
+// 11 more kills -> 12 kills total = 60 tokens (= 10 + 20 + 30)!
+for (let k = 0; k < 11; k++) recordKillstreakKill(state.playerShip);
+const tokensAt60 = state.killstreak.tokens;
+
+// Verify [K] Token Menu renders Sea Warship Switcher & Elite Sea Units
+const seaMenuOpen = toggleTokenMenuModal(true);
+const seaMenuCardTitle3 = document.getElementById('token-card3-title').textContent;
+const seaShipGridCount = document.getElementById('token-ground-grid').children.length;
+toggleTokenMenuModal(false);
+
+// Free Warship Switch -> 0 tokens spent!
+switchSeaShip('kraken');
+const switchedShipId = state.playerShip ? state.playerShip.def.id : null;
+const tokensAfterFreeShip = state.killstreak.tokens;
+
+// 1. SEAPLANE (10 TOKENS): 4 torpedoes, dual cannons (2 rounds/shot), 10 flares, 2 missiles + camera tracks!
+const spawnedSeaplane = activateSeaTokenVehicle('seaplane');
+const tokensAfterSeaplane = state.killstreak.tokens;
+const sp = state.playerPlane;
+const spStats = {
+  id: sp.def.id,
+  torps: sp.torpAmmo,
+  msls: sp.asmAmmo,
+  flares: sp.cmAmmo,
+};
+state.bullets.length = 0;
+fireCannon(sp);
+const seaplaneDualCannonShots = state.bullets.length;
+for (let f = 0; f < 8; f++) stepFrame(0.016);
+const seaplaneCamDist = Math.hypot(state.cam.x - sp.x, state.cam.y - sp.y);
+
+// 2. INDEPENDENCE X (20 TOKENS): Explosive Artillery Cannon, 10 missiles, 8 torpedoes, 3-mode MQ-9 Reaper!
+const spawnedIndX = activateSeaTokenVehicle('independence_x');
+const tokensAfterIndX = state.killstreak.tokens;
+const indX = state.playerShip;
+const indStats = {
+  id: indX.def.id,
+  asm: indX.asmAmmo,
+  torp: indX.torpAmmo,
+  isArty: Boolean(indX.def.isNavalArtillery),
+};
+
+// Verify explosive artillery shell detonation on Independence X (shockwave rings + splash!)
+state.particles.length = 0;
+state.shells.length = 0;
+const artyVictim = createShip({ defId: 'arleigh', team: 'red', x: indX.x + 1100, facing: -1 });
+artyVictim.spawnGrace = 0;
+const artyVictimHp0 = artyVictim.hp;
+fireShipCannon(indX);
+const navShell = state.shells[0];
+navShell.x = artyVictim.x - 90;
+navShell.y = artyVictim.y - 25;
+navShell.vx = 0;
+navShell.vy = 260;
+for (let f = 0; f < 25; f++) {
+  updateSeaProjectiles(0.016);
+  if (state.shells.length === 0) break;
+}
+const indArtyShockwaves = state.particles.filter((p) => p.isShockwave).length;
+const indArtySplashHit = artyVictim.hp < artyVictimHp0;
+
+// MQ-9 Reaper: Mode 1 ATTACK (4 missiles -> returns to ship & reloads -> can redeploy!)
+state.drones.length = 0;
+state.missiles.length = 0;
+// Keep only one clean enemy target ship for deterministic Reaper tests
+state.ships = state.ships.filter((s) => s === indX);
+const foeNear = createShip({ defId: 'viper', team: 'red', x: indX.x + 1500, facing: -1 });
+const reaper1 = launchOrToggleShipDrone(indX);
+const reaperInitMode = reaper1.mode;
+const reaperInitMissiles = reaper1.missileAmmo;
+// Fire all 4 missiles in ATTACK mode
+for (let step = 0; step < 30; step++) {
+  reaper1.mslCooldown = 0;
+  reaper1.x = foeNear.x - 500;
+  updateDrones(0.05);
+  if (reaper1.returningToShip) break;
+}
+const attackEnteredRtb = Boolean(reaper1.returningToShip && reaper1.missileAmmo === 0);
+// Fly Reaper back to Independence X to complete reload
+reaper1.x = indX.x + 40;
+reaper1.y = indX.y - 46;
+updateDrones(0.05);
+const reloadedCountAfterAttack = indX.reaperReloadCount || 0;
+
+// Redeploy fresh Reaper (4/4 missiles) -> Cycle to DEFEND (<= 5km check + reload!)
+const reaper2 = launchOrToggleShipDrone(indX);
+const redeployedMissiles = reaper2.missileAmmo;
+const modeDefend = cycleShipDroneOrder(indX);
+state.missiles.length = 0;
+// Place enemy ship at 7 km (> 5 km) -> DEFEND must NOT fire!
+foeNear.x = indX.x + (7000 / PX_TO_M);
+reaper2.mslCooldown = 0;
+updateDrones(0.05);
+const defendIgnoredBeyond5km = reaper2.missileAmmo === 4;
+// Move enemy ship inside 5 km (3.5 km) -> DEFEND shoots all 4 missiles & returns to reload!
+foeNear.x = indX.x + (3500 / PX_TO_M);
+for (let step = 0; step < 25; step++) {
+  reaper2.mslCooldown = 0;
+  updateDrones(0.05);
+  if (reaper2.returningToShip) break;
+}
+const defendFiredAll4AndRtb = Boolean(reaper2.returningToShip && reaper2.missileAmmo === 0);
+reaper2.x = indX.x + 30;
+reaper2.y = indX.y - 46;
+updateDrones(0.05);
+const reloadedCountAfterDefend = indX.reaperReloadCount || 0;
+
+// Redeploy & Cycle to ARTILLERY CALL -> fly forward & press [SPACE] to remotely fire Independence X Artillery!
+const reaper3 = launchOrToggleShipDrone(indX);
+cycleShipDroneOrder(indX); // DEFEND
+const modeArtyCall = cycleShipDroneOrder(indX); // ARTILLERY CALL
+const artyCallManual = Boolean(reaper3.manualControl && state.activeDrone === reaper3);
+reaper3.x = foeNear.x - 100;
+indX.shellCooldown = 0;
+state.shells.length = 0;
+state.keys['Space'] = true;
+updateDrones(0.05);
+state.keys['Space'] = false;
+const remoteArtyFired = state.shells.some((sh) => sh.owner === indX && sh.isArtillery);
+
+// 3. SEA HAWK PLANE (30 TOKENS): 8 fire-and-forget missiles, Stealth Mode (blocks ALL radars!), heavy cannon + camera tracks!
+const spawnedHawk = activateSeaTokenVehicle('seahawk_plane');
+const tokensAfterHawk = state.killstreak.tokens;
+const hawk = state.playerPlane;
+const hawkStats = {
+  id: hawk.def.id,
+  fafMissiles: hawk.asmAmmo,
+  stealthDefaultOn: Boolean(hawk.stealthActive),
+};
+for (let f = 0; f < 8; f++) stepFrame(0.016);
+const hawkCamDist = Math.hypot(state.cam.x - hawk.x, state.cam.y - hawk.y);
+
+// Radar invisibility test against Ship radar, Fighter radar, and Tank radar!
+const scannerShip = createShip({ defId: 'arleigh', team: 'red', x: hawk.x + 1200, facing: -1 });
+const scannerJet = createPlane({ defId: 'f14', team: 'red', x: hawk.x + 1000, y: hawk.y, angle: Math.PI, airborne: true });
+const scannerTank = createTank({ defId: 'abrams', team: 'red', x: hawk.x + 800, facing: -1 });
+const shipDetStealth = evaluateShipRadarDetection(scannerShip, hawk);
+const jetDetStealth = evaluateRadarDetection(scannerJet, hawk);
+const tankDetStealth = evaluateTankRadarDetection(scannerTank, hawk);
+
+// Toggle Stealth Mode OFF -> now radar detects Sea Hawk!
+togglePlaneStealth(hawk);
+const shipDetNoStealth = evaluateShipRadarDetection(scannerShip, hawk);
+togglePlaneStealth(hawk); // Toggle back ON
+
+// Fire Fire-and-Forget Missile & Heavy Cannon
+state.missiles.length = 0;
+state.bullets.length = 0;
+const fafFired = fireMissile(hawk, null);
+const fafActiveRadar = Boolean(state.missiles[0] && state.missiles[0].activeRadar && state.missiles[0].isFireAndForget);
+fireCannon(hawk);
+const hawkCannonDmg = state.bullets[0] ? state.bullets[0].dmg : 0;
+
+// 0 tokens remaining -> spawning Seaplane blocked!
+const blockedAtZero = !activateSeaTokenVehicle('seaplane');
+
+console.log(JSON.stringify({
+  tokensPerKill: TOKENS_PER_KILL,
+  seaCosts: SEA_TOKEN_COSTS,
+  blueShips8v8,
+  redShips8v8,
+  tokensAfter1,
+  seaplaneBlockedAt5,
+  tokensAt60,
+  seaMenuOpen,
+  seaMenuCardTitle3,
+  seaShipGridCount,
+  switchedShipId,
+  tokensAfterFreeShip,
+  spawnedSeaplane,
+  tokensAfterSeaplane,
+  spStats,
+  seaplaneDualCannonShots,
+  seaplaneCamDist,
+  spawnedIndX,
+  tokensAfterIndX,
+  indStats,
+  indArtyShockwaves,
+  indArtySplashHit,
+  reaperInitMode,
+  reaperInitMissiles,
+  attackEnteredRtb,
+  reloadedCountAfterAttack,
+  redeployedMissiles,
+  modeDefend,
+  defendIgnoredBeyond5km,
+  defendFiredAll4AndRtb,
+  reloadedCountAfterDefend,
+  modeArtyCall,
+  artyCallManual,
+  remoteArtyFired,
+  spawnedHawk,
+  tokensAfterHawk,
+  hawkStats,
+  hawkCamDist,
+  shipDetStealth,
+  jetDetStealth,
+  tankDetStealth,
+  shipDetNoStealthDetected: shipDetNoStealth.detected,
+  fafFired,
+  fafActiveRadar,
+  hawkCannonDmg,
+  blockedAtZero,
+}));
+"""
+        )
+        self.assertEqual(result["tokensPerKill"], 5)
+        self.assertEqual(result["seaCosts"], {"seaplane": 10, "independence_x": 20, "seahawk_plane": 30})
+        self.assertEqual(result["blueShips8v8"], 8)
+        self.assertEqual(result["redShips8v8"], 8)
+        self.assertEqual(result["tokensAfter1"], 5)
+        self.assertTrue(result["seaplaneBlockedAt5"])
+        self.assertEqual(result["tokensAt60"], 60)
+        self.assertTrue(result["seaMenuOpen"])
+        self.assertIn("SEA HAWK", result["seaMenuCardTitle3"])
+        self.assertGreaterEqual(result["seaShipGridCount"], 4)
+        self.assertEqual(result["switchedShipId"], "kraken")
+        self.assertEqual(result["tokensAfterFreeShip"], 60)
+        # Seaplane (10 tokens)
+        self.assertTrue(result["spawnedSeaplane"])
+        self.assertEqual(result["tokensAfterSeaplane"], 50)
+        self.assertEqual(result["spStats"], {"id": "seaplane", "torps": 4, "msls": 2, "flares": 10})
+        self.assertEqual(result["seaplaneDualCannonShots"], 2)
+        self.assertLess(result["seaplaneCamDist"], 320)
+        # Independence X (20 tokens) + 3-mode MQ-9 Reaper
+        self.assertTrue(result["spawnedIndX"])
+        self.assertEqual(result["tokensAfterIndX"], 30)
+        self.assertEqual(result["indStats"], {"id": "independence_x", "asm": 10, "torp": 8, "isArty": True})
+        self.assertGreaterEqual(result["indArtyShockwaves"], 2)
+        self.assertTrue(result["indArtySplashHit"])
+        self.assertEqual(result["reaperInitMode"], "ATTACK")
+        self.assertEqual(result["reaperInitMissiles"], 4)
+        self.assertTrue(result["attackEnteredRtb"])
+        self.assertEqual(result["reloadedCountAfterAttack"], 1)
+        self.assertEqual(result["redeployedMissiles"], 4)
+        self.assertEqual(result["modeDefend"], "DEFEND")
+        self.assertTrue(result["defendIgnoredBeyond5km"])
+        self.assertTrue(result["defendFiredAll4AndRtb"])
+        self.assertEqual(result["reloadedCountAfterDefend"], 2)
+        self.assertEqual(result["modeArtyCall"], "ARTILLERY CALL")
+        self.assertTrue(result["artyCallManual"])
+        self.assertTrue(result["remoteArtyFired"])
+        # Sea Hawk Plane (30 tokens) + Stealth Mode + 8 Fire-and-Forget Missiles + Good Cannon
+        self.assertTrue(result["spawnedHawk"])
+        self.assertEqual(result["tokensAfterHawk"], 0)
+        self.assertEqual(result["hawkStats"], {"id": "seahawk_plane", "fafMissiles": 8, "stealthDefaultOn": True})
+        self.assertLess(result["hawkCamDist"], 320)
+        self.assertFalse(result["shipDetStealth"]["detected"])
+        self.assertEqual(result["shipDetStealth"]["reason"], "STEALTH")
+        self.assertFalse(result["jetDetStealth"]["detected"])
+        self.assertEqual(result["jetDetStealth"]["reason"], "STEALTH")
+        self.assertFalse(result["tankDetStealth"]["detected"])
+        self.assertEqual(result["tankDetStealth"]["reason"], "STEALTH")
+        self.assertTrue(result["shipDetNoStealthDetected"])
+        self.assertTrue(result["fafFired"])
+        self.assertTrue(result["fafActiveRadar"])
+        self.assertGreaterEqual(result["hawkCannonDmg"], 24)
+        self.assertTrue(result["blockedAtZero"])
 
 
 if __name__ == "__main__":
