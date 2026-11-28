@@ -21,11 +21,43 @@ MAX_LOBBY_PLAYERS = 8
 
 _LOBBIES_LOCK = threading.Lock()
 _LOBBIES: dict[str, dict] = {}
+_QUICKPLAY_MODES: list[tuple[str, str, str]] = [
+    ("dogfight", "AIR", "TEAMS"),
+    ("ffa", "AIR", "FFA"),
+    ("air_escort", "AIR", "TEAMS"),
+    ("sea_dogfight", "SEA", "TEAMS"),
+    ("sea_ffa", "SEA", "FFA"),
+    ("ground_dogfight", "GROUND", "TEAMS"),
+    ("ground_killstreak", "GROUND", "TEAMS"),
+    ("heli_dogfight", "HELI", "TEAMS"),
+    ("combined_8v8", "COMBINED", "TEAMS"),
+    ("combined_4v4", "COMBINED", "TEAMS"),
+    ("combined_ffa", "COMBINED", "FFA"),
+]
+
+
+def _normalize_visibility(raw: object) -> str:
+    return "PRIVATE" if str(raw or "PUBLIC").strip().upper() == "PRIVATE" else "PUBLIC"
 
 
 def _gen_lobby_code() -> str:
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "BT-" + "".join(random.choice(alphabet) for _ in range(4))
+
+
+def _add_player_to_lobby(lobby: dict, name: str) -> dict:
+    blue_n = sum(1 for p in lobby["players"] if p.get("team") == "blue")
+    red_n = sum(1 for p in lobby["players"] if p.get("team") == "red")
+    team = "ffa" if lobby["teamMode"] == "FFA" else ("blue" if blue_n <= red_n else "red")
+    player = {
+        "id": f"p_{len(lobby['players']) + 1}",
+        "name": str(name or f"PILOT-{len(lobby['players']) + 1}")[:16],
+        "team": team,
+        "isHost": False,
+        "ready": False,
+    }
+    lobby["players"].append(player)
+    return player
 
 
 class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
@@ -61,8 +93,16 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         if parsed.path == "/api/lobbies":
+            qs = urllib.parse.parse_qs(parsed.query)
+            joinable_only = qs.get("joinable", ["0"])[0] in ("1", "true", "yes")
             with _LOBBIES_LOCK:
-                self._send_json(200, {"maxPlayers": MAX_LOBBY_PLAYERS, "lobbies": list(_LOBBIES.values())})
+                # Only PUBLIC lobbies are ever listed publicly; PRIVATE lobbies require an invite code.
+                public_lobbies = [
+                    l for l in _LOBBIES.values()
+                    if _normalize_visibility(l.get("visibility")) == "PUBLIC"
+                    and (not joinable_only or len(l.get("players", [])) < MAX_LOBBY_PLAYERS)
+                ]
+                self._send_json(200, {"maxPlayers": MAX_LOBBY_PLAYERS, "lobbies": public_lobbies})
             return
         if parsed.path.startswith("/api/lobbies/"):
             code = urllib.parse.unquote(parsed.path.split("/api/lobbies/", 1)[1]).strip("/").upper()
@@ -106,12 +146,66 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
                     "modeId": str(body.get("modeId") or "combined_8v8"),
                     "theater": str(body.get("theater") or "COMBINED"),
                     "teamMode": "FFA" if body.get("teamMode") == "FFA" else "TEAMS",
+                    "visibility": _normalize_visibility(body.get("visibility")),
                     "maxPlayers": MAX_LOBBY_PLAYERS,
                     "players": players,
                     "status": str(body.get("status") or "WAITING"),
                 }
                 _LOBBIES[code] = lobby
             self._send_json(201, lobby)
+            return
+
+        if parsed.path == "/api/lobbies/quickplay":
+            exclude_code = str(body.get("excludeCode") or "").strip().upper()
+            player_name = str(body.get("name") or "PILOT-1")[:16]
+            create_if_none = bool(body.get("createIfNone", False))
+            with _LOBBIES_LOCK:
+                open_public = [
+                    l for l in _LOBBIES.values()
+                    if _normalize_visibility(l.get("visibility")) == "PUBLIC"
+                    and len(l.get("players", [])) < MAX_LOBBY_PLAYERS
+                    and l.get("code") != exclude_code
+                ]
+                if open_public:
+                    chosen = random.choice(open_public)
+                    player = _add_player_to_lobby(chosen, player_name)
+                    self._send_json(200, {"matched": True, "created": False, "lobby": chosen, "player": player})
+                    return
+                if create_if_none:
+                    mode_id, theater, team_mode = random.choice(_QUICKPLAY_MODES)
+                    code = _gen_lobby_code()
+                    host = {
+                        "id": "p_1",
+                        "name": player_name,
+                        "team": "ffa" if team_mode == "FFA" else "blue",
+                        "isHost": True,
+                        "ready": True,
+                    }
+                    lobby = {
+                        "code": code,
+                        "modeId": mode_id,
+                        "theater": theater,
+                        "teamMode": team_mode,
+                        "visibility": "PUBLIC",
+                        "maxPlayers": MAX_LOBBY_PLAYERS,
+                        "players": [host],
+                        "status": "WAITING",
+                    }
+                    _LOBBIES[code] = lobby
+                    self._send_json(201, {"matched": False, "created": True, "lobby": lobby, "player": host})
+                    return
+            self._send_json(404, {"error": "NO_PUBLIC_LOBBIES"})
+            return
+
+        if parsed.path.startswith("/api/lobbies/") and parsed.path.endswith("/visibility"):
+            code = urllib.parse.unquote(parsed.path[len("/api/lobbies/"):-len("/visibility")]).strip("/").upper()
+            with _LOBBIES_LOCK:
+                lobby = _LOBBIES.get(code)
+                if not lobby:
+                    self._send_json(404, {"error": "LOBBY_NOT_FOUND"})
+                    return
+                lobby["visibility"] = _normalize_visibility(body.get("visibility"))
+                self._send_json(200, lobby)
             return
 
         if parsed.path.startswith("/api/lobbies/") and parsed.path.endswith("/join"):
@@ -124,17 +218,7 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
                 if len(lobby["players"]) >= MAX_LOBBY_PLAYERS:
                     self._send_json(409, {"error": "LOBBY_FULL", "maxPlayers": MAX_LOBBY_PLAYERS})
                     return
-                blue_n = sum(1 for p in lobby["players"] if p.get("team") == "blue")
-                red_n = sum(1 for p in lobby["players"] if p.get("team") == "red")
-                team = "ffa" if lobby["teamMode"] == "FFA" else ("blue" if blue_n <= red_n else "red")
-                player = {
-                    "id": f"p_{len(lobby['players']) + 1}",
-                    "name": str(body.get("name") or f"PILOT-{len(lobby['players']) + 1}")[:16],
-                    "team": team,
-                    "isHost": False,
-                    "ready": False,
-                }
-                lobby["players"].append(player)
+                _add_player_to_lobby(lobby, str(body.get("name") or f"PILOT-{len(lobby['players']) + 1}"))
                 self._send_json(200, lobby)
             return
 

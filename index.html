@@ -75,7 +75,10 @@
             🌐 COMBINED
           </button>
         </div>
-        <button id="btn-menu-multiplayer" class="btn-retro bg-purple-600 text-white text-xs font-pixel px-3 py-2 rounded" title="Open 8-Player Multiplayer Party Lobby (Invite, Custom Teams / FFA, All Modes)">
+        <button id="btn-menu-quickplay" class="btn-retro bg-emerald-500 text-slate-950 text-xs font-pixel px-3 py-2 rounded" title="Instant Quick Play — Join a Random Open Public Game/Lobby!">
+          ⚡ QUICK PLAY
+        </button>
+        <button id="btn-menu-multiplayer" class="btn-retro bg-purple-600 text-white text-xs font-pixel px-3 py-2 rounded" title="Open 8-Player Multiplayer Party Lobby (Public/Private, Invite, Custom Teams / FFA, All Modes)">
           👥 LOBBY
         </button>
         <button id="btn-menu-mobile" class="btn-retro bg-slate-800 text-cyan-300 text-xs font-bold px-2.5 py-2 rounded" title="Auto-detect or manually toggle Mobile Touch Controls">
@@ -463,7 +466,7 @@
         <div class="bg-slate-900/90 border border-purple-700/80 p-3 rounded">
           <div class="font-bold text-purple-300 mb-1">10. Helicopters, Combined Arms &amp; 8-Player Lobby</div>
           <p class="text-slate-300">
-            Fly <b>4 Gunships</b> in <b>HELI</b> mode (6 modes), battle across ALL domains simultaneously in <b>COMBINED</b> (8v8, 4v4 1-per-class, FFA, Air+Heli+Ground Only &amp; Tutorial), or open <b>👥 LOBBY</b> to create an <b>8-player party</b> with invite codes, Custom Teams or FFA, and every mode!
+            Fly <b>4 Gunships</b> in <b>HELI</b> mode (6 modes), battle across ALL domains simultaneously in <b>COMBINED</b> (8v8, 4v4 1-per-class, FFA, Air+Heli+Ground Only &amp; Tutorial), open <b>👥 LOBBY</b> to host a <b>Public</b> or <b>Private</b> 8-player party with Custom Teams or FFA, or hit <b>⚡ QUICK PLAY</b> to jump straight into a random Public game!
           </p>
         </div>
       </div>
@@ -490,9 +493,12 @@
       <!-- Party Invite Code & Join Row -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
         <div class="bg-slate-900/90 border border-purple-500/60 p-2.5 rounded space-y-1.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <span class="text-slate-300 font-bold">PARTY INVITE CODE</span>
-            <span id="lobby-code-display" class="font-pixel text-sm text-amber-300">BT-0000</span>
+            <div class="flex items-center gap-1.5">
+              <span id="lobby-visibility-badge" class="text-[9px] font-pixel px-1.5 py-0.5 rounded bg-emerald-600 text-slate-950">🌐 PUBLIC</span>
+              <span id="lobby-code-display" class="font-pixel text-sm text-amber-300">BT-0000</span>
+            </div>
           </div>
           <div id="lobby-invite-link" class="text-[10px] text-cyan-300 truncate bg-slate-950 px-2 py-1 rounded border border-slate-700"></div>
           <div class="flex gap-1.5">
@@ -514,19 +520,42 @@
         </div>
       </div>
 
-      <!-- Mode Selector (ALL Modes Available!) & Custom Teams vs FFA Switch -->
-      <div class="bg-slate-900/90 border border-slate-700 p-2.5 rounded flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 text-xs">
-        <div class="flex-1">
-          <label for="lobby-mode-select" class="block text-[10px] text-amber-300 font-bold mb-1">MATCH MODE (ALL THEATERS AVAILABLE)</label>
-          <select id="lobby-mode-select" class="w-full bg-slate-950 border border-slate-600 rounded px-2 py-1.5 text-xs text-white"></select>
-        </div>
-        <div class="flex flex-col gap-1">
-          <span class="text-[10px] text-sky-300 font-bold">TEAM FORMAT</span>
-          <div class="flex gap-1">
-            <button id="btn-lobby-teams" class="btn-retro bg-sky-500 text-slate-950 text-[10px] font-pixel px-2.5 py-1.5 rounded">CUSTOM TEAMS</button>
-            <button id="btn-lobby-ffa" class="btn-retro bg-slate-800 text-slate-300 text-[10px] font-pixel px-2.5 py-1.5 rounded">FREE-FOR-ALL</button>
+      <!-- Mode Selector (ALL Modes Available!), Privacy (Public/Private) & Custom Teams vs FFA -->
+      <div class="bg-slate-900/90 border border-slate-700 p-2.5 rounded flex flex-col gap-2 text-xs">
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+          <div class="flex-1">
+            <label for="lobby-mode-select" class="block text-[10px] text-amber-300 font-bold mb-1">MATCH MODE (ALL THEATERS AVAILABLE)</label>
+            <select id="lobby-mode-select" class="w-full bg-slate-950 border border-slate-600 rounded px-2 py-1.5 text-xs text-white"></select>
+          </div>
+          <div class="flex flex-col gap-1">
+            <span class="text-[10px] text-emerald-300 font-bold">LOBBY PRIVACY</span>
+            <div class="flex gap-1">
+              <button id="btn-lobby-public" class="btn-retro bg-emerald-500 text-slate-950 text-[10px] font-pixel px-2.5 py-1.5 rounded">🌐 PUBLIC</button>
+              <button id="btn-lobby-private" class="btn-retro bg-slate-800 text-slate-300 text-[10px] font-pixel px-2.5 py-1.5 rounded">🔒 PRIVATE</button>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <span class="text-[10px] text-sky-300 font-bold">TEAM FORMAT</span>
+            <div class="flex gap-1">
+              <button id="btn-lobby-teams" class="btn-retro bg-sky-500 text-slate-950 text-[10px] font-pixel px-2.5 py-1.5 rounded">TEAMS</button>
+              <button id="btn-lobby-ffa" class="btn-retro bg-slate-800 text-slate-300 text-[10px] font-pixel px-2.5 py-1.5 rounded">FFA</button>
+            </div>
           </div>
         </div>
+      </div>
+
+      <!-- Quick Play & Open Public Lobbies Browser -->
+      <div class="bg-slate-900/90 border border-emerald-500/50 p-2.5 rounded space-y-2 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="font-bold text-emerald-300">⚡ QUICK PLAY &amp; PUBLIC LOBBIES</span>
+            <span class="text-[10px] text-slate-400 ml-1">(Private lobbies are hidden &amp; invite-only)</span>
+          </div>
+          <button id="btn-lobby-quickplay" class="btn-retro bg-emerald-500 text-slate-950 text-[10px] font-pixel px-3 py-1.5 rounded">
+            ⚡ QUICK PLAY (RANDOM PUBLIC)
+          </button>
+        </div>
+        <div id="lobby-public-list" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"></div>
       </div>
 
       <!-- 8-Slot Party Roster -->

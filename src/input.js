@@ -45,6 +45,10 @@ import {
   toggleMemberTeam,
   setLobbyTeamMode,
   setLobbyMode,
+  setLobbyVisibility,
+  getPublicLobbies,
+  fetchPublicLobbiesFromServer,
+  quickPlayMatchmaking,
   buildInviteShareLink,
   syncLobbyToServer,
   launchLobbyMatch
@@ -61,18 +65,34 @@ export function renderLobbyModalUI(statusMsg = '') {
   if (typeof document === 'undefined') return;
   const lobby = getActiveLobby() || createLobby({ hostName: 'CAPTAIN-1', modeId: state.selectedMode });
   const codeEl = document.getElementById('lobby-code-display');
+  const visBadge = document.getElementById('lobby-visibility-badge');
   const linkEl = document.getElementById('lobby-invite-link');
   const slotEl = document.getElementById('lobby-slot-count');
   const rosterEl = document.getElementById('lobby-roster-list');
+  const publicListEl = document.getElementById('lobby-public-list');
   const modeSel = document.getElementById('lobby-mode-select');
+  const btnPublic = document.getElementById('btn-lobby-public');
+  const btnPrivate = document.getElementById('btn-lobby-private');
   const btnTeams = document.getElementById('btn-lobby-teams');
   const btnFfa = document.getElementById('btn-lobby-ffa');
   const msgEl = document.getElementById('lobby-status-msg');
 
+  const isPublic = lobby.visibility !== 'PRIVATE';
   if (codeEl) codeEl.textContent = lobby.code;
+  if (visBadge) {
+    visBadge.textContent = isPublic ? '🌐 PUBLIC' : '🔒 PRIVATE';
+    visBadge.className = isPublic
+      ? 'text-[9px] font-pixel px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950'
+      : 'text-[9px] font-pixel px-1.5 py-0.5 rounded bg-amber-500 text-slate-950';
+  }
   if (linkEl) linkEl.textContent = buildInviteShareLink(lobby);
   if (slotEl) slotEl.textContent = `${lobby.players.length} / ${MAX_LOBBY_PLAYERS} PLAYERS`;
   if (msgEl) msgEl.textContent = statusMsg;
+
+  if (btnPublic && btnPrivate) {
+    btnPublic.className = `btn-retro text-[10px] font-pixel px-2.5 py-1.5 rounded ${isPublic ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+    btnPrivate.className = `btn-retro text-[10px] font-pixel px-2.5 py-1.5 rounded ${!isPublic ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+  }
 
   if (btnTeams && btnFfa) {
     btnTeams.className = `btn-retro text-[10px] font-pixel px-2.5 py-1.5 rounded ${lobby.teamMode === 'TEAMS' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
@@ -89,6 +109,43 @@ export function renderLobbyModalUI(statusMsg = '') {
       });
     }
     modeSel.value = lobby.modeId;
+  }
+
+  if (publicListEl) {
+    publicListEl.innerHTML = '';
+    const pubLobbies = getPublicLobbies({ joinableOnly: false });
+    if (pubLobbies.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'col-span-full text-slate-400 text-[10px] bg-slate-950/70 border border-slate-800 rounded px-2.5 py-1.5';
+      empty.textContent = 'No open Public lobbies listed yet — switch your party to PUBLIC or click ⚡ QUICK PLAY to drop into a random public match!';
+      publicListEl.appendChild(empty);
+    } else {
+      pubLobbies.forEach((pl) => {
+        const row = document.createElement('div');
+        const isCurrent = pl.code === lobby.code;
+        row.className = `bg-slate-950/90 border ${isCurrent ? 'border-emerald-400' : 'border-slate-700'} rounded px-2 py-1.5 flex items-center justify-between gap-2`;
+        const isFull = pl.players.length >= MAX_LOBBY_PLAYERS;
+        row.innerHTML = `
+          <div class="truncate">
+            <span class="font-pixel text-[9px] text-amber-300">${pl.code}</span>
+            <span class="text-emerald-300 ml-1">[${pl.theater}]</span>
+            <span class="text-slate-300 ml-1">${pl.modeId}</span>
+            <span class="text-slate-400 ml-1">(${pl.players.length}/${MAX_LOBBY_PLAYERS})</span>
+          </div>
+          ${isCurrent
+            ? '<span class="text-[9px] font-pixel text-emerald-300 shrink-0">ACTIVE</span>'
+            : `<button data-join-pub="${pl.code}" ${isFull ? 'disabled' : ''} class="${isFull ? 'bg-slate-800 text-slate-500' : 'bg-sky-600 text-white cursor-pointer'} text-[9px] font-pixel px-2 py-0.5 rounded shrink-0">${isFull ? 'FULL' : 'JOIN'}</button>`}
+        `;
+        row.addEventListener('click', (ev) => {
+          const target = ev.target;
+          if (!target || !target.dataset || !target.dataset.joinPub) return;
+          const nameInput = document.getElementById('lobby-name-input');
+          const res = joinLobbyByCode(target.dataset.joinPub, nameInput ? nameInput.value : 'WINGMAN');
+          renderLobbyModalUI(res.ok ? `JOINED PUBLIC LOBBY ${res.lobby.code}!` : res.error);
+        });
+        publicListEl.appendChild(row);
+      });
+    }
   }
 
   if (rosterEl) {
@@ -123,14 +180,42 @@ export function renderLobbyModalUI(statusMsg = '') {
   }
 }
 
+export async function runQuickPlayMatch() {
+  audio.init();
+  audio.beep(880, 0.08, 0.05, 'square');
+  const nameInput = document.getElementById('lobby-name-input');
+  const playerName = (nameInput && nameInput.value) ? nameInput.value : 'CAPTAIN-1';
+  const current = getActiveLobby();
+  const res = await quickPlayMatchmaking({
+    playerName,
+    excludeCode: current ? current.code : null,
+    autoCreatePublic: true
+  });
+  if (!res.ok || !res.lobby) {
+    renderLobbyModalUI(res.error || 'NO PUBLIC LOBBIES AVAILABLE');
+    return false;
+  }
+  toggleLobbyModal(false);
+  launchLobbyMatch(res.lobby, () => {
+    renderModeGrid();
+    renderPlaneCards();
+    updateMenuTextForTheater();
+    startActiveMission();
+  });
+  return true;
+}
+
 export function toggleLobbyModal(forceOpen = null) {
   const modal = document.getElementById('lobby-modal');
   if (!modal) return;
   const willOpen = forceOpen !== null ? forceOpen : modal.classList.contains('hidden');
   if (willOpen) {
     modal.classList.remove('hidden');
-    if (!getActiveLobby()) createLobby({ hostName: 'CAPTAIN-1', modeId: state.selectedMode });
+    if (!getActiveLobby()) createLobby({ hostName: 'CAPTAIN-1', modeId: state.selectedMode, visibility: 'PUBLIC' });
     renderLobbyModalUI();
+    fetchPublicLobbiesFromServer().then((r) => {
+      if (r.synced && !modal.classList.contains('hidden')) renderLobbyModalUI();
+    });
   } else {
     modal.classList.add('hidden');
   }
@@ -348,31 +433,55 @@ export function bindInputs() {
   if (btnMenuMobile) btnMenuMobile.addEventListener('click', toggleMobileControls);
   if (btnHudMobile) btnHudMobile.addEventListener('click', toggleMobileControls);
 
-  // 8-Player Multiplayer Party Lobby Modal Bindings
+  // 8-Player Multiplayer Party Lobby & Quick Play Bindings
+  const btnMenuQuickPlay = document.getElementById('btn-menu-quickplay');
   const btnMp = document.getElementById('btn-menu-multiplayer');
   const btnCloseLobby = document.getElementById('btn-close-lobby');
   const btnLobbyNew = document.getElementById('btn-lobby-new');
   const btnLobbySync = document.getElementById('btn-lobby-sync');
   const btnLobbyJoin = document.getElementById('btn-lobby-join');
   const btnLobbyAdd = document.getElementById('btn-lobby-add');
+  const btnLobbyPublic = document.getElementById('btn-lobby-public');
+  const btnLobbyPrivate = document.getElementById('btn-lobby-private');
+  const btnLobbyQuickPlay = document.getElementById('btn-lobby-quickplay');
   const btnLobbyTeams = document.getElementById('btn-lobby-teams');
   const btnLobbyFfa = document.getElementById('btn-lobby-ffa');
   const btnLobbyLaunch = document.getElementById('btn-lobby-launch');
   const lobbyModeSel = document.getElementById('lobby-mode-select');
 
+  if (btnMenuQuickPlay) btnMenuQuickPlay.addEventListener('click', () => { runQuickPlayMatch(); });
+  if (btnLobbyQuickPlay) btnLobbyQuickPlay.addEventListener('click', () => { runQuickPlayMatch(); });
   if (btnMp) btnMp.addEventListener('click', () => toggleLobbyModal(true));
   if (btnCloseLobby) btnCloseLobby.addEventListener('click', () => toggleLobbyModal(false));
   if (btnLobbyNew) {
     btnLobbyNew.addEventListener('click', () => {
       const nameInput = document.getElementById('lobby-name-input');
-      createLobby({ hostName: nameInput ? nameInput.value : 'CAPTAIN-1', modeId: state.selectedMode });
-      renderLobbyModalUI('NEW PARTY CREATED! SHARE YOUR INVITE CODE.');
+      const prev = getActiveLobby();
+      const vis = prev ? prev.visibility : 'PUBLIC';
+      createLobby({ hostName: nameInput ? nameInput.value : 'CAPTAIN-1', modeId: state.selectedMode, visibility: vis });
+      renderLobbyModalUI(`NEW ${vis} PARTY CREATED! SHARE YOUR INVITE CODE.`);
     });
   }
   if (btnLobbySync) {
     btnLobbySync.addEventListener('click', async () => {
       const res = await syncLobbyToServer();
       renderLobbyModalUI(res.synced ? 'PARTY SYNCED WITH SERVER (/api/lobbies)!' : 'LOCAL PARTY MODE ACTIVE (DEPLOY TO SERVER FOR ONLINE SYNC)');
+    });
+  }
+  if (btnLobbyPublic) {
+    btnLobbyPublic.addEventListener('click', () => {
+      const lobby = getActiveLobby() || createLobby({ modeId: state.selectedMode, visibility: 'PUBLIC' });
+      setLobbyVisibility(lobby, 'PUBLIC');
+      syncLobbyToServer(lobby).catch(() => {});
+      renderLobbyModalUI('LOBBY SET TO 🌐 PUBLIC — OPEN TO QUICK PLAY & BROWSER!');
+    });
+  }
+  if (btnLobbyPrivate) {
+    btnLobbyPrivate.addEventListener('click', () => {
+      const lobby = getActiveLobby() || createLobby({ modeId: state.selectedMode, visibility: 'PRIVATE' });
+      setLobbyVisibility(lobby, 'PRIVATE');
+      syncLobbyToServer(lobby).catch(() => {});
+      renderLobbyModalUI('LOBBY SET TO 🔒 PRIVATE — INVITE CODE ONLY (HIDDEN FROM QUICK PLAY)');
     });
   }
   if (btnLobbyJoin) {
