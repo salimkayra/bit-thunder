@@ -255,7 +255,7 @@ export function updateMenuTextForTheater() {
         ? `<div><span class="text-amber-300 font-bold">[↑/↓ W/S]</span> Thrust &bull; <span class="text-amber-300 font-bold">[←/→ A/D]</span> Pitch &bull; <span class="text-amber-300 font-bold">[SPACE]</span> Cannon &bull; <span class="text-amber-300 font-bold">[C]</span> Eject!</div>
            <div><span class="text-orange-300 font-bold">[X / B]</span> Drop Bomb &bull; <span class="text-emerald-300 font-bold">[R]</span> Radar Lock &bull; <span class="text-emerald-300 font-bold">[V]</span> Mode &bull; <span class="text-sky-300 font-bold">[F]</span> Flares/Chaff</div>`
         : `<div><span class="text-amber-300 font-bold">[←/→ A/D]</span> Ship Helm &bull; <span class="text-amber-300 font-bold">[↑/↓ W/S]</span> Cannon Elev &bull; <span class="text-white font-bold">[SPACE]</span> HE Cannon &bull; <span class="text-rose-300 font-bold">[T]</span> Emergency C-RAM</div>
-           <div><span class="text-emerald-300 font-bold">[R]</span> Radar FCC Lock &bull; <span class="text-amber-300 font-bold">[G]</span> Gatling &bull; <span class="text-rose-300 font-bold">[Q/X]</span> ASM/TORP &bull; <span class="text-sky-300 font-bold">[F]</span> Chaff/Decoy</div>`;
+           <div><span class="text-emerald-300 font-bold">[R]</span> Radar FCC &bull; <span class="text-cyan-300 font-bold">[U/I]</span> Seahawk Drone (Scout/Atk/Def) &bull; <span class="text-rose-300 font-bold">[Q/X]</span> ASM/TORP &bull; <span class="text-sky-300 font-bold">[F]</span> Chaff</div>`;
     }
   } else {
     if (theaterNote) theaterNote.textContent = 'CLASSIC 2D PIXEL PLANES × RADAR & HEAT-SEEKING COMBAT';
@@ -444,6 +444,7 @@ export function syncHUDLabelsForMode() {
         <span><b class="text-white">SPC</b> HE CANNON</span>
         <span><b class="text-amber-300">G</b> GATLING</span>
         <span><b class="text-rose-300">T</b> C-RAM (20)</span>
+        <span><b class="text-cyan-300">U/I</b> SEAHAWK</span>
         <span><b class="text-emerald-300">R</b> LOCK</span>
         <span><b class="text-rose-300">Q/X</b> ASM/TORP</span>
         <span><b class="text-sky-300">F</b> CHAFF/DEC</span>

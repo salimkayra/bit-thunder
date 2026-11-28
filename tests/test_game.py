@@ -1642,6 +1642,7 @@ const pShip = createShip({ defId: 'arleigh', team: 'blue', isPlayer: true, x: 30
 const eShip = createShip({ defId: 'viper', team: 'red', x: 4200, facing: -1 });
 state.playerShip = pShip;
 const shipDrone = launchOrToggleShipDrone(pShip);
+const isSeahawk = Boolean(shipDrone.isSeahawk && shipDrone.callsign === 'SEAHAWK');
 const initMode = shipDrone.mode;
 const initMsls = shipDrone.missileAmmo;
 const nextMode = cycleShipDroneOrder(pShip); // ATTACK
@@ -1673,6 +1674,7 @@ const fpvDamagedEnemyTank = eTank.hp < eTank.hpMax;
 const secondLaunchBlocked = launchTankAttackDrone(pTank) === null;
 
 console.log(JSON.stringify({
+  isSeahawk,
   initMode,
   initMsls,
   nextMode,
@@ -1685,8 +1687,9 @@ console.log(JSON.stringify({
 }));
 """
         )
+        self.assertTrue(result["isSeahawk"])
         self.assertEqual(result["initMode"], "SCOUT")
-        self.assertEqual(result["initMsls"], 4)
+        self.assertEqual(result["initMsls"], 6)
         self.assertEqual(result["nextMode"], "ATTACK")
         self.assertTrue(result["shipDroneFiredMissile"])
         self.assertEqual(result["defendMode"], "DEFEND")

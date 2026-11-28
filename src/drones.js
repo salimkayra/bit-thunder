@@ -1,6 +1,6 @@
-// Tactical Drones: Ship Multi-Role Missile UAV (SCOUT/ATTACK/DEFEND/PILOT), Tank 1x Kamikaze Drone, and Artillery MQ-9 Reaper (>20 km).
+// Tactical Drones: Ship MH-60R Seahawk Naval Drone (SCOUT/ATTACK/DEFEND/PILOT), Tank 1x Kamikaze Drone, and Artillery MQ-9 Reaper (>20 km).
 import { WORLD_W, PX_TO_M, wrapAngle, clamp } from './constants.js';
-import { SEA_SURFACE_Y } from './seaConstants.js';
+import { SEA_SURFACE_Y, DEEP_SEA_RADAR_MAX_M } from './seaConstants.js';
 import { GROUND_WORLD_W, getGroundTerrainY } from './groundConstants.js';
 import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
@@ -33,7 +33,7 @@ export function getOwnedDrone(owner, type = null) {
 export function fireDroneMissile(drone, explicitTarget = null) {
   if (!drone || !drone.alive || drone.missileAmmo <= 0 || drone.mslCooldown > 0) return false;
   const hostiles = [
-    ...state.ships.filter((s) => s.alive && s.team !== drone.team && !s.isSubmerged),
+    ...state.ships.filter((s) => s.alive && s.team !== drone.team && (!s.isSubmerged || (drone.isSeahawk && Math.abs(s.x - drone.x) * PX_TO_M <= DEEP_SEA_RADAR_MAX_M))),
     ...state.tanks.filter((t) => t.alive && t.team !== drone.team),
     ...state.planes.filter((p) => p.alive && !p.abandoned && p.team !== drone.team),
     ...state.helicopters.filter((h) => h.alive && h.team !== drone.team),
@@ -44,7 +44,37 @@ export function fireDroneMissile(drone, explicitTarget = null) {
   if (!target) return false;
 
   drone.missileAmmo--;
-  drone.mslCooldown = 1.15;
+  drone.mslCooldown = 1.05;
+
+  // Seahawk drops an acoustic ASW torpedo if targeting a submerged submarine!
+  if (drone.isSeahawk && target.isSubmarine && target.isSubmerged) {
+    const dir = target.x >= drone.x ? 1 : -1;
+    state.torpedoes.push({
+      id: state.nextEntityId++,
+      team: drone.team,
+      shooter: drone.owner || drone,
+      target,
+      inAir: true,
+      isSubTorp: true,
+      x: drone.x,
+      y: drone.y + 10,
+      vx: dir * 160,
+      vy: 40,
+      speed: 380,
+      dmg: 185,
+      isHyper: Boolean(drone.owner && drone.owner.isOverpowered),
+      life: 22.0,
+      alive: true,
+      decoyed: false,
+      bubbleAcc: 0
+    });
+    if (state.gameState === 'PLAYING' && drone.owner && drone.owner.isPlayer) {
+      audio.playTorpedoLaunch();
+      pushEventToast(`SEAHAWK ASW TORPEDO DROPPED ON SUB! (${drone.missileAmmo} ORD LEFT)`, 'text-cyan-300 border-cyan-400');
+    }
+    return true;
+  }
+
   const isShip = target.entityType === 'ship';
   const isAir = target.entityType === 'plane' || target.entityType === 'helicopter';
   const ang = Math.atan2((target.y - 12) - drone.y, target.x - drone.x);
@@ -59,13 +89,13 @@ export function fireDroneMissile(drone, explicitTarget = null) {
     target,
     x: drone.x + Math.cos(ang) * 14,
     y: drone.y + 6,
-    vx: Math.cos(ang) * 320,
-    vy: Math.sin(ang) * 320,
+    vx: Math.cos(ang) * 340,
+    vy: Math.sin(ang) * 340,
     angle: ang,
-    speed: 440,
-    maxSpeed: 920,
-    accel: 480,
-    turnRate: 5.5,
+    speed: 470,
+    maxSpeed: 960,
+    accel: 520,
+    turnRate: 5.8,
     vlsTimer: 0.08,
     loftTimer: 0.12,
     life: 13.0,
@@ -75,7 +105,7 @@ export function fireDroneMissile(drone, explicitTarget = null) {
 
   if (state.gameState === 'PLAYING' && drone.owner && drone.owner.isPlayer) {
     audio.playMissileLaunch(true);
-    pushEventToast(`SHIP DRONE MISSILE AWAY AT ${target.callsign || 'HOSTILE'}! (${drone.missileAmmo} LEFT)`, 'text-cyan-300 border-cyan-400');
+    pushEventToast(`MH-60R SEAHAWK MISSILE AWAY AT ${target.callsign || 'HOSTILE'}! (${drone.missileAmmo} LEFT)`, 'text-cyan-300 border-cyan-400');
   }
   return true;
 }
@@ -91,8 +121,8 @@ export function launchOrToggleShipDrone(ship = state.playerShip) {
       audio.beep(existing.manualControl ? 1120 : 620, 0.07, 0.05, 'square');
       pushEventToast(
         existing.manualControl
-          ? `PILOTING SHIP DRONE (${existing.missileAmmo} MISSILES) — [SPACE/X] FIRE • [I] ORDERS • [U] RETURN`
-          : `SHIP DRONE SET TO AUTO-${existing.mode} — BACK ON BRIDGE!`,
+          ? `PILOTING MH-60R SEAHAWK (${existing.missileAmmo} MISSILES) — [SPACE/X] FIRE • [I] ORDERS • [U] RETURN`
+          : `MH-60R SEAHAWK SET TO AUTO-${existing.mode} — BACK ON BRIDGE!`,
         'text-cyan-300 border-cyan-400'
       );
     }
@@ -103,30 +133,32 @@ export function launchOrToggleShipDrone(ship = state.playerShip) {
     id: state.nextEntityId++,
     entityType: 'drone',
     type: 'ship_drone',
+    isSeahawk: true,
     team: ship.team,
     owner: ship,
-    callsign: `${ship.callsign}-UAV`,
+    callsign: 'SEAHAWK',
     alive: true,
     x: ship.x - ship.facing * 24,
-    y: ship.y - 54,
-    vx: ship.facing * 180,
+    y: ship.y - 58,
+    vx: ship.facing * 185,
     vy: -45,
     angle: ship.facing === 1 ? -0.15 : Math.PI + 0.15,
     facing: ship.facing,
-    speed: 310,
-    hp: 85,
-    hpMax: 85,
-    missileAmmo: ship.isOverpowered ? 16 : 4,
-    missileMax: ship.isOverpowered ? 16 : 4,
+    speed: 330,
+    rotorPhase: 0,
+    hp: 105,
+    hpMax: 105,
+    missileAmmo: ship.isOverpowered ? 16 : 6,
+    missileMax: ship.isOverpowered ? 16 : 6,
     mslCooldown: 0.4,
     mode: 'SCOUT', // 'SCOUT' | 'ATTACK' | 'DEFEND' | 'PILOT'
     manualControl: false,
-    life: 180.0
+    life: 240.0
   };
   state.drones.push(d);
   if (ship.isPlayer) {
     audio.beep(1040, 0.08, 0.05, 'triangle');
-    pushEventToast(`SHIP COMBAT DRONE LAUNCHED (${d.missileAmmo}x MISSILES)! [I] SCOUT/ATTACK/DEFEND • [U] PILOT`, 'text-cyan-300 border-cyan-400');
+    pushEventToast(`🚁 MH-60R SEAHAWK DRONE LAUNCHED (${d.missileAmmo}x MISSILES/TORP)! [I] SCOUT/ATTACK/DEFEND • [U] PILOT`, 'text-cyan-300 border-cyan-400');
   }
   return d;
 }
@@ -141,7 +173,7 @@ export function cycleShipDroneOrder(ship = state.playerShip) {
   state.activeDrone = d.manualControl ? d : null;
   if (ship.isPlayer) {
     audio.beep(880, 0.06, 0.04, 'square');
-    pushEventToast(`SHIP DRONE ORDER: ${d.mode} (${d.missileAmmo} MISSILES)`, 'text-cyan-300 border-cyan-400');
+    pushEventToast(`MH-60R SEAHAWK ORDER: ${d.mode} (${d.missileAmmo} MISSILES)`, 'text-cyan-300 border-cyan-400');
   }
   return d.mode;
 }
@@ -328,6 +360,7 @@ export function updateDrones(dt) {
     const isPlayerPilot = Boolean(d.manualControl && d.owner.isPlayer && state.gameState === 'PLAYING');
 
     if (d.type === 'ship_drone') {
+      d.rotorPhase = (d.rotorPhase || 0) + dt * 36;
       if (isPlayerPilot) {
         const left = state.keys['ArrowLeft'] || state.keys['KeyA'] || state.touchState.ccw;
         const right = state.keys['ArrowRight'] || state.keys['KeyD'] || state.touchState.cw;
@@ -349,12 +382,16 @@ export function updateDrones(dt) {
           d.vx += (Math.cos(ang) * d.speed - d.vx) * Math.min(1, 3.0 * dt);
           d.vy += (Math.sin(ang) * 180 - d.vy) * Math.min(1, 3.0 * dt);
           d.facing = d.vx >= 0 ? 1 : -1;
-          // Auto-spot nearest enemy ship for parent warship!
-          const spotted = state.ships.find((s) => s.alive && s.team !== d.team && !s.isSubmerged && Math.abs(s.x - d.x) < 2600);
+          // Auto-spot nearest enemy ship OR submerged submarine (dipping sonar within 2km!) for parent warship!
+          const spotted = state.ships.find((s) =>
+            s.alive &&
+            s.team !== d.team &&
+            (s.isSubmerged ? Math.abs(s.x - d.x) * PX_TO_M <= DEEP_SEA_RADAR_MAX_M : Math.abs(s.x - d.x) < 3200)
+          );
           if (spotted && !ship.radarTarget) ship.radarTarget = spotted;
         } else if (d.mode === 'ATTACK') {
           const foe = state.ships
-            .filter((s) => s.alive && s.team !== d.team && !s.isSubmerged)
+            .filter((s) => s.alive && s.team !== d.team && (!s.isSubmerged || Math.abs(s.x - d.x) * PX_TO_M <= DEEP_SEA_RADAR_MAX_M))
             .sort((a, b) => Math.abs(a.x - d.x) - Math.abs(b.x - d.x))[0] ||
             state.tanks.find((t) => t.alive && t.team !== d.team) || null;
           if (foe) {
@@ -383,7 +420,7 @@ export function updateDrones(dt) {
             d.mslCooldown = 1.6;
             spawnExplosion(state.missiles[threatMslIdx].x, state.missiles[threatMslIdx].y, false);
             state.missiles.splice(threatMslIdx, 1);
-            if (ship.isPlayer) pushEventToast('SHIP DRONE DEFENDED WARSHIP FROM INBOUND MISSILE!', 'text-cyan-300 border-cyan-400');
+            if (ship.isPlayer) pushEventToast('MH-60R SEAHAWK INTERCEPTED INBOUND MISSILE!', 'text-cyan-300 border-cyan-400');
           } else {
             const threatAir = state.planes.find((p) => p.alive && !p.abandoned && p.team !== d.team && Math.hypot(p.x - ship.x, p.y - ship.y) < 2200)
               || state.helicopters.find((h) => h.alive && h.team !== d.team && Math.hypot(h.x - ship.x, h.y - ship.y) < 2200);
@@ -562,16 +599,35 @@ export function renderDrones(skyCtx) {
       skyCtx.fillStyle = '#4ade80';
       skyCtx.fillRect(7, 2, 4, 3); // Targeting pod
     } else if (d.type === 'ship_drone') {
-      // Naval tactical missile UAV
+      // MH-60R SEAHAWK Naval Helicopter Drone with animated main + tail rotors & dipping sonar!
+      const mainSpan = Math.round(16 + Math.abs(Math.cos(d.rotorPhase || 0)) * 16);
+      const tailSpan = Math.round(4 + Math.abs(Math.sin((d.rotorPhase || 0) * 1.7)) * 4);
+      // Spinning main rotor blur
+      skyCtx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+      skyCtx.fillRect(-mainSpan, -11, mainSpan * 2, 2);
+      skyCtx.fillStyle = '#94a3b8';
+      skyCtx.fillRect(-1, -10, 3, 4); // Rotor mast
+      // Tail boom & spinning tail rotor
+      skyCtx.fillStyle = d.team === 'blue' ? '#1e3a8a' : '#881337';
+      skyCtx.fillRect(-20, -3, 14, 3);
+      skyCtx.fillRect(-22, -8, 4, 6);
+      skyCtx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+      skyCtx.fillRect(-22, -5 - tailSpan, 2, tailSpan * 2);
+      // Seahawk main fuselage & cockpit glass
       skyCtx.fillStyle = d.team === 'blue' ? '#38bdf8' : '#fb7185';
-      skyCtx.fillRect(-14, -3, 28, 6);
-      skyCtx.fillStyle = '#e2e8f0';
-      skyCtx.fillRect(-12, -8, 6, 6); // Tail fin
-      skyCtx.fillStyle = '#facc15';
-      skyCtx.fillRect(8, -2, 6, 4);
+      skyCtx.fillRect(-8, -6, 22, 10);
+      skyCtx.fillStyle = '#fde047';
+      skyCtx.fillRect(6, -5, 7, 5); // Cockpit canopy
+      // Under-nose FLIR/dipping sonar dome & side-mounted missiles
+      skyCtx.fillStyle = '#22d3ee';
+      skyCtx.fillRect(10, 3, 4, 3);
+      skyCtx.fillStyle = '#0f172a';
+      skyCtx.fillRect(-6, 5, 16, 2); // Landing gear skids
       if (d.missileAmmo > 0) {
         skyCtx.fillStyle = '#f8fafc';
-        skyCtx.fillRect(-2, 3, 10, 3);
+        skyCtx.fillRect(-2, 2, 10, 3);
+        skyCtx.fillStyle = '#f97316';
+        skyCtx.fillRect(7, 2, 3, 3);
       }
     } else {
       // Agile FPV Kamikaze Attack Drone with spinning props & red warhead!
