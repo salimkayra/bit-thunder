@@ -15,16 +15,23 @@ export const state = {
 
   gameState: 'MENU', // 'MENU' | 'PLAYING' | 'GAMEOVER'
   isPausedForHelp: false,
-  selectedMode: 'dogfight', // 'dogfight' | 'ffa' | 'overpowered' | 'duel' | 'survival' | 'academy'
+  theater: 'AIR', // 'AIR' | 'SEA'
+  selectedMode: 'dogfight', // Air: dogfight|ffa|overpowered|duel|survival|academy; Sea: sea_bomber|sea_dogfight|sea_duel|sea_ffa|sea_overpowered|sea_academy
   selectedPlaneId: 'sabre',
+  selectedShipId: 'arleigh',
+  selectedBomberId: 'intruder',
   steerMode: 'KB', // 'KB' | 'MOUSE'
   radarRangeIdx: 1,
 
   cam: { x: WORLD_W / 2, y: BASE_Y - 950, targetX: WORLD_W / 2, targetY: BASE_Y - 950, shake: 0 },
 
   planes: [],
+  ships: [],
   pilots: [],
   bullets: [],
+  shells: [],
+  torpedoes: [],
+  bombs: [],
   missiles: [],
   countermeasures: [],
   particles: [],
@@ -48,6 +55,7 @@ export const state = {
   },
 
   playerPlane: null,
+  playerShip: null,
   playerPilot: null,
 
   keys: {},
@@ -56,7 +64,8 @@ export const state = {
     down: false,
     ccw: false,
     cw: false,
-    gun: false
+    gun: false,
+    gatling: false
   },
   mouseState: {
     clientX: 1280 * 0.65,
@@ -95,12 +104,17 @@ export function resizeCanvases() {
 
 export function resetEntities() {
   state.planes = [];
+  state.ships = [];
   state.pilots = [];
   state.bullets = [];
+  state.shells = [];
+  state.torpedoes = [];
+  state.bombs = [];
   state.missiles = [];
   state.countermeasures = [];
   state.particles = [];
   state.playerPlane = null;
+  state.playerShip = null;
   state.playerPilot = null;
   state.match.blueScore = 0;
   state.match.redScore = 0;
@@ -110,6 +124,8 @@ export function resetEntities() {
   state.match.playerLives = 3;
   state.match.respawnTimer = 0;
   state.match.alertTimer = 0;
+  state.match.academyStep = 1;
+  state.match.academyDoneTimer = 0;
 }
 
 export function pushEventToast(text, colorClass = 'text-amber-300 border-amber-400') {

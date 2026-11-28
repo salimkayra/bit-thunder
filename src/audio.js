@@ -236,6 +236,62 @@ export class RetroAvionicsAudio {
       setTimeout(() => this.beep(f, 0.11, 0.05, 'square'), idx * 65);
     });
   }
+
+  playNavalCannon(heavy = true) {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    try {
+      const now = this.ctx.currentTime;
+      const dur = heavy ? 0.32 : 0.18;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(heavy ? 128 : 185, now);
+      o.frequency.exponentialRampToValueAtTime(34, now + dur);
+      g.gain.setValueAtTime(heavy ? 0.18 : 0.11, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      o.connect(g);
+      g.connect(this.ctx.destination);
+      o.start(now);
+      o.stop(now + dur + 0.01);
+    } catch (e) {}
+  }
+
+  playTorpedoLaunch() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this.beep(280, 0.14, 0.06, 'sine');
+    setTimeout(() => this.beep(190, 0.18, 0.05, 'triangle'), 70);
+  }
+
+  playBombDrop() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    try {
+      const now = this.ctx.currentTime;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(640, now);
+      o.frequency.exponentialRampToValueAtTime(220, now + 0.24);
+      g.gain.setValueAtTime(0.05, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      o.connect(g);
+      g.connect(this.ctx.destination);
+      o.start(now);
+      o.stop(now + 0.26);
+    } catch (e) {}
+  }
+
+  playSonarPing() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this.beep(1480, 0.12, 0.04, 'sine');
+  }
 }
 
 export const audio = new RetroAvionicsAudio();
