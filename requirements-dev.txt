@@ -1,0 +1,2 @@
+# Local development & Git tooling for Bit Thunder
+dulwich>=0.22.0
