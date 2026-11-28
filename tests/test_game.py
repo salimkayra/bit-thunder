@@ -393,6 +393,34 @@ console.log(JSON.stringify({
         self.assertTrue(result["respawned"])
         self.assertEqual(result["callsign"], "DRONE-1")
 
+    def test_world_avionics_reticles_restored(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, initCanvases, resetEntities } = await mod('src/state.js');
+const { createPlane } = await mod('src/entities.js');
+const { drawWorldAvionicsReticles } = await mod('src/renderer.js');
+
+initCanvases();
+resetEntities();
+state.gameState = 'PLAYING';
+state.selectedMode = 'dogfight';
+const player = createPlane({ defId: 'tomcat', team: 'blue', isPlayer: true, x: 3000, y: 2000, angle: 0, airborne: true });
+const enemy = createPlane({ defId: 'mig21', team: 'red', x: 3800, y: 2000, angle: Math.PI, airborne: true });
+player.radarModeIdx = 1; // ACM
+player.radarTarget = enemy;
+player.irLockedTarget = enemy;
+player.irState = 2;
+
+state.skyCtx.calls.length = 0;
+drawWorldAvionicsReticles(player, 2400, 1600);
+const sttLabel = state.skyCtx.calls.find((c) => c[0] === 'fillText' && String(c[1]).startsWith('STT '));
+const acmDash = state.skyCtx.calls.find((c) => c[0] === 'setLineDash' && Array.isArray(c[1]) && c[1][0] === 6);
+console.log(JSON.stringify({ sttLabel: sttLabel ? sttLabel[1] : null, hasAcmDash: Boolean(acmDash) }));
+"""
+        )
+        self.assertEqual(result["sttLabel"], "STT 1.0km")
+        self.assertTrue(result["hasAcmDash"])
+
 
 if __name__ == "__main__":
     unittest.main()

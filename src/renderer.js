@@ -2,6 +2,7 @@
 import { WORLD_W, WORLD_H, BASE_Y, PX_TO_M, WATER_Y, SUN_POS, BASES, terrainHeights, isWaterAt, clamp } from './constants.js';
 import { SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { state } from './state.js';
+import { getRadarMode } from './entities.js';
 
 export function updateCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -108,29 +109,62 @@ export function drawWorldAvionicsReticles(pp, viewX, viewY) {
   }
 
   if (pp.activeWeapon === 'IR' && pp.irAmmo > 0 && !pp.onGround) {
-    const irX = pp.irLockedTarget ? pp.irLockedTarget.x : (pp.irSunGlare ? SUN_POS.x : noseX);
-    const irY = pp.irLockedTarget ? pp.irLockedTarget.y : (pp.irSunGlare ? SUN_POS.y : noseY);
     skyCtx.strokeStyle = pp.irState === 2 ? '#fb7185' : 'rgba(251, 191, 36, 0.65)';
     skyCtx.lineWidth = pp.irState === 2 ? 2.5 : 1.5;
     skyCtx.beginPath();
-    skyCtx.arc(irX, irY, pp.irState === 2 ? 24 : 36, 0, Math.PI * 2);
+    skyCtx.arc(noseX, noseY, 44, 0, Math.PI * 2);
     skyCtx.stroke();
+
+    // Spinning Red IR Heat Lock Diamond on Locked Target or Sun Glare!
+    const irTargetPos = pp.irLockedTarget || (pp.irSunGlare ? SUN_POS : null);
+    if (irTargetPos) {
+      skyCtx.strokeStyle = '#ef4444';
+      skyCtx.lineWidth = 2.5;
+      skyCtx.save();
+      skyCtx.translate(Math.round(irTargetPos.x), Math.round(irTargetPos.y));
+      skyCtx.rotate(Math.PI / 4 + state.match.timeSec * 3);
+      skyCtx.strokeRect(-15, -15, 30, 30);
+      skyCtx.restore();
+    }
+  }
+
+  // World-space ACM Dogfight Radar Cone Beams
+  if (getRadarMode(pp) === 'ACM' && !pp.onGround) {
+    const acmHalf = pp.isOverpowered ? (34 * Math.PI / 180) : (16 * Math.PI / 180);
+    skyCtx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+    skyCtx.lineWidth = 1.5;
+    skyCtx.setLineDash([6, 6]);
+    skyCtx.beginPath();
+    skyCtx.moveTo(pp.x, pp.y);
+    skyCtx.lineTo(pp.x + Math.cos(pp.angle - acmHalf) * 520, pp.y + Math.sin(pp.angle - acmHalf) * 520);
+    skyCtx.moveTo(pp.x, pp.y);
+    skyCtx.lineTo(pp.x + Math.cos(pp.angle + acmHalf) * 520, pp.y + Math.sin(pp.angle + acmHalf) * 520);
+    skyCtx.stroke();
+    skyCtx.setLineDash([]);
   }
 
   if (pp.radarTarget && pp.radarTarget.alive) {
     const rt = pp.radarTarget;
     const dist = Math.hypot(rt.x - pp.x, rt.y - pp.y);
+    const distM = dist * PX_TO_M;
     skyCtx.strokeStyle = '#4ade80';
     skyCtx.lineWidth = 2;
     skyCtx.strokeRect(Math.round(rt.x - 22), Math.round(rt.y - 22), 44, 44);
 
-    if (dist < 1400) {
+    skyCtx.font = 'bold 11px "JetBrains Mono", monospace';
+    skyCtx.fillStyle = '#6ee7b7';
+    skyCtx.textAlign = 'center';
+    skyCtx.fillText(`STT ${(distM / 1000).toFixed(1)}km`, Math.round(rt.x), Math.round(rt.y + 35));
+
+    // EEGS Lead-Computing Cannon Pipper with Ballistic Drop Compensation
+    if (distM < 1500) {
       const tLead = dist / (pp.isOverpowered ? 1650 : 980);
       const lx = rt.x + (rt.vx - pp.vx * 0.35) * tLead;
-      const ly = rt.y + (rt.vy - pp.vy * 0.35) * tLead;
+      const ly = rt.y + (rt.vy - pp.vy * 0.35) * tLead + 0.5 * 45 * tLead * tLead;
       skyCtx.strokeStyle = '#fde047';
+      skyCtx.lineWidth = 1.5;
       skyCtx.beginPath();
-      skyCtx.arc(lx, ly, 7, 0, Math.PI * 2);
+      skyCtx.arc(lx, ly, 8, 0, Math.PI * 2);
       skyCtx.stroke();
       skyCtx.setLineDash([3, 3]);
       skyCtx.beginPath();
