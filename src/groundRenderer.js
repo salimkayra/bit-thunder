@@ -29,20 +29,18 @@ export function updateGroundCamera(dt) {
     const focus = state.tanks.find((t) => t.alive) || { x: 7400, y: GROUND_BASE_Y - 120, vx: 0 };
     state.cam.targetX = focus.x + focus.vx * 0.4;
     state.cam.targetY = focus.y - 160;
-  } else if (isGroundStrikeMode()) {
-    if (state.playerPilot && state.playerPilot.alive) {
-      state.cam.targetX = state.playerPilot.x;
-      state.cam.targetY = state.playerPilot.y - 60;
-    } else if (state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) {
-      state.cam.targetX = state.playerPlane.x + Math.cos(state.playerPlane.angle) * 145;
-      state.cam.targetY = state.playerPlane.y + Math.sin(state.playerPlane.angle) * 85 + 30;
-    }
-  } else if (state.activeDrone && state.activeDrone.alive) {
-    state.cam.targetX = state.activeDrone.x + (state.activeDrone.facing || 1) * 140;
-    state.cam.targetY = state.activeDrone.y + 80;
+  } else if (state.playerPilot && state.playerPilot.alive) {
+    state.cam.targetX = state.playerPilot.x;
+    state.cam.targetY = state.playerPilot.y - 60;
+  } else if (state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) {
+    state.cam.targetX = state.playerPlane.x + Math.cos(state.playerPlane.angle) * 145;
+    state.cam.targetY = state.playerPlane.y + Math.sin(state.playerPlane.angle) * 85 + 30;
   } else if (state.playerHeli && state.playerHeli.alive) {
     state.cam.targetX = state.playerHeli.x + state.playerHeli.facing * 160;
     state.cam.targetY = state.playerHeli.y + 40;
+  } else if (state.activeDrone && state.activeDrone.alive) {
+    state.cam.targetX = state.activeDrone.x + (state.activeDrone.facing || 1) * 140;
+    state.cam.targetY = state.activeDrone.y + 80;
   } else if (state.playerTank && state.playerTank.alive) {
     state.cam.targetX = state.playerTank.x + state.playerTank.facing * 220;
     state.cam.targetY = state.playerTank.y - 155;
@@ -378,6 +376,10 @@ function drawGroundOffscreenIndicators(skyCtx, viewX, viewY) {
       drawArrow(p.x, p.y, '#fb7185', 'ESC');
     }
   } else {
+    if (state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned) {
+      const outOfBombs = state.playerPlane.bombAmmo <= 0;
+      drawArrow(GROUND_BLUE_BASE.x1 + 350, GROUND_BLUE_BASE.y - 20, outOfBombs ? '#facc15' : '#38bdf8', outOfBombs ? 'REARM' : 'BASE');
+    }
     for (const t of state.tanks) {
       if (!t.alive || t.isPlayer) continue;
       const locked = state.playerTank && state.playerTank.radarTarget === t;

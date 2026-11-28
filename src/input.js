@@ -460,7 +460,7 @@ export function handleKeyDown(e) {
     else if (code === 'KeyX' || code === 'KeyE' || code === 'KeyZ') fireTankATGM(state.playerTank);
     else if (code === 'KeyF') deployTankFlares(state.playerTank);
   } else {
-    const isBomberMode = state.selectedMode === 'sea_bomber' || isGroundStrikeMode();
+    const isBomberMode = state.selectedMode === 'sea_bomber' || isGroundStrikeMode() || Boolean(state.playerPlane && state.playerPlane.isBomber);
     if (code === 'KeyR') lockOrCycleRadarTarget(state.playerPlane);
     else if (code === 'KeyV') cyclePlayerRadarMode();
     else if (code === 'KeyQ') swapPlayerWeapon();

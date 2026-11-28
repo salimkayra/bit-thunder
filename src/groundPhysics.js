@@ -519,6 +519,13 @@ export function updateGroundProjectiles(dt) {
           const d = Math.abs(gt.x - bm.x);
           if (d < bestD) { bestD = d; best = gt; }
         }
+        if (!best) {
+          for (const t of state.tanks) {
+            if (!t.alive || t.team === bm.team) continue;
+            const d = Math.abs(t.x - bm.x);
+            if (d < bestD) { bestD = d; best = t; }
+          }
+        }
         bm.laserTarget = best;
       }
       if (bm.laserTarget && bm.laserTarget.alive) {

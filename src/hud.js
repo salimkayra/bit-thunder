@@ -403,6 +403,8 @@ export function renderPlaneCards() {
   document.getElementById('selected-avionics-note').textContent = activeDef ? activeDef.avionicsNote : '';
 }
 
+let lastHudVehicleKind = null;
+
 export function syncHUDLabelsForMode() {
   if (typeof document === 'undefined') return;
   const setTxt = (id, txt) => {
@@ -411,7 +413,34 @@ export function syncHUDLabelsForMode() {
   };
   const keybar = document.getElementById('bottom-keybar');
 
-  if (state.theater === 'GROUND' && !isGroundStrikeMode()) {
+  const activeHeli = Boolean(state.playerHeli && state.playerHeli.alive) || state.theater === 'HELI';
+  const activeAirPlane = Boolean(state.playerPlane && state.playerPlane.alive && !state.playerPlane.abandoned);
+  const activeGroundTank = (state.theater === 'GROUND' && !isGroundStrikeMode() && !activeAirPlane && !activeHeli)
+    || (state.theater === 'COMBINED' && state.playerTank && state.playerTank.alive);
+  const activeShip = (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber')
+    || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive);
+
+  if (activeHeli) {
+    lastHudVehicleKind = 'heli';
+    setTxt('lbl-thr', 'COLL');
+    setTxt('lbl-ias', 'SPEED');
+    setTxt('lbl-alt', 'ALT');
+    setTxt('lbl-g', 'FLIGHT');
+    setTxt('lbl-gun', 'CHAIN GUN');
+    setTxt('lbl-cm', 'FLARES [F]');
+    if (keybar) {
+      keybar.innerHTML = `
+        <span><b class="text-amber-300">↑↓/WS</b> HOVER/CLIMB</span>
+        <span><b class="text-amber-300">←→/AD</b> CYCLIC</span>
+        <span><b class="text-white">SPC</b> CHAIN GUN</span>
+        <span><b class="text-emerald-300">R/V</b> RADAR</span>
+        <span><b class="text-orange-300">Q/X</b> HELLFIRE/STINGER</span>
+        <span><b class="text-sky-300">F</b> FLARES</span>
+        ${state.selectedMode === 'ground_killstreak' ? '<span><b class="text-yellow-300">K</b> VEHICLE MENU</span>' : ''}
+      `;
+    }
+  } else if (activeGroundTank) {
+    lastHudVehicleKind = 'tank';
     setTxt('lbl-thr', 'DRIVE');
     setTxt('lbl-ias', 'SPEED');
     setTxt('lbl-alt', 'TURRET');
@@ -428,9 +457,11 @@ export function syncHUDLabelsForMode() {
         <span><b class="text-emerald-300">V</b> MODE</span>
         <span><b class="text-orange-300">X</b> ATGM</span>
         <span><b class="text-sky-300">F</b> FLARES/SMOKE</span>
+        ${state.selectedMode === 'ground_killstreak' ? '<span><b class="text-yellow-300">K</b> VEHICLE MENU</span>' : ''}
       `;
     }
-  } else if (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') {
+  } else if (activeShip) {
+    lastHudVehicleKind = 'ship';
     setTxt('lbl-thr', 'HELM');
     setTxt('lbl-ias', 'SPEED');
     setTxt('lbl-alt', 'TURRET');
@@ -450,7 +481,8 @@ export function syncHUDLabelsForMode() {
         <span><b class="text-sky-300">F</b> CHAFF/DEC</span>
       `;
     }
-  } else if ((state.theater === 'SEA' && state.selectedMode === 'sea_bomber') || (state.theater === 'GROUND' && isGroundStrikeMode())) {
+  } else if ((state.theater === 'SEA' && state.selectedMode === 'sea_bomber') || (state.theater === 'GROUND' && (isGroundStrikeMode() || activeAirPlane))) {
+    lastHudVehicleKind = 'bomber';
     setTxt('lbl-thr', 'THR');
     setTxt('lbl-ias', 'IAS');
     setTxt('lbl-alt', 'ALT');
@@ -462,14 +494,15 @@ export function syncHUDLabelsForMode() {
         <span><b class="text-amber-300">↑↓/WS</b> THR/WEP</span>
         <span><b class="text-amber-300">←→/AD</b> PITCH</span>
         <span><b class="text-white">SPC</b> GUN</span>
-        <span><b class="text-orange-300">X / B</b> DROP BOMB</span>
+        <span><b class="text-orange-300">X / B</b> DROP LGB</span>
         <span><b class="text-emerald-300">R</b> LOCK</span>
         <span><b class="text-emerald-300">V</b> RADAR</span>
         <span><b class="text-sky-300">F</b> FLARES</span>
-        <span><b class="text-amber-300">C</b> EJECT</span>
+        ${state.selectedMode === 'ground_killstreak' ? '<span><b class="text-yellow-300">K</b> VEHICLE MENU</span>' : '<span><b class="text-amber-300">C</b> EJECT</span>'}
       `;
     }
   } else {
+    lastHudVehicleKind = 'plane';
     setTxt('lbl-thr', 'THR');
     setTxt('lbl-ias', 'IAS');
     setTxt('lbl-alt', 'ALT');
@@ -763,17 +796,21 @@ export function updateFlightHUD(dt) {
     }
   }
   if (state.playerHeli && state.playerHeli.alive) {
+    if (lastHudVehicleKind !== 'heli') syncHUDLabelsForMode();
     updateHeliHUD(dt);
     return;
   }
   if ((state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive)) {
+    if (lastHudVehicleKind !== 'ship') syncHUDLabelsForMode();
     updateShipHUD(dt);
     return;
   }
   if ((state.theater === 'GROUND' && !isGroundStrikeMode() && !(state.selectedMode === 'ground_killstreak' && state.killstreak.activeStreak)) || (state.theater === 'COMBINED' && state.playerTank && state.playerTank.alive)) {
+    if (lastHudVehicleKind !== 'tank') syncHUDLabelsForMode();
     updateTankHUD(dt);
     return;
   }
+  if (lastHudVehicleKind !== 'bomber' && lastHudVehicleKind !== 'plane') syncHUDLabelsForMode();
 
   const p = state.playerPlane;
   const activeJet = p && p.alive && !p.abandoned;

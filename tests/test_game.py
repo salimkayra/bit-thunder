@@ -1687,17 +1687,29 @@ const switchedTankId = state.playerTank ? state.playerTank.def.id : null;
 const tokensAfterFreeSwitch = state.killstreak.tokens;
 
 // Spend 10 -> Bomber (55 -> 45), Spend 20 -> A-10 (45 -> 25), Spend 25 -> Helicopter (25 -> 0)!
+// Also verify camera immediately snaps & tracks the Bomber, A-10, Helicopter, and returned Tank!
 const spentBomberOk = activateGroundKillstreak('bomber', 'intruder');
 const streakBomberId = state.playerPlane ? state.playerPlane.def.id : null;
 const tokensAfterBomber = state.killstreak.tokens;
+for (let f = 0; f < 10; f++) stepFrame(0.016);
+const bomberCamDist = state.playerPlane ? Math.hypot(state.cam.x - state.playerPlane.x, state.cam.y - state.playerPlane.y) : 99999;
 
 const spentA10Ok = activateGroundKillstreak('a10');
 const streakA10Id = state.playerPlane ? state.playerPlane.def.id : null;
 const tokensAfterA10 = state.killstreak.tokens;
+for (let f = 0; f < 10; f++) stepFrame(0.016);
+const a10CamDist = state.playerPlane ? Math.hypot(state.cam.x - state.playerPlane.x, state.cam.y - state.playerPlane.y) : 99999;
 
 const spentHeliOk = activateGroundKillstreak('heli', 'apache');
 const streakHeliId = state.playerHeli ? state.playerHeli.def.id : null;
 const tokensAfterHeli = state.killstreak.tokens;
+for (let f = 0; f < 10; f++) stepFrame(0.016);
+const heliCamDist = state.playerHeli ? Math.hypot(state.cam.x - state.playerHeli.x, state.cam.y - state.playerHeli.y) : 99999;
+
+// Return to Ground Tank -> camera snaps & tracks tank again!
+activateGroundKillstreak('tank');
+for (let f = 0; f < 6; f++) stepFrame(0.016);
+const returnedTankCamDist = state.playerTank ? Math.hypot(state.cam.x - state.playerTank.x, state.cam.y - state.playerTank.y) : 99999;
 
 // With 0 tokens left, spawning Bomber again must fail!
 const blockedAtZero = !activateGroundKillstreak('bomber');
@@ -1766,12 +1778,16 @@ console.log(JSON.stringify({
   spentBomberOk,
   streakBomberId,
   tokensAfterBomber,
+  bomberCamDist,
   spentA10Ok,
   streakA10Id,
   tokensAfterA10,
+  a10CamDist,
   spentHeliOk,
   streakHeliId,
   tokensAfterHeli,
+  heliCamDist,
+  returnedTankCamDist,
   blockedAtZero,
   distM,
   withoutReaperReason: detectWithoutReaper.reason,
@@ -1810,12 +1826,16 @@ console.log(JSON.stringify({
         self.assertTrue(result["spentBomberOk"])
         self.assertEqual(result["streakBomberId"], "intruder")
         self.assertEqual(result["tokensAfterBomber"], 45)
+        self.assertLess(result["bomberCamDist"], 320)
         self.assertTrue(result["spentA10Ok"])
         self.assertEqual(result["streakA10Id"], "a10")
         self.assertEqual(result["tokensAfterA10"], 25)
+        self.assertLess(result["a10CamDist"], 320)
         self.assertTrue(result["spentHeliOk"])
         self.assertEqual(result["streakHeliId"], "apache")
         self.assertEqual(result["tokensAfterHeli"], 0)
+        self.assertLess(result["heliCamDist"], 320)
+        self.assertLess(result["returnedTankCamDist"], 350)
         self.assertTrue(result["blockedAtZero"])
         self.assertGreater(result["distM"], 20000)
         self.assertEqual(result["withoutReaperReason"], "NEED_REAPER")

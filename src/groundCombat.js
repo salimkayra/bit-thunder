@@ -1,5 +1,5 @@
 // Ground combat damage, Convoy Strike, Base Bombing, Tank PvP modes, and 4-step Tank Academy.
-import { WORLD_W, clamp } from './constants.js';
+import { WORLD_W, WORLD_H, clamp } from './constants.js';
 import {
   GROUND_WORLD_W,
   GROUND_BASE_Y,
@@ -211,6 +211,18 @@ export function registerHeliStreakFactory(fn) {
 
 export { TOKEN_COSTS, TOKENS_PER_KILL };
 
+function snapGroundCameraTo(targetX, targetY) {
+  const halfW = (state.screenW || 1280) / 2;
+  const halfH = (state.screenH || 720) / 2;
+  const worldLimitW = (state.selectedMode === 'ground_artillery' || state.artilleryEnabled) ? GROUND_WORLD_W : WORLD_W;
+  const cx = clamp(targetX, halfW, Math.max(halfW, worldLimitW - halfW));
+  const cy = clamp(targetY, halfH, Math.max(halfH, WORLD_H - halfH));
+  state.cam.targetX = cx;
+  state.cam.targetY = cy;
+  state.cam.x = cx;
+  state.cam.y = cy;
+}
+
 export function switchGroundVehicle(defId) {
   if (state.selectedMode !== 'ground_killstreak' || state.gameState !== 'PLAYING') return null;
   const def = getTankDef(defId);
@@ -255,6 +267,7 @@ export function switchGroundVehicle(defId) {
   });
   state.playerTank = nextTank;
   ks.savedTank = nextTank;
+  snapGroundCameraTo(nextTank.x + nextTank.facing * 220, nextTank.y - 155);
   pushEventToast(`🛡 DEPLOYED ${def.name} (FREE • ${ks.tokens} TKN)`, 'text-sky-300 border-sky-400');
   return nextTank;
 }
@@ -290,6 +303,7 @@ export function activateGroundKillstreak(tier = null, customDefId = null) {
       });
       ks.savedTank = state.playerTank;
     }
+    snapGroundCameraTo(state.playerTank.x + state.playerTank.facing * 220, state.playerTank.y - 155);
     pushEventToast(`🛡 RETURNED TO GROUND VEHICLE (${ks.tokens} TKN)`, 'text-sky-300 border-sky-400');
     return true;
   }
@@ -330,6 +344,10 @@ export function activateGroundKillstreak(tier = null, customDefId = null) {
     state.playerHeli.alive = false;
     state.playerHeli = null;
   }
+  if (state.activeDrone && state.activeDrone.alive) {
+    state.activeDrone.manualControl = false;
+    state.activeDrone = null;
+  }
 
   ks.activeStreak = chosen;
   if (chosen === 'heli' && heliStreakFactory) {
@@ -342,6 +360,7 @@ export function activateGroundKillstreak(tier = null, customDefId = null) {
       x: 2400,
       y: GROUND_BASE_Y - 620
     });
+    snapGroundCameraTo(state.playerHeli.x + state.playerHeli.facing * 160, state.playerHeli.y + 40);
     pushEventToast(`🚁 SPENT ${cost} TKN → ${state.playerHeli.def.name} DEPLOYED! (${ks.tokens} TKN LEFT • [K] MENU)`, 'text-emerald-300 border-emerald-400');
     return true;
   }
@@ -357,6 +376,7 @@ export function activateGroundKillstreak(tier = null, customDefId = null) {
     angle: 0,
     airborne: true
   });
+  snapGroundCameraTo(state.playerPlane.x + 145, state.playerPlane.y + 30);
   pushEventToast(
     chosen === 'a10'
       ? `⚡ SPENT ${cost} TKN → A-10C WARTHOG AIRBORNE! (${ks.tokens} TKN LEFT • [K] MENU)`
