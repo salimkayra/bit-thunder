@@ -167,6 +167,8 @@ export function setupSeaAcademyStep(step) {
   ps.comp.hull = 1;
   ps.shellAmmo = Math.max(ps.shellAmmo, 60);
   ps.gatlingAmmo = Math.max(ps.gatlingAmmo, 400);
+  ps.cramAmmo = 20;
+  ps.cramActive = false;
   ps.asmAmmo = Math.max(ps.asmAmmo, 4);
   ps.torpAmmo = Math.max(ps.torpAmmo, 4);
   ps.cmAmmo = Math.max(ps.cmAmmo, 20);
@@ -220,7 +222,7 @@ export function setupSeaAcademyStep(step) {
     d.hpMax = 140;
   } else if (step === 4) {
     if (banner) {
-      banner.innerHTML = `<b class="text-amber-300">NAVAL LESSON 4/4 — CIWS GATLING &amp; CHAFF/DECOYS:</b> An Aggressor Warship is firing missiles &amp; torpedoes! Hold <b class="text-amber-300">[G]</b> for CIWS Gatling, press <b class="text-sky-300">[F]</b> for Chaff/Nixie Decoys, and sink the Aggressor!`;
+      banner.innerHTML = `<b class="text-amber-300">NAVAL LESSON 4/4 — EMERGENCY C-RAM &amp; CHAFF/DECOYS:</b> An Aggressor Warship is firing missiles &amp; torpedoes! Press <b class="text-amber-300">[T]</b> to manually arm <b>Emergency C-RAM</b> (20 ammo • 4/missile), press <b class="text-sky-300">[F]</b> for Chaff/Nixie Decoys, and sink the Aggressor!`;
     }
     const d = createShip({
       defId: 'arleigh',

@@ -7,6 +7,7 @@ import { fireMissile, deployCountermeasures, ejectPilot } from './weapons.js';
 import {
   cycleShipRadarMode,
   swapShipWeapon,
+  toggleShipCRAM,
   lockOrCycleShipTarget,
   fireShipSecondary,
   deployShipCountermeasures,
@@ -45,7 +46,7 @@ export function getNormalizedKeyCode(e) {
     h: 'KeyH', H: 'KeyH', m: 'KeyM', M: 'KeyM', r: 'KeyR', R: 'KeyR',
     v: 'KeyV', V: 'KeyV', q: 'KeyQ', Q: 'KeyQ', x: 'KeyX', X: 'KeyX',
     z: 'KeyZ', Z: 'KeyZ', e: 'KeyE', E: 'KeyE', f: 'KeyF', F: 'KeyF',
-    c: 'KeyC', C: 'KeyC', g: 'KeyG', G: 'KeyG', b: 'KeyB', B: 'KeyB',
+    c: 'KeyC', C: 'KeyC', g: 'KeyG', G: 'KeyG', b: 'KeyB', B: 'KeyB', t: 'KeyT', T: 'KeyT',
     '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight'
   };
   return map[k] || '';
@@ -96,6 +97,7 @@ export function handleKeyDown(e) {
     else if (code === 'KeyE') fireShipSecondary(state.playerShip, 'ASM');
     else if (code === 'KeyZ') fireShipSecondary(state.playerShip, 'TORP');
     else if (code === 'KeyF') deployShipCountermeasures(state.playerShip);
+    else if (code === 'KeyT') toggleShipCRAM(state.playerShip);
   } else {
     if (code === 'KeyR') lockOrCycleRadarTarget(state.playerPlane);
     else if (code === 'KeyV') cyclePlayerRadarMode();

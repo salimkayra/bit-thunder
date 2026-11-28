@@ -6,6 +6,8 @@ import { state, pushEventToast } from './state.js';
 
 export const SHELL_GRAVITY = 240;
 export const BOMB_GRAVITY = 290;
+export const CRAM_AMMO_MAX = 20;
+export const CRAM_COST_PER_INTERCEPT = 4;
 
 export function createShip({
   defId = 'arleigh',
@@ -69,6 +71,9 @@ export function createShip({
 
     shellAmmo: opMode ? 9999 : def.shellMax,
     gatlingAmmo: opMode ? 9999 : def.gatlingMax,
+    cramAmmo: opMode ? 99 : CRAM_AMMO_MAX,
+    cramMax: CRAM_AMMO_MAX,
+    cramActive: false, // Strictly manual emergency activation by captain [T]!
     asmAmmo: asmCount,
     torpAmmo: torpCount,
     cmAmmo: opMode ? 99 : def.cmMax,
@@ -76,6 +81,7 @@ export function createShip({
     shellCooldown: 0,
     gatlingCooldown: 0,
     ciwsCooldown: 0,
+    cramCooldown: 0,
     asmCooldown: 0,
     torpCooldown: 0,
     cmCooldown: 0,
@@ -119,6 +125,31 @@ export function swapShipWeapon() {
   if (!s || !s.alive) return;
   s.activeWeapon = s.activeWeapon === 'ASM' ? 'TORP' : 'ASM';
   audio.beep(580, 0.05, 0.04, 'triangle');
+}
+
+export function toggleShipCRAM(s = state.playerShip) {
+  if (!s || !s.alive) return false;
+  if (!s.cramActive) {
+    if (!s.isOverpowered && s.cramAmmo < CRAM_COST_PER_INTERCEPT) {
+      if (s.isPlayer) {
+        audio.beep(200, 0.1, 0.05, 'sawtooth');
+        pushEventToast('EMERGENCY C-RAM DEPLETED (0/20 AMMO)!', 'text-rose-300 border-rose-400');
+      }
+      return false;
+    }
+    s.cramActive = true;
+    if (s.isPlayer) {
+      audio.beep(1320, 0.07, 0.05, 'square');
+      pushEventToast(`⚡ EMERGENCY C-RAM ARMED (${s.cramAmmo} AMMO • 4/MISSILE) — [T] TO DISARM`, 'text-amber-300 border-amber-400');
+    }
+    return true;
+  }
+  s.cramActive = false;
+  if (s.isPlayer) {
+    audio.beep(540, 0.06, 0.04, 'triangle');
+    pushEventToast(`EMERGENCY C-RAM STANDBY (${s.cramAmmo} AMMO CONSERVED)`, 'text-slate-300 border-slate-500');
+  }
+  return false;
 }
 
 export function computeBallisticSplashX(startX, startY, angle, speed, gravity = SHELL_GRAVITY) {

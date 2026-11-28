@@ -840,6 +840,97 @@ console.log(JSON.stringify({
         self.assertLess(result["impactMissPx"], 25)
         self.assertTrue(result["cueHasElev"])
 
+    def test_emergency_cram_manual_activation_and_four_ammo_cost(self) -> None:
+        result = run_node_module_test(
+            """
+const { SEA_SURFACE_Y } = await mod('src/seaConstants.js');
+const { state, resetEntities } = await mod('src/state.js');
+const { createShip, toggleShipCRAM } = await mod('src/seaEntities.js');
+const { runEmergencyCRAM } = await mod('src/seaPhysics.js');
+const { handleKeyDown } = await mod('src/input.js');
+
+resetEntities();
+state.theater = 'SEA';
+state.gameState = 'PLAYING';
+state.selectedMode = 'sea_duel';
+const ship = createShip({ defId: 'arleigh', team: 'blue', isPlayer: true, x: 3000, facing: 1 });
+state.playerShip = ship;
+
+const spawnInbound = (id) => state.missiles.push({
+  id,
+  type: 'ASM',
+  team: 'red',
+  shooter: null,
+  target: ship,
+  x: ship.x + 300,
+  y: SEA_SURFACE_Y - 40,
+  vx: -300,
+  vy: 0,
+  angle: Math.PI,
+  speed: 300,
+  maxSpeed: 600,
+  accel: 100,
+  turnRate: 3,
+  vlsTimer: 0,
+  life: 5,
+  lostLock: false,
+  smokeAcc: 0,
+});
+
+const initialActive = ship.cramActive;
+const initialAmmo = ship.cramAmmo;
+
+// Must NOT intercept while C-RAM is OFF
+spawnInbound(1);
+const firedWhileOff = runEmergencyCRAM(ship, 0.016);
+const missilesStillPresentWhileOff = state.missiles.length;
+
+// Manually activate via [T] key
+handleKeyDown({ code: 'KeyT', repeat: false });
+const activeAfterT = ship.cramActive;
+const firedOnceArmed = runEmergencyCRAM(ship, 0.016);
+const ammoAfterFirst = ship.cramAmmo;
+
+// Intercept 4 more missiles (total 5 intercepts = 20 ammo), then verify auto-disarm and 6th missile passes
+for (let k = 2; k <= 5; k++) {
+  spawnInbound(k);
+  ship.cramCooldown = 0;
+  runEmergencyCRAM(ship, 0.016);
+}
+const ammoAfterFive = ship.cramAmmo;
+const activeAfterDepleted = ship.cramActive;
+const rearmAttempt = toggleShipCRAM(ship);
+spawnInbound(6);
+ship.cramCooldown = 0;
+const firedSixth = runEmergencyCRAM(ship, 0.016);
+
+console.log(JSON.stringify({
+  initialActive,
+  initialAmmo,
+  firedWhileOff,
+  missilesStillPresentWhileOff,
+  activeAfterT,
+  firedOnceArmed,
+  ammoAfterFirst,
+  ammoAfterFive,
+  activeAfterDepleted,
+  rearmAttempt,
+  firedSixth,
+}));
+"""
+        )
+        self.assertFalse(result["initialActive"])
+        self.assertEqual(result["initialAmmo"], 20)
+        self.assertFalse(result["firedWhileOff"])
+        self.assertEqual(result["missilesStillPresentWhileOff"], 1)
+        self.assertTrue(result["activeAfterT"])
+        self.assertTrue(result["firedOnceArmed"])
+        self.assertEqual(result["ammoAfterFirst"], 16)
+        self.assertEqual(result["ammoAfterFive"], 0)
+        self.assertFalse(result["activeAfterDepleted"])
+        self.assertFalse(result["rearmAttempt"])
+        self.assertFalse(result["firedSixth"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,7 @@ import { state, pushEventToast } from './state.js';
 import {
   SHELL_GRAVITY,
   BOMB_GRAVITY,
+  CRAM_COST_PER_INTERCEPT,
   getShipRadarMode,
   evaluateShipRadarDetection,
   updateShipRWR,
@@ -47,26 +48,74 @@ function fireNavalSAM(ship, targetPlane) {
   }
 }
 
-function runAutoCIWS(ship, dt) {
-  if (ship.ciwsCooldown > 0) ship.ciwsCooldown -= dt;
-  if (ship.gatlingAmmo <= 0 || ship.ciwsCooldown > 0) return;
+export function runEmergencyCRAM(ship, dt) {
+  if (ship.cramCooldown > 0) ship.cramCooldown -= dt;
+  if (!ship.alive || !ship.cramActive || ship.cramCooldown > 0) return false;
 
-  // Auto-intercept incoming enemy missiles inside 950px!
-  let threat = null;
-  let bestDist = 950;
-  for (const m of state.missiles) {
+  if (!ship.isOverpowered && ship.cramAmmo < CRAM_COST_PER_INTERCEPT) {
+    ship.cramActive = false;
+    return false;
+  }
+
+  let threatIdx = -1;
+  let bestDist = 1050;
+  for (let i = 0; i < state.missiles.length; i++) {
+    const m = state.missiles[i];
     if (m.team === ship.team || m.lostLock) continue;
     const d = Math.hypot(m.x - ship.x, m.y - (ship.y - 24));
     if (d < bestDist) {
       bestDist = d;
-      threat = m;
+      threatIdx = i;
     }
   }
-  if (threat) {
-    const ang = Math.atan2(threat.y - (ship.y - 26), threat.x - ship.x);
-    ship.ciwsCooldown = ship.isOverpowered ? 0.05 : 0.14;
-    fireShipGatling(ship, ang);
+  if (threatIdx < 0) return false;
+
+  const targetMsl = state.missiles[threatIdx];
+  const muzzleX = ship.x - ship.facing * (ship.hullW * 0.14);
+  const muzzleY = ship.y - ship.hullH * 0.84;
+
+  // Strictly consume 4 C-RAM ammo per intercepted missile!
+  if (!ship.isOverpowered) {
+    ship.cramAmmo = Math.max(0, ship.cramAmmo - CRAM_COST_PER_INTERCEPT);
+  } else {
+    ship.cramAmmo = 99;
   }
+  ship.cramCooldown = 0.25;
+
+  // Render dramatic 4-round tracer burst to the intercepted missile
+  for (let k = 0; k < CRAM_COST_PER_INTERCEPT; k++) {
+    const frac = (k + 1) / CRAM_COST_PER_INTERCEPT;
+    state.particles.push({
+      x: muzzleX + (targetMsl.x - muzzleX) * frac,
+      y: muzzleY + (targetMsl.y - muzzleY) * frac,
+      vx: (Math.random() - 0.5) * 40,
+      vy: (Math.random() - 0.5) * 40,
+      size: 5,
+      color: k % 2 === 0 ? '#fef08a' : '#fb923c',
+      life: 0.18,
+      maxLife: 0.18
+    });
+  }
+
+  spawnExplosion(targetMsl.x, targetMsl.y, false);
+  state.missiles.splice(threatIdx, 1);
+
+  if (state.gameState === 'PLAYING' && (ship.isPlayer || Math.hypot(ship.x - state.cam.x, ship.y - state.cam.y) < 1800)) {
+    audio.playCannon();
+  }
+  if (ship.isPlayer) {
+    pushEventToast(
+      `EMERGENCY C-RAM INTERCEPT! (-${CRAM_COST_PER_INTERCEPT} AMMO • ${ship.cramAmmo} LEFT)`,
+      'text-amber-300 border-amber-400'
+    );
+    if (!ship.isOverpowered && ship.cramAmmo < CRAM_COST_PER_INTERCEPT) {
+      ship.cramActive = false;
+      pushEventToast('EMERGENCY C-RAM AMMO DEPLETED — AUTO DISARMED!', 'text-rose-300 border-rose-400');
+    }
+  } else if (ship.cramAmmo < CRAM_COST_PER_INTERCEPT) {
+    ship.cramActive = false;
+  }
+  return true;
 }
 
 export function updateShipAI(s, dt) {
@@ -82,7 +131,7 @@ export function updateShipAI(s, dt) {
   ai.thinkTimer -= dt;
   if (s.samCooldown > 0) s.samCooldown -= dt;
 
-  // Defensive countermeasures against inbound missiles & torpedoes
+  // Defensive countermeasures & emergency C-RAM for AI ships
   const inboundMsl = state.missiles.find((m) => m.team !== s.team && m.target === s && !m.lostLock && Math.hypot(m.x - s.x, m.y - s.y) < 1300);
   const inboundTorp = state.torpedoes.find((t) => t.team !== s.team && t.alive && Math.abs(t.x - s.x) < 1100);
   if (inboundMsl || inboundTorp) {
@@ -92,6 +141,7 @@ export function updateShipAI(s, dt) {
       deployShipCountermeasures(s);
     }
   }
+  s.cramActive = Boolean(inboundMsl && Math.hypot(inboundMsl.x - s.x, inboundMsl.y - s.y) < 750 && s.cramAmmo >= CRAM_COST_PER_INTERCEPT);
 
   // Carrier Bomber mode: enemy warships track and defend against player bomber!
   if (state.selectedMode === 'sea_bomber' && s.team === 'red') {
@@ -223,6 +273,7 @@ export function updateShips(dt) {
       if (s.isOverpowered) {
         s.shellAmmo = 9999;
         s.gatlingAmmo = 9999;
+        s.cramAmmo = 99;
         s.asmAmmo = 99;
         s.torpAmmo = 99;
         s.cmAmmo = 99;
@@ -284,8 +335,8 @@ export function updateShips(dt) {
       updateShipAI(s, dt);
     }
 
-    // Passive Auto-CIWS missile defense
-    runAutoCIWS(s, dt);
+    // Captain-activated Emergency C-RAM missile defense (4 ammo per intercept)
+    runEmergencyCRAM(s, dt);
 
     // Naval Hull Propulsion Physics
     const targetVx = s.facing * s.throttle * s.def.maxSpeed * (s.isOverpowered ? 1.35 : (0.45 + 0.55 * s.comp.engine));

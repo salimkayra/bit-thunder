@@ -803,8 +803,10 @@ export function updateShipHUD(dt) {
     document.getElementById('hud-alt').textContent = `EL ${elevDeg}°`;
 
     const gEl = document.getElementById('hud-g');
-    gEl.textContent = `CIWS ${s.gatlingAmmo}`;
-    gEl.className = 'font-bold text-amber-300';
+    gEl.textContent = s.cramActive ? `ARMED ${s.cramAmmo}` : `OFF ${s.cramAmmo}`;
+    gEl.className = s.cramActive
+      ? 'font-extrabold text-amber-300 blink-alert'
+      : (s.cramAmmo < 4 ? 'font-bold text-rose-400' : 'font-bold text-slate-300');
 
     document.getElementById('hud-gun').textContent = s.shellAmmo;
     document.getElementById('hud-ir').textContent = s.asmAmmo;
@@ -891,7 +893,9 @@ export function updateShipHUD(dt) {
   const alertEl = document.getElementById('hud-alert-banner');
   const inboundMsl = active && state.missiles.some((m) => m.team !== s.team && m.target === s && !m.lostLock);
   if (inboundMsl) {
-    alertEl.textContent = '⚠ ANTI-SHIP MISSILE INBOUND! HOLD [G] CIWS & POP CHAFF [F]! ⚠';
+    alertEl.textContent = s.cramActive
+      ? `⚠ MISSILE INBOUND! EMERGENCY C-RAM ARMED (${s.cramAmmo} AMMO) — POP CHAFF [F]! ⚠`
+      : `⚠ MISSILE INBOUND! PRESS [T] EMERGENCY C-RAM (${s.cramAmmo}) OR CHAFF [F]! ⚠`;
     alertEl.className = 'font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center bg-rose-950/95 border-rose-400 text-rose-200 blink-alert';
   } else if (active && s.torpWarning) {
     alertEl.textContent = '⚠ TORPEDO IN THE WATER! EVADE & DROP NIXIE DECOY [F]! ⚠';

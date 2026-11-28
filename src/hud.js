@@ -201,7 +201,7 @@ export function syncHUDLabelsForMode() {
     setTxt('lbl-thr', 'HELM');
     setTxt('lbl-ias', 'SPEED');
     setTxt('lbl-alt', 'TURRET');
-    setTxt('lbl-g', 'CIWS [G]');
+    setTxt('lbl-g', 'C-RAM [T]');
     setTxt('lbl-gun', 'HE SHELL');
     setTxt('lbl-cm', 'CHF/DEC [F]');
     if (keybar) {
@@ -209,12 +209,11 @@ export function syncHUDLabelsForMode() {
         <span><b class="text-amber-300">←→/AD</b> HELM</span>
         <span><b class="text-amber-300">↑↓/WS</b> ELEV</span>
         <span><b class="text-white">SPC</b> HE CANNON</span>
-        <span><b class="text-amber-300">G</b> CIWS GATLING</span>
+        <span><b class="text-amber-300">G</b> GATLING</span>
+        <span><b class="text-rose-300">T</b> C-RAM (20)</span>
         <span><b class="text-emerald-300">R</b> LOCK</span>
-        <span><b class="text-emerald-300">V</b> RADAR</span>
-        <span><b class="text-rose-300">Q</b> ASM/TORP</span>
-        <span><b class="text-rose-300">X</b> FIRE</span>
-        <span><b class="text-sky-300">F</b> CHAFF/DECOY</span>
+        <span><b class="text-rose-300">Q/X</b> ASM/TORP</span>
+        <span><b class="text-sky-300">F</b> CHAFF/DEC</span>
       `;
     }
   } else if (state.theater === 'SEA' && state.selectedMode === 'sea_bomber') {
