@@ -5,10 +5,13 @@ import { compilePlaneSprites, initClouds } from './sprites.js';
 import { state, initCanvases, resizeCanvases } from './state.js';
 import { startActiveMenuBattle, maintainSquadronSpawns } from './scenarios.js';
 import { maintainSeaSpawns } from './seaCombat.js';
+import { maintainGroundSpawns } from './groundCombat.js';
 import { updatePlanes, updatePilots, updateProjectilesAndMissiles } from './physics.js';
 import { updateShips, updateSeaProjectiles } from './seaPhysics.js';
+import { updateTanks, updateGroundTargets, updateGroundProjectiles } from './groundPhysics.js';
 import { updateCamera, renderWorld } from './renderer.js';
 import { updateSeaCamera, renderSeaWorld } from './seaRenderer.js';
+import { updateGroundCamera, renderGroundWorld } from './groundRenderer.js';
 import { renderModeGrid, updateMenuTextForTheater, renderPlaneCards, renderRadarAndRWR, updateFlightHUD } from './hud.js';
 import { bindInputs } from './input.js';
 
@@ -27,6 +30,16 @@ export function stepFrame(dt) {
       updateSeaProjectiles(dt);
       updateSeaCamera(dt);
       renderSeaWorld(dt);
+    } else if (state.theater === 'GROUND') {
+      maintainGroundSpawns(dt);
+      updateTanks(dt);
+      updateGroundTargets(dt);
+      updatePlanes(dt);
+      updatePilots(dt);
+      updateProjectilesAndMissiles(dt);
+      updateGroundProjectiles(dt);
+      updateGroundCamera(dt);
+      renderGroundWorld(dt);
     } else {
       maintainSquadronSpawns(dt);
       updatePlanes(dt);
@@ -38,6 +51,7 @@ export function stepFrame(dt) {
   } else {
     audio.updateContinuous(false, 0, true, 0, 0, dt, state.match.timeSec);
     if (state.theater === 'SEA') renderSeaWorld(0);
+    else if (state.theater === 'GROUND') renderGroundWorld(0);
     else renderWorld(0);
   }
 

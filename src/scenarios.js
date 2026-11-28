@@ -5,12 +5,13 @@ import { state, resetEntities, pushEventToast } from './state.js';
 import { createPlane } from './entities.js';
 import { setupAcademyStep } from './combat.js';
 import { startSeaMenuBattle, startSeaMission } from './seaCombat.js';
+import { startGroundMenuBattle, startGroundMission } from './groundCombat.js';
 import { renderModeGrid, renderPlaneCards, updateMenuTextForTheater, syncHUDLabelsForMode } from './hud.js';
 
 export function setTheater(nextTheater) {
-  const normalized = nextTheater === 'SEA' ? 'SEA' : 'AIR';
+  const normalized = nextTheater === 'SEA' ? 'SEA' : (nextTheater === 'GROUND' ? 'GROUND' : 'AIR');
   state.theater = normalized;
-  state.selectedMode = normalized === 'SEA' ? 'sea_bomber' : 'dogfight';
+  state.selectedMode = normalized === 'SEA' ? 'sea_bomber' : (normalized === 'GROUND' ? 'ground_convoy' : 'dogfight');
   renderModeGrid();
   renderPlaneCards();
   updateMenuTextForTheater();
@@ -20,6 +21,8 @@ export function setTheater(nextTheater) {
 export function startActiveMenuBattle() {
   if (state.theater === 'SEA') {
     startSeaMenuBattle();
+  } else if (state.theater === 'GROUND') {
+    startGroundMenuBattle();
   } else {
     startMenuBackgroundBattle();
   }
@@ -29,6 +32,8 @@ export function startActiveMission() {
   syncHUDLabelsForMode();
   if (state.theater === 'SEA') {
     startSeaMission();
+  } else if (state.theater === 'GROUND') {
+    startGroundMission();
   } else {
     startMission();
   }

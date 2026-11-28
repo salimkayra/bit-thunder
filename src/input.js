@@ -13,6 +13,13 @@ import {
   deployShipCountermeasures,
   dropBomberBomb
 } from './seaEntities.js';
+import {
+  cycleTankRadarMode,
+  lockOrCycleTankTarget,
+  fireTankATGM,
+  deployTankFlares
+} from './groundEntities.js';
+import { isGroundStrikeMode } from './groundCombat.js';
 import { setTheater, startActiveMenuBattle, startActiveMission } from './scenarios.js';
 
 export function toggleHelpModal(forceOpen = null) {
@@ -54,6 +61,10 @@ export function getNormalizedKeyCode(e) {
 
 function isShipModeActive() {
   return state.theater === 'SEA' && state.selectedMode !== 'sea_bomber';
+}
+
+function isTankModeActive() {
+  return state.theater === 'GROUND' && !isGroundStrikeMode();
 }
 
 export function handleKeyDown(e) {
@@ -98,13 +109,19 @@ export function handleKeyDown(e) {
     else if (code === 'KeyZ') fireShipSecondary(state.playerShip, 'TORP');
     else if (code === 'KeyF') deployShipCountermeasures(state.playerShip);
     else if (code === 'KeyT') toggleShipCRAM(state.playerShip);
+  } else if (isTankModeActive()) {
+    if (code === 'KeyR') lockOrCycleTankTarget(state.playerTank);
+    else if (code === 'KeyV') cycleTankRadarMode();
+    else if (code === 'KeyX' || code === 'KeyE' || code === 'KeyZ') fireTankATGM(state.playerTank);
+    else if (code === 'KeyF') deployTankFlares(state.playerTank);
   } else {
+    const isBomberMode = state.selectedMode === 'sea_bomber' || isGroundStrikeMode();
     if (code === 'KeyR') lockOrCycleRadarTarget(state.playerPlane);
     else if (code === 'KeyV') cyclePlayerRadarMode();
     else if (code === 'KeyQ') swapPlayerWeapon();
     else if (code === 'KeyX') fireMissile(state.playerPlane, null);
     else if (code === 'KeyB') dropBomberBomb(state.playerPlane);
-    else if (code === 'KeyZ') fireMissile(state.playerPlane, state.selectedMode === 'sea_bomber' ? 'BOMB' : 'IR');
+    else if (code === 'KeyZ') fireMissile(state.playerPlane, isBomberMode ? 'BOMB' : 'IR');
     else if (code === 'KeyE') fireMissile(state.playerPlane, 'SARH');
     else if (code === 'KeyF') deployCountermeasures(state.playerPlane);
     else if (code === 'KeyC') ejectPilot(state.playerPlane);
@@ -148,6 +165,7 @@ export function bindInputs() {
 
   const btnAir = document.getElementById('btn-theater-air');
   const btnSea = document.getElementById('btn-theater-sea');
+  const btnGround = document.getElementById('btn-theater-ground');
   if (btnAir) {
     btnAir.addEventListener('click', () => {
       audio.init();
@@ -160,6 +178,13 @@ export function bindInputs() {
       audio.init();
       audio.beep(520, 0.08, 0.05, 'triangle');
       setTheater('SEA');
+    });
+  }
+  if (btnGround) {
+    btnGround.addEventListener('click', () => {
+      audio.init();
+      audio.beep(420, 0.08, 0.05, 'sawtooth');
+      setTheater('GROUND');
     });
   }
 
@@ -183,11 +208,13 @@ export function bindInputs() {
 
   document.getElementById('btn-radar-mode').addEventListener('click', () => {
     if (isShipModeActive()) cycleShipRadarMode();
+    else if (isTankModeActive()) cycleTankRadarMode();
     else cyclePlayerRadarMode();
   });
   document.getElementById('btn-radar-range').addEventListener('click', cycleRadarRange);
   document.getElementById('btn-radar-lock').addEventListener('click', () => {
     if (isShipModeActive()) lockOrCycleShipTarget(state.playerShip);
+    else if (isTankModeActive()) lockOrCycleTankTarget(state.playerTank);
     else lockOrCycleRadarTarget(state.playerPlane);
   });
 
@@ -236,11 +263,12 @@ export function bindInputs() {
       fn();
     });
   };
-  bindTapButton('t-lock', () => (isShipModeActive() ? lockOrCycleShipTarget(state.playerShip) : lockOrCycleRadarTarget(state.playerPlane)));
+  bindTapButton('t-lock', () => (isShipModeActive() ? lockOrCycleShipTarget(state.playerShip) : (isTankModeActive() ? lockOrCycleTankTarget(state.playerTank) : lockOrCycleRadarTarget(state.playerPlane))));
   bindTapButton('t-swap', () => (isShipModeActive() ? swapShipWeapon() : swapPlayerWeapon()));
-  bindTapButton('t-flare', () => (isShipModeActive() ? deployShipCountermeasures(state.playerShip) : deployCountermeasures(state.playerPlane)));
+  bindTapButton('t-flare', () => (isShipModeActive() ? deployShipCountermeasures(state.playerShip) : (isTankModeActive() ? deployTankFlares(state.playerTank) : deployCountermeasures(state.playerPlane))));
   bindTapButton('t-eject', () => ejectPilot(state.playerPlane));
-  bindTapButton('t-msl', () => (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : fireMissile(state.playerPlane, null)));
+  bindTapButton('t-msl', () => (isShipModeActive() ? fireShipSecondary(state.playerShip, null) : (isTankModeActive() ? fireTankATGM(state.playerTank) : fireMissile(state.playerPlane, null))));
+  bindTapButton('t-cram', () => { if (isShipModeActive()) toggleShipCRAM(state.playerShip); });
 
   window.addEventListener('touchstart', () => {
     state.isTouchDevice = true;

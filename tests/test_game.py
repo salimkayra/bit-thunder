@@ -113,6 +113,17 @@ class TestStaticIntegrity(unittest.TestCase):
             self.assertEqual({len(r) for r in rows}, {24}, msg=f"Bomber {bomber_id} width mismatch")
             self.assertEqual(set("".join(rows)) - valid_chars, set(), msg=f"Bomber {bomber_id} unknown pixels")
 
+        # Verify 4 Tanks (12x28) in groundConstants.js
+        ground_constants_js = (SRC_DIR / "groundConstants.js").read_text(encoding="utf-8")
+        tank_arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", ground_constants_js, re.S)
+        self.assertEqual(len(tank_arts), 4)
+        tank_chars = set(".OBLDTWYR")
+        for tank_id, block in tank_arts:
+            rows = re.findall(r"'([^']+)'", block)
+            self.assertEqual(len(rows), 12, msg=f"Tank {tank_id} height mismatch")
+            self.assertEqual({len(r) for r in rows}, {28}, msg=f"Tank {tank_id} width mismatch")
+            self.assertEqual(set("".join(rows)) - tank_chars, set(), msg=f"Tank {tank_id} unknown pixels")
+
         html_modes = set(re.findall(r'data-mode="([^"]+)"', index_html))
         hud_modes = set(re.findall(r"\{\s*id:\s*'([^']+)',\s*title:", hud_js))
         js_modes = set(re.findall(r"selectedMode\s*===\s*'([^']+)'", all_src_js))
