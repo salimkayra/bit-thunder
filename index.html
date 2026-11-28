@@ -293,6 +293,9 @@
 
       <!-- Utility Buttons Row -->
       <div class="flex items-center gap-1.5 pointer-events-auto">
+        <button id="btn-hud-tokens" class="hidden pixel-panel hover:bg-amber-900/70 border-amber-400 text-[10px] text-amber-300 font-pixel px-2 py-1 rounded cursor-pointer" title="Open Vehicle Switcher &amp; Token Deployment Menu [K]">
+          🪙 0 TKN [K]
+        </button>
         <button id="btn-hud-mobile" class="pixel-panel hover:bg-slate-800 text-[10px] text-cyan-300 font-bold px-2 py-1 rounded cursor-pointer" title="Toggle Mobile On-Screen Controls">
           📱
         </button>
@@ -362,7 +365,7 @@
         <div class="flex flex-wrap justify-end gap-1">
           <button id="t-drone" class="btn-retro bg-cyan-700/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">DRONE [U]</button>
           <button id="t-order" class="btn-retro bg-teal-700/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">ORD [I]</button>
-          <button id="t-streak" class="btn-retro bg-yellow-600/90 text-slate-950 font-bold text-[10px] px-2.5 py-2 rounded">STRK [K]</button>
+          <button id="t-streak" class="btn-retro bg-yellow-500/95 text-slate-950 font-bold text-[10px] px-2.5 py-2 rounded">🪙 MENU [K]</button>
           <button id="t-lock" class="btn-retro bg-emerald-700/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">LOCK</button>
           <button id="t-swap" class="btn-retro bg-amber-600/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">SWAP</button>
           <button id="t-flare" class="btn-retro bg-sky-600/90 text-white font-bold text-[10px] px-2.5 py-2 rounded">FLARE</button>
@@ -452,7 +455,7 @@
         <div class="bg-slate-900/90 border border-lime-700/80 p-3 rounded">
           <div class="font-bold text-amber-300 mb-1">8. Ground: Tanks, AA, Artillery (&gt;20km) &amp; Drones</div>
           <p class="text-slate-300">
-            Aim below horizon down hills (<b>-31°</b> depression!), launch <b>1x Kamikaze Attack Drone [U]</b> on tanks, toggle <b>Artillery</b> (Paladin/Smerch) with an <b>MQ-9 Reaper [U]</b> to spot &amp; blast targets <b>beyond 20 km</b>, defend Blue Convoys in AA tanks, or earn <b>8v8 Killstreaks</b>: 10=Bomber <b>[1]</b>, 15=A-10 Warthog <b>[2]</b>, 20=Helicopter <b>[3]</b>!
+            Aim below horizon down hills (<b>-31°</b> depression!), launch <b>1x Kamikaze Attack Drone [U]</b> on tanks, toggle <b>Artillery</b> (Paladin/Smerch) with an <b>MQ-9 Reaper [U]</b> to spot &amp; blast targets <b>beyond 20 km</b>, defend Blue Convoys in AA tanks, or earn <b>+5 Tokens/Kill</b> in <b>8v8 Token War</b> and press <b>[K]</b> to swap ground vehicles free or spend <b>10=Bomber [1]</b>, <b>20=A-10 Warthog [2]</b>, <b>25=Helicopter [3]</b>!
           </p>
         </div>
 
@@ -571,6 +574,97 @@
       <button id="btn-lobby-launch" class="btn-retro w-full bg-gradient-to-b from-emerald-400 to-emerald-600 text-slate-950 font-pixel text-xs py-3 rounded">
         LAUNCH LOBBY MATCH ▶
       </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 8v8 TOKEN WARFARE — VEHICLE SWITCHER & TOKEN DEPLOYMENT MENU [K]      -->
+  <!-- ===================================================================== -->
+  <div id="token-menu-modal" class="hidden fixed inset-0 z-40 bg-slate-950/85 flex items-center justify-center p-3 sm:p-4">
+    <div class="pixel-panel max-w-2xl w-full p-4 sm:p-5 rounded text-white space-y-3.5 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-600 pb-2 gap-2">
+        <div>
+          <h2 class="font-pixel text-xs sm:text-sm text-amber-300">🪙 VEHICLE &amp; TOKEN DEPLOYMENT MENU [K]</h2>
+          <p class="text-[10px] text-slate-300 mt-0.5">Earn <b>+5 Tokens</b> per kill • Switch ground vehicles free or spend tokens to spawn Air Support!</p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="token-balance-display" class="font-pixel text-xs bg-amber-400 text-slate-950 px-2.5 py-1 rounded">🪙 0 TKN</span>
+          <button id="btn-close-token-menu" class="text-slate-300 hover:text-white font-bold text-lg px-2 cursor-pointer">&times;</button>
+        </div>
+      </div>
+
+      <!-- Section 1: Switch Ground Vehicle (FREE) -->
+      <div class="bg-slate-900/90 border border-sky-500/60 p-3 rounded space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-pixel text-[10px] text-sky-300">1. SWITCH GROUND VEHICLE (FREE • 0 TOKENS)</span>
+          <span class="text-[10px] text-slate-400">Click any tank, AA, or artillery to deploy immediately</span>
+        </div>
+        <div id="token-ground-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs"></div>
+      </div>
+
+      <!-- Section 2: Spend Tokens for Air Support -->
+      <div class="bg-slate-900/90 border border-amber-500/60 p-3 rounded space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-pixel text-[10px] text-amber-300">2. SPEND TOKENS FOR AIR SUPPORT</span>
+          <span class="text-[10px] text-emerald-300 font-bold">+5 TOKENS PER KILL</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+          <!-- Bomber (10 Tokens) -->
+          <div class="bg-slate-950/90 border border-amber-500/50 rounded p-2.5 flex flex-col justify-between gap-2">
+            <div>
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-pixel text-[10px] text-amber-300">✈ BOMBER</span>
+                <span class="font-pixel text-[9px] bg-amber-500/20 border border-amber-400 text-amber-200 px-1.5 py-0.5 rounded">10 TKN</span>
+              </div>
+              <p class="text-[10px] text-slate-300 mt-1">Heavy Laser-Guided Bombs (LGBs) + Flares.</p>
+              <select id="token-bomber-select" class="w-full mt-1.5 bg-slate-900 border border-slate-600 rounded px-1.5 py-1 text-[11px] text-white"></select>
+            </div>
+            <button id="btn-token-spawn-bomber" class="btn-retro w-full bg-amber-500 text-slate-950 font-pixel text-[9px] py-2 rounded">
+              SPAWN BOMBER (10) [1]
+            </button>
+          </div>
+
+          <!-- A-10 Warthog (20 Tokens) -->
+          <div class="bg-slate-950/90 border border-orange-500/50 rounded p-2.5 flex flex-col justify-between gap-2">
+            <div>
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-pixel text-[10px] text-orange-300">⚡ A-10C</span>
+                <span class="font-pixel text-[9px] bg-orange-500/20 border border-orange-400 text-orange-200 px-1.5 py-0.5 rounded">20 TKN</span>
+              </div>
+              <p class="text-[10px] text-slate-300 mt-1">A-10C Warthog: GAU-8 30mm BRRRT + 8x LGBs + 2x IR!</p>
+            </div>
+            <button id="btn-token-spawn-a10" class="btn-retro w-full bg-orange-500 text-slate-950 font-pixel text-[9px] py-2 rounded">
+              SPAWN A-10 (20) [2]
+            </button>
+          </div>
+
+          <!-- Attack Helicopter (25 Tokens) -->
+          <div class="bg-slate-950/90 border border-emerald-500/50 rounded p-2.5 flex flex-col justify-between gap-2">
+            <div>
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-pixel text-[10px] text-emerald-300">🚁 HELI</span>
+                <span class="font-pixel text-[9px] bg-emerald-500/20 border border-emerald-400 text-emerald-200 px-1.5 py-0.5 rounded">25 TKN</span>
+              </div>
+              <p class="text-[10px] text-slate-300 mt-1">Hover Gunship: Chain Gun + Hellfire ATGMs + Stingers.</p>
+              <select id="token-heli-select" class="w-full mt-1.5 bg-slate-900 border border-slate-600 rounded px-1.5 py-1 text-[11px] text-white"></select>
+            </div>
+            <button id="btn-token-spawn-heli" class="btn-retro w-full bg-emerald-500 text-slate-950 font-pixel text-[9px] py-2 rounded">
+              SPAWN HELI (25) [3]
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="token-menu-status" class="text-[11px] text-amber-300 font-bold min-h-[16px]"></div>
+
+      <div class="flex flex-col sm:flex-row gap-2">
+        <button id="btn-token-return-tank" class="hidden btn-retro flex-1 bg-sky-600 text-white font-pixel text-[10px] py-2.5 rounded">
+          🛡 RETURN TO GROUND TANK (FREE)
+        </button>
+        <button id="btn-token-resume" class="btn-retro flex-1 bg-slate-700 text-white font-pixel text-[10px] py-2.5 rounded">
+          RESUME BATTLE [K]
+        </button>
+      </div>
     </div>
   </div>
 

@@ -36,7 +36,7 @@ export const GROUND_MODES = [
   { id: 'ground_convoy', title: '✈ CONVOY STRIKE (LGB)', color: 'text-orange-300', desc: 'Drop Laser-Guided Bombs on a rolling enemy supply convoy while dodging escorts (flares included!).' },
   { id: 'ground_base', title: '✈ BASE BOMBING (LGB)', color: 'text-rose-300', desc: 'Level 5 fortified enemy base targets with Laser-Guided Bombs through SAMs & AAA (flares included!).' },
   { id: 'ground_convoy_defend', title: '🛡 AA CONVOY DEFENSE', color: 'text-cyan-300', desc: 'Command an Anti-Air Tank (ADATS/Shilka) protecting a Blue supply convoy from Red air raids!' },
-  { id: 'ground_killstreak', title: '🔥 8v8 KILLSTREAK WAR', color: 'text-yellow-300', desc: '8v8 Armor + AA battle! 10 Kills = Bomber • 15 Kills = A-10 Warthog • 20 Kills = Helicopter!' },
+  { id: 'ground_killstreak', title: '🪙 8v8 TOKEN WAR', color: 'text-yellow-300', desc: '8v8 Armor + AA! +5 Tokens/Kill • Press [K] to swap vehicles or spend: 10=Bomber • 20=A-10 • 25=Heli!' },
   { id: 'ground_artillery', title: '🎯 ARTILLERY >20KM', color: 'text-emerald-300', desc: 'Long-range Paladin/Smerch bombardment >20 km with an MQ-9 Reaper drone [U] to spot & aim!' },
   { id: 'ground_dogfight', title: '4v4 TANK BATTLE', color: 'text-amber-300', desc: 'Blue Platoon vs Red Platoon armored clash across rough hilly terrain.' },
   { id: 'ground_duel', title: '1v1 TANK DUEL', color: 'text-rose-300', desc: 'High-stakes long-range radar fire-control duel vs a Red Ace MBT.' },
@@ -753,6 +753,15 @@ export function renderRadarAndRWR(dt) {
 
 export function updateFlightHUD(dt) {
   if (state.gameState !== 'PLAYING') return;
+  const tokBtn = document.getElementById('btn-hud-tokens');
+  if (tokBtn) {
+    if (state.selectedMode === 'ground_killstreak') {
+      tokBtn.classList.remove('hidden');
+      tokBtn.textContent = `🪙 ${state.killstreak.tokens} TKN [K]`;
+    } else {
+      tokBtn.classList.add('hidden');
+    }
+  }
   if (state.playerHeli && state.playerHeli.alive) {
     updateHeliHUD(dt);
     return;
@@ -916,6 +925,10 @@ export function updateFlightHUD(dt) {
     leftEl.textContent = `TARGETS: ${state.match.blueScore}/5`;
     modeEl.textContent = 'BASE BOMBING';
     rightEl.textContent = `JETS: ${state.match.playerLives}`;
+  } else if (state.selectedMode === 'ground_killstreak') {
+    leftEl.textContent = `BLUE: ${state.match.blueScore}/30`;
+    modeEl.textContent = `8v8 • 🪙 ${state.killstreak.tokens} TKN [K]`;
+    rightEl.textContent = `RED: ${state.match.redScore}/30`;
   } else {
     leftEl.textContent = `STEP ${state.match.academyStep}/4`;
     modeEl.textContent = 'RADAR ACADEMY';

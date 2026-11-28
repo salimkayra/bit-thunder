@@ -921,9 +921,8 @@ export function updateTankHUD(dt) {
     rightEl.textContent = `CONVOY: ${trucksLeft}/5`;
   } else if (state.selectedMode === 'ground_killstreak') {
     const ks = state.killstreak;
-    const ready = ks.heliUnlocked ? '3:HELI' : (ks.a10Unlocked ? '2:A-10' : (ks.bomberUnlocked ? '1:BOMB' : `STRK ${ks.kills}/10`));
     leftEl.textContent = `BLUE: ${state.match.blueScore}/30`;
-    modeEl.textContent = `8v8 • ${ready}`;
+    modeEl.textContent = `8v8 • 🪙 ${ks.tokens} TKN [K]`;
     rightEl.textContent = `RED: ${state.match.redScore}/30`;
   } else if (state.selectedMode === 'ground_artillery') {
     leftEl.textContent = `KILLS: ${state.match.blueScore}`;

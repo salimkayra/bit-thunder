@@ -65,10 +65,11 @@ export const state = {
 
   killstreak: {
     kills: 0,
-    bomberUnlocked: false,
-    a10Unlocked: false,
-    heliUnlocked: false,
-    activeStreak: null, // null | 'bomber' | 'a10' | 'heli'
+    tokens: 0,
+    bomberUnlocked: false, // tokens >= 10
+    a10Unlocked: false,    // tokens >= 20
+    heliUnlocked: false,   // tokens >= 25
+    activeStreak: null,    // null | 'bomber' | 'a10' | 'heli'
     savedTank: null
   },
 
@@ -97,6 +98,13 @@ export const state = {
   },
   isTouchDevice: false,
   mobileControlsForced: false
+};
+
+export const TOKENS_PER_KILL = 5;
+export const TOKEN_COSTS = {
+  bomber: 10,
+  a10: 20,
+  heli: 25
 };
 
 export function detectMobileDevice() {
@@ -155,6 +163,7 @@ export function resetEntities() {
   state.activeDrone = null;
   state.activeGuidedMissile = null;
   state.killstreak.kills = 0;
+  state.killstreak.tokens = 0;
   state.killstreak.bomberUnlocked = false;
   state.killstreak.a10Unlocked = false;
   state.killstreak.heliUnlocked = false;
@@ -191,20 +200,28 @@ export function triggerAlertBanner(text, styleClass, duration = 1.6) {
   state.match.alertTimer = duration;
 }
 
+export function syncKillstreakAffordability() {
+  const ks = state.killstreak;
+  ks.bomberUnlocked = ks.tokens >= TOKEN_COSTS.bomber;
+  ks.a10Unlocked = ks.tokens >= TOKEN_COSTS.a10;
+  ks.heliUnlocked = ks.tokens >= TOKEN_COSTS.heli;
+}
+
 export function recordKillstreakKill(killer) {
   if (state.selectedMode !== 'ground_killstreak' || !killer || !killer.isPlayer) return;
   const ks = state.killstreak;
+  const prevTokens = ks.tokens;
   ks.kills++;
-  if (ks.kills >= 10 && !ks.bomberUnlocked) {
-    ks.bomberUnlocked = true;
-    pushEventToast('🔥 10 KILLSTREAK! STRIKE BOMBER UNLOCKED — PRESS [1] OR [K]!', 'text-amber-300 border-amber-400');
-  }
-  if (ks.kills >= 15 && !ks.a10Unlocked) {
-    ks.a10Unlocked = true;
-    pushEventToast('⚡ 15 KILLSTREAK! A-10C WARTHOG (BRRRT!) UNLOCKED — PRESS [2] OR [K]!', 'text-orange-300 border-orange-400');
-  }
-  if (ks.kills >= 20 && !ks.heliUnlocked) {
-    ks.heliUnlocked = true;
-    pushEventToast('🚁 20 KILLSTREAK! ATTACK HELICOPTER UNLOCKED — PRESS [3] OR [K]!', 'text-emerald-300 border-emerald-400');
+  ks.tokens += TOKENS_PER_KILL;
+  syncKillstreakAffordability();
+
+  if (prevTokens < TOKEN_COSTS.heli && ks.tokens >= TOKEN_COSTS.heli) {
+    pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — HELICOPTER (25) READY! PRESS [K] MENU`, 'text-emerald-300 border-emerald-400');
+  } else if (prevTokens < TOKEN_COSTS.a10 && ks.tokens >= TOKEN_COSTS.a10) {
+    pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — A-10 WARTHOG (20) READY! PRESS [K] MENU`, 'text-orange-300 border-orange-400');
+  } else if (prevTokens < TOKEN_COSTS.bomber && ks.tokens >= TOKEN_COSTS.bomber) {
+    pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN) — STRIKE BOMBER (10) READY! PRESS [K] MENU`, 'text-amber-300 border-amber-400');
+  } else {
+    pushEventToast(`🪙 +${TOKENS_PER_KILL} TOKENS (${ks.tokens} TKN • PRESS [K] FOR VEHICLE MENU)`, 'text-yellow-300 border-yellow-400');
   }
 }

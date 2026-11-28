@@ -1105,6 +1105,8 @@ export function updateHeliHUD(dt) {
     leftEl.textContent = `KILLS: ${state.match.blueScore}`; modeEl.textContent = '⚡ HELI OP ⚡'; rightEl.textContent = 'ONLY YOU OP';
   } else if (state.selectedMode === 'heli_strike') {
     leftEl.textContent = `DESTROYED: ${state.match.blueScore}`; modeEl.textContent = `STRIKE W${state.match.wave}`; rightEl.textContent = `HELIS: ${state.match.playerLives}`;
+  } else if (state.selectedMode === 'ground_killstreak') {
+    leftEl.textContent = `BLUE: ${state.match.blueScore}/30`; modeEl.textContent = `8v8 • 🪙 ${state.killstreak.tokens} TKN [K]`; rightEl.textContent = `RED: ${state.match.redScore}/30`;
   } else if (state.selectedMode === 'heli_academy') {
     leftEl.textContent = `STEP ${state.match.academyStep}/4`; modeEl.textContent = 'HELI ACADEMY'; rightEl.textContent = 'TUTORIAL';
   }

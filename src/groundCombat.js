@@ -8,7 +8,8 @@ import {
   TANK_FFA_CALLSIGNS
 } from './groundConstants.js';
 import { audio } from './audio.js';
-import { state, resetEntities, pushEventToast, recordKillstreakKill } from './state.js';
+import { state, resetEntities, pushEventToast, recordKillstreakKill, syncKillstreakAffordability, TOKEN_COSTS, TOKENS_PER_KILL } from './state.js';
+import { getTankDef } from './groundConstants.js';
 import { createPlane } from './entities.js';
 import { createTank, createGroundTarget } from './groundEntities.js';
 import { spawnExplosion, endMatch } from './combat.js';
@@ -171,9 +172,9 @@ export function checkGroundWinConditions() {
     }
   } else if (state.selectedMode === 'ground_killstreak') {
     if (state.match.blueScore >= 30) {
-      endMatch(true, `8v8 Ground Assault Victory! (${state.match.blueScore} - ${state.match.redScore} • Streak: ${state.killstreak.kills})`);
+      endMatch(true, `8v8 Token Warfare Victory! (${state.match.blueScore} - ${state.match.redScore} • Kills: ${state.killstreak.kills} • Tokens: ${state.killstreak.tokens})`);
     } else if (state.match.redScore >= 30) {
-      endMatch(false, `Red Division won the 8v8 Ground Assault (${state.match.redScore} - ${state.match.blueScore}).`);
+      endMatch(false, `Red Division won the 8v8 Token Warfare (${state.match.redScore} - ${state.match.blueScore}).`);
     }
   } else if (state.selectedMode === 'ground_duel') {
     if (state.match.blueScore >= 3) {
@@ -201,18 +202,69 @@ export function checkGroundWinConditions() {
   }
 }
 
-// 8v8 Killstreak Air Support Activation: 10 kills = Bomber, 15 kills = A-10 Warthog, 20 kills = Attack Helicopter!
+// 8v8 Token Warfare: +5 tokens per kill! Switch ground vehicles free, or spend tokens:
+// Bomber = 10 tokens • A-10 Warthog = 20 tokens • Attack Helicopter = 25 tokens!
 let heliStreakFactory = null;
 export function registerHeliStreakFactory(fn) {
   heliStreakFactory = fn;
 }
 
-export function activateGroundKillstreak(tier = null) {
+export { TOKEN_COSTS, TOKENS_PER_KILL };
+
+export function switchGroundVehicle(defId) {
+  if (state.selectedMode !== 'ground_killstreak' || state.gameState !== 'PLAYING') return null;
+  const def = getTankDef(defId);
+  if (!def) return null;
+  const ks = state.killstreak;
+
+  // End any active air support sortie cleanly before spawning on the ground
+  if (state.playerPlane && state.playerPlane.isPlayer) {
+    state.playerPlane.isPlayer = false;
+    state.playerPlane.alive = false;
+    state.playerPlane = null;
+  }
+  if (state.playerHeli && state.playerHeli.isPlayer) {
+    state.playerHeli.isPlayer = false;
+    state.playerHeli.alive = false;
+    state.playerHeli = null;
+  }
+  ks.activeStreak = null;
+
+  let spawnX = 3400;
+  let spawnFacing = 1;
+  const oldTank = (state.playerTank && state.playerTank.alive)
+    ? state.playerTank
+    : ((ks.savedTank && ks.savedTank.alive) ? ks.savedTank : null);
+  if (oldTank) {
+    spawnX = oldTank.x;
+    spawnFacing = oldTank.facing || 1;
+    oldTank.isPlayer = false;
+    oldTank.alive = false;
+    const idx = state.tanks.indexOf(oldTank);
+    if (idx >= 0) state.tanks.splice(idx, 1);
+  }
+
+  state.selectedTankId = def.id;
+  const nextTank = createTank({
+    defId: def.id,
+    team: 'blue',
+    isPlayer: true,
+    callsign: 'ARMOR-1',
+    x: spawnX,
+    facing: spawnFacing
+  });
+  state.playerTank = nextTank;
+  ks.savedTank = nextTank;
+  pushEventToast(`🛡 DEPLOYED ${def.name} (FREE • ${ks.tokens} TKN)`, 'text-sky-300 border-sky-400');
+  return nextTank;
+}
+
+export function activateGroundKillstreak(tier = null, customDefId = null) {
   if (state.selectedMode !== 'ground_killstreak' || state.gameState !== 'PLAYING') return false;
   const ks = state.killstreak;
 
-  // If already flying a killstreak aircraft/heli, pressing [K] returns smoothly to your tank!
-  if (ks.activeStreak && tier === null) {
+  // Return to ground command vehicle (FREE) when requested via 'tank' or toggling off while airborne
+  if (tier === 'tank' || (ks.activeStreak && tier === null)) {
     if (state.playerPlane && state.playerPlane.isPlayer) {
       state.playerPlane.isPlayer = false;
       state.playerPlane.alive = false;
@@ -223,30 +275,47 @@ export function activateGroundKillstreak(tier = null) {
       state.playerHeli.alive = false;
       state.playerHeli = null;
     }
+    ks.activeStreak = null;
     if (ks.savedTank && ks.savedTank.alive) {
       ks.savedTank.isPlayer = true;
       state.playerTank = ks.savedTank;
+    } else {
+      state.playerTank = createTank({
+        defId: state.selectedTankId || 'abrams',
+        team: 'blue',
+        isPlayer: true,
+        callsign: 'ARMOR-1',
+        x: 3400,
+        facing: 1
+      });
+      ks.savedTank = state.playerTank;
     }
-    ks.activeStreak = null;
-    pushEventToast('RETURNED TO GROUND COMMAND VEHICLE!', 'text-sky-300 border-sky-400');
+    pushEventToast(`🛡 RETURNED TO GROUND VEHICLE (${ks.tokens} TKN)`, 'text-sky-300 border-sky-400');
     return true;
   }
 
-  // Pick requested or highest unlocked killstreak
+  // Pick requested air support vehicle or highest affordable
   let chosen = tier;
   if (!chosen) {
-    if (ks.heliUnlocked) chosen = 'heli';
-    else if (ks.a10Unlocked) chosen = 'a10';
-    else if (ks.bomberUnlocked) chosen = 'bomber';
+    if (ks.tokens >= TOKEN_COSTS.heli) chosen = 'heli';
+    else if (ks.tokens >= TOKEN_COSTS.a10) chosen = 'a10';
+    else if (ks.tokens >= TOKEN_COSTS.bomber) chosen = 'bomber';
   }
-  if (!chosen) {
-    pushEventToast(`KILLSTREAKS: 10=BOMBER • 15=A-10 WARTHOG • 20=HELI (${ks.kills} KILLS)`, 'text-slate-300 border-slate-500');
+  if (!chosen || TOKEN_COSTS[chosen] === undefined) {
+    pushEventToast(`TOKENS: ${ks.tokens} TKN (+5/KILL) • 10=BOMBER • 20=A-10 • 25=HELI [K]`, 'text-slate-300 border-slate-500');
     return false;
   }
-  if ((chosen === 'bomber' && !ks.bomberUnlocked) || (chosen === 'a10' && !ks.a10Unlocked) || (chosen === 'heli' && !ks.heliUnlocked)) {
-    pushEventToast(`STREAK LOCKED! CURRENT KILLS: ${ks.kills} (10/15/20)`, 'text-amber-300 border-amber-400');
+
+  const cost = TOKEN_COSTS[chosen];
+  if (ks.tokens < cost) {
+    const label = chosen === 'a10' ? 'A-10 WARTHOG' : (chosen === 'heli' ? 'HELICOPTER' : 'BOMBER');
+    pushEventToast(`NEED ${cost} TOKENS FOR ${label}! (YOU HAVE ${ks.tokens} TKN • +5/KILL)`, 'text-amber-300 border-amber-400');
     return false;
   }
+
+  // Spend tokens and update affordability flags
+  ks.tokens -= cost;
+  syncKillstreakAffordability();
 
   if (state.playerTank && state.playerTank.alive) {
     ks.savedTank = state.playerTank;
@@ -264,19 +333,20 @@ export function activateGroundKillstreak(tier = null) {
 
   ks.activeStreak = chosen;
   if (chosen === 'heli' && heliStreakFactory) {
+    const heliDefId = customDefId || state.selectedHeliId || 'apache';
     state.playerHeli = heliStreakFactory({
-      defId: 'apache',
+      defId: heliDefId,
       team: 'blue',
       isPlayer: true,
       callsign: 'REAPER-HELI',
       x: 2400,
       y: GROUND_BASE_Y - 620
     });
-    pushEventToast('🚁 20-KILL STREAK DEPLOYED: AH-64D APACHE GUNSHIP! ([K] RETURN TO TANK)', 'text-emerald-300 border-emerald-400');
+    pushEventToast(`🚁 SPENT ${cost} TKN → ${state.playerHeli.def.name} DEPLOYED! (${ks.tokens} TKN LEFT • [K] MENU)`, 'text-emerald-300 border-emerald-400');
     return true;
   }
 
-  const defId = chosen === 'a10' ? 'a10' : 'intruder';
+  const defId = chosen === 'a10' ? 'a10' : (customDefId || state.selectedBomberId || 'intruder');
   state.playerPlane = createPlane({
     defId,
     team: 'blue',
@@ -289,12 +359,14 @@ export function activateGroundKillstreak(tier = null) {
   });
   pushEventToast(
     chosen === 'a10'
-      ? '⚡ 15-KILL STREAK: A-10C WARTHOG AIRBORNE — GAU-8 BRRRT + 8x LGBs! ([K] RETURN)'
-      : '🔥 10-KILL STREAK: STRIKE BOMBER AIRBORNE — 12x LGBs! ([K] RETURN)',
+      ? `⚡ SPENT ${cost} TKN → A-10C WARTHOG AIRBORNE! (${ks.tokens} TKN LEFT • [K] MENU)`
+      : `✈ SPENT ${cost} TKN → ${state.playerPlane.def.name} AIRBORNE! (${ks.tokens} TKN LEFT • [K] MENU)`,
     'text-amber-300 border-amber-400'
   );
   return true;
 }
+
+export const spendTokensForVehicle = activateGroundKillstreak;
 
 // =========================================================================
 // TANK ACADEMY — 4-LESSON INTERACTIVE ARMORED COMBAT TUTORIAL
@@ -557,6 +629,8 @@ export function startGroundMission() {
     document.getElementById('gameover-modal').classList.add('hidden');
     document.getElementById('flight-hud').classList.remove('hidden');
     document.getElementById('academy-banner').classList.add('hidden');
+    const tokModal = document.getElementById('token-menu-modal');
+    if (tokModal) tokModal.classList.add('hidden');
     if (state.isTouchDevice || state.mobileControlsForced) {
       document.getElementById('touch-ui').classList.remove('hidden');
     }
@@ -661,7 +735,7 @@ export function startGroundMission() {
     for (let i = 0; i < 8; i++) {
       createTank({ defId: redPool[i % redPool.length], team: 'red', callsign: `RED-${i + 1}`, x: 11800 - i * 320, facing: -1 });
     }
-    pushEventToast('8v8 KILLSTREAK WAR! 10=BOMBER [1] • 15=A-10 WARTHOG [2] • 20=HELICOPTER [3]!', 'text-amber-300 border-amber-400');
+    pushEventToast('🪙 8v8 TOKEN WAR! +5 TOKENS/KILL • PRESS [K] FOR VEHICLE MENU (10=BOMBER • 20=A-10 • 25=HELI)!', 'text-amber-300 border-amber-400');
   } else if (state.selectedMode === 'ground_artillery') {
     const artyId = (state.selectedTankId === 'paladin' || state.selectedTankId === 'smerch') ? state.selectedTankId : 'paladin';
     state.playerTank = createTank({ defId: artyId, team: 'blue', isPlayer: true, callsign: 'THUNDER-1', x: 1800, facing: 1 });

@@ -1,6 +1,9 @@
 // Keyboard, mouse, touch, and menu/HUD input bindings.
 import { audio } from './audio.js';
-import { state, resizeCanvases } from './state.js';
+import { state, resizeCanvases, TOKEN_COSTS } from './state.js';
+import { BOMBER_DEFS } from './seaConstants.js';
+import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
+import { HELI_DEFS } from './heliConstants.js';
 import { cyclePlayerRadarMode, cycleRadarRange, toggleSteerMode, swapPlayerWeapon } from './entities.js';
 import { lockOrCycleRadarTarget } from './avionics.js';
 import { fireMissile, deployCountermeasures, ejectPilot } from './weapons.js';
@@ -19,7 +22,7 @@ import {
   fireTankATGM,
   deployTankFlares
 } from './groundEntities.js';
-import { isGroundStrikeMode, activateGroundKillstreak } from './groundCombat.js';
+import { isGroundStrikeMode, activateGroundKillstreak, switchGroundVehicle } from './groundCombat.js';
 import {
   launchOrToggleShipDrone,
   cycleShipDroneOrder,
@@ -221,6 +224,119 @@ export function toggleLobbyModal(forceOpen = null) {
   }
 }
 
+export function renderTokenMenuUI(statusMsg = '') {
+  if (typeof document === 'undefined') return;
+  const ks = state.killstreak;
+  const balEl = document.getElementById('token-balance-display');
+  const groundGrid = document.getElementById('token-ground-grid');
+  const bomberSel = document.getElementById('token-bomber-select');
+  const heliSel = document.getElementById('token-heli-select');
+  const btnBomber = document.getElementById('btn-token-spawn-bomber');
+  const btnA10 = document.getElementById('btn-token-spawn-a10');
+  const btnHeli = document.getElementById('btn-token-spawn-heli');
+  const btnReturn = document.getElementById('btn-token-return-tank');
+  const statusEl = document.getElementById('token-menu-status');
+
+  if (balEl) balEl.textContent = `🪙 ${ks.tokens} TKN`;
+  if (statusEl) statusEl.textContent = statusMsg;
+
+  if (bomberSel) {
+    if (bomberSel.children.length === 0) {
+      BOMBER_DEFS.forEach((b) => {
+        const opt = document.createElement('option');
+        opt.value = b.id;
+        opt.textContent = b.name;
+        bomberSel.appendChild(opt);
+      });
+    }
+    bomberSel.value = state.selectedBomberId || BOMBER_DEFS[0].id;
+  }
+
+  if (heliSel) {
+    if (heliSel.children.length === 0) {
+      HELI_DEFS.forEach((h) => {
+        const opt = document.createElement('option');
+        opt.value = h.id;
+        opt.textContent = h.name;
+        heliSel.appendChild(opt);
+      });
+    }
+    heliSel.value = state.selectedHeliId || HELI_DEFS[0].id;
+  }
+
+  if (groundGrid) {
+    groundGrid.innerHTML = '';
+    const pool = state.artilleryEnabled
+      ? [...TANK_DEFS, ...AA_VEHICLE_DEFS, ...ARTILLERY_DEFS]
+      : [...TANK_DEFS, ...AA_VEHICLE_DEFS];
+    const activeGroundId = (!ks.activeStreak && state.playerTank && state.playerTank.alive)
+      ? state.playerTank.def.id
+      : null;
+
+    pool.forEach((def) => {
+      const isCurrent = def.id === activeGroundId;
+      const btn = document.createElement('button');
+      btn.className = `btn-retro text-left px-2 py-1.5 rounded border ${isCurrent ? 'bg-sky-500 text-slate-950 border-white' : 'bg-slate-950/90 text-white border-slate-700 hover:border-sky-400'}`;
+      const tag = def.isArtillery ? 'ARTY' : (def.isAA ? 'AA' : 'TANK');
+      btn.innerHTML = `
+        <div class="font-pixel text-[9px] truncate">${def.name}</div>
+        <div class="text-[9px] ${isCurrent ? 'text-slate-900 font-bold' : 'text-sky-300'}">${tag} • ${isCurrent ? 'ACTIVE' : 'FREE'}</div>
+      `;
+      btn.addEventListener('click', () => {
+        audio.init();
+        audio.beep(660, 0.06, 0.04, 'square');
+        switchGroundVehicle(def.id);
+        toggleTokenMenuModal(false);
+      });
+      groundGrid.appendChild(btn);
+    });
+  }
+
+  const canBomber = ks.tokens >= TOKEN_COSTS.bomber;
+  const canA10 = ks.tokens >= TOKEN_COSTS.a10;
+  const canHeli = ks.tokens >= TOKEN_COSTS.heli;
+
+  if (btnBomber) {
+    btnBomber.textContent = canBomber ? `SPAWN BOMBER (${TOKEN_COSTS.bomber}) [1]` : `NEED ${TOKEN_COSTS.bomber - ks.tokens} MORE TKN`;
+    btnBomber.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${canBomber ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
+  }
+  if (btnA10) {
+    btnA10.textContent = canA10 ? `SPAWN A-10 (${TOKEN_COSTS.a10}) [2]` : `NEED ${TOKEN_COSTS.a10 - ks.tokens} MORE TKN`;
+    btnA10.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${canA10 ? 'bg-orange-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
+  }
+  if (btnHeli) {
+    btnHeli.textContent = canHeli ? `SPAWN HELI (${TOKEN_COSTS.heli}) [3]` : `NEED ${TOKEN_COSTS.heli - ks.tokens} MORE TKN`;
+    btnHeli.className = `btn-retro w-full font-pixel text-[9px] py-2 rounded ${canHeli ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`;
+  }
+  if (btnReturn) {
+    if (ks.activeStreak) btnReturn.classList.remove('hidden');
+    else btnReturn.classList.add('hidden');
+  }
+}
+
+export function toggleTokenMenuModal(forceOpen = null) {
+  if (typeof document === 'undefined') return false;
+  const modal = document.getElementById('token-menu-modal');
+  if (!modal) return false;
+  if (forceOpen !== false && (state.selectedMode !== 'ground_killstreak' || state.gameState !== 'PLAYING')) {
+    modal.classList.add('hidden');
+    return false;
+  }
+  const willOpen = forceOpen !== null ? forceOpen : modal.classList.contains('hidden');
+  if (willOpen) {
+    modal.classList.remove('hidden');
+    state.isPausedForHelp = true;
+    renderTokenMenuUI();
+    return true;
+  }
+  modal.classList.add('hidden');
+  const helpModal = document.getElementById('help-modal');
+  if (!helpModal || helpModal.classList.contains('hidden')) {
+    state.isPausedForHelp = false;
+  }
+  return false;
+}
+
 export function toggleHelpModal(forceOpen = null) {
   const modal = document.getElementById('help-modal');
   const willOpen = forceOpen !== null ? forceOpen : modal.classList.contains('hidden');
@@ -290,8 +406,15 @@ export function handleKeyDown(e) {
     toggleHelpModal();
     return;
   }
+  if (code === 'KeyK' && state.selectedMode === 'ground_killstreak' && state.gameState === 'PLAYING') {
+    toggleTokenMenuModal();
+    return;
+  }
   if (code === 'Escape') {
-    if (state.isPausedForHelp) {
+    const tokModal = document.getElementById('token-menu-modal');
+    if (tokModal && !tokModal.classList.contains('hidden')) {
+      toggleTokenMenuModal(false);
+    } else if (state.isPausedForHelp) {
       toggleHelpModal(false);
     } else if (state.gameState === 'PLAYING' || state.gameState === 'GAMEOVER') {
       audio.updateContinuous(false, 0, true, 0, 0, 0.016, state.match.timeSec);
@@ -306,8 +429,8 @@ export function handleKeyDown(e) {
     toggleSteerMode();
   } else if (code === 'Slash' || code === 'BracketLeft' || code === 'BracketRight') {
     cycleRadarRange();
-  } else if (state.selectedMode === 'ground_killstreak' && (code === 'KeyK' || code === 'Digit1' || code === 'Digit2' || code === 'Digit3')) {
-    const tier = code === 'Digit1' ? 'bomber' : (code === 'Digit2' ? 'a10' : (code === 'Digit3' ? 'heli' : null));
+  } else if (state.selectedMode === 'ground_killstreak' && (code === 'Digit1' || code === 'Digit2' || code === 'Digit3')) {
+    const tier = code === 'Digit1' ? 'bomber' : (code === 'Digit2' ? 'a10' : 'heli');
     activateGroundKillstreak(tier);
   } else if (isHeliModeActive()) {
     if (code === 'KeyR') lockOrCycleHeliTarget(state.playerHeli);
@@ -538,6 +661,58 @@ export function bindInputs() {
   document.getElementById('btn-close-help').addEventListener('click', () => toggleHelpModal(false));
   document.getElementById('btn-help-ok').addEventListener('click', () => toggleHelpModal(false));
 
+  // 8v8 Token Warfare Vehicle Switcher & Token Deployment Menu Bindings
+  const btnHudTokens = document.getElementById('btn-hud-tokens');
+  const btnCloseTokenMenu = document.getElementById('btn-close-token-menu');
+  const btnTokenResume = document.getElementById('btn-token-resume');
+  const btnTokenBomber = document.getElementById('btn-token-spawn-bomber');
+  const btnTokenA10 = document.getElementById('btn-token-spawn-a10');
+  const btnTokenHeli = document.getElementById('btn-token-spawn-heli');
+  const btnTokenReturnTank = document.getElementById('btn-token-return-tank');
+
+  if (btnHudTokens) btnHudTokens.addEventListener('click', () => toggleTokenMenuModal());
+  if (btnCloseTokenMenu) btnCloseTokenMenu.addEventListener('click', () => toggleTokenMenuModal(false));
+  if (btnTokenResume) btnTokenResume.addEventListener('click', () => toggleTokenMenuModal(false));
+  if (btnTokenBomber) {
+    btnTokenBomber.addEventListener('click', () => {
+      const sel = document.getElementById('token-bomber-select');
+      const pick = sel ? sel.value : 'intruder';
+      if (activateGroundKillstreak('bomber', pick)) {
+        state.selectedBomberId = pick;
+        toggleTokenMenuModal(false);
+      } else {
+        renderTokenMenuUI(`NEED ${TOKEN_COSTS.bomber} TOKENS FOR BOMBER (HAVE ${state.killstreak.tokens} TKN • +5/KILL)`);
+      }
+    });
+  }
+  if (btnTokenA10) {
+    btnTokenA10.addEventListener('click', () => {
+      if (activateGroundKillstreak('a10')) {
+        toggleTokenMenuModal(false);
+      } else {
+        renderTokenMenuUI(`NEED ${TOKEN_COSTS.a10} TOKENS FOR A-10C WARTHOG (HAVE ${state.killstreak.tokens} TKN • +5/KILL)`);
+      }
+    });
+  }
+  if (btnTokenHeli) {
+    btnTokenHeli.addEventListener('click', () => {
+      const sel = document.getElementById('token-heli-select');
+      const pick = sel ? sel.value : 'apache';
+      if (activateGroundKillstreak('heli', pick)) {
+        state.selectedHeliId = pick;
+        toggleTokenMenuModal(false);
+      } else {
+        renderTokenMenuUI(`NEED ${TOKEN_COSTS.heli} TOKENS FOR HELICOPTER (HAVE ${state.killstreak.tokens} TKN • +5/KILL)`);
+      }
+    });
+  }
+  if (btnTokenReturnTank) {
+    btnTokenReturnTank.addEventListener('click', () => {
+      activateGroundKillstreak('tank');
+      toggleTokenMenuModal(false);
+    });
+  }
+
   document.getElementById('btn-hud-menu').addEventListener('click', () => {
     audio.updateContinuous(false, 0, true, 0, 0, 0.016, state.match.timeSec);
     startActiveMenuBattle();
@@ -614,7 +789,7 @@ export function bindInputs() {
   bindTapButton('t-cram', () => { if (isShipModeActive()) toggleShipCRAM(state.playerShip); });
   bindTapButton('t-drone', () => { if (isShipModeActive()) launchOrToggleShipDrone(state.playerShip); else if (isTankModeActive()) launchTankAttackDrone(state.playerTank); });
   bindTapButton('t-order', () => { if (isShipModeActive()) cycleShipDroneOrder(state.playerShip); });
-  bindTapButton('t-streak', () => { if (state.selectedMode === 'ground_killstreak') activateGroundKillstreak(null); });
+  bindTapButton('t-streak', () => { if (state.selectedMode === 'ground_killstreak') toggleTokenMenuModal(); });
 
   window.addEventListener('touchstart', () => {
     state.isTouchDevice = true;
