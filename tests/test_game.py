@@ -1387,8 +1387,10 @@ console.log(JSON.stringify({
 }));
 """
         )
-        self.assertGreaterEqual(result["terrainReliefPx"], 300)
-        self.assertGreater(result["maxAbsSlope"], 0.15)
+        self.assertGreaterEqual(result["terrainReliefPx"], 35)
+        self.assertLessEqual(result["terrainReliefPx"], 120)
+        self.assertGreater(result["maxAbsSlope"], 0.015)
+        self.assertLess(result["maxAbsSlope"], 0.12)
         self.assertEqual(len(result["tankSpecs"]), 4)
         for spec in result["tankSpecs"]:
             with self.subTest(tank=spec["id"]):
@@ -1525,8 +1527,9 @@ const { PX_TO_M } = await mod('src/constants.js');
 const { state, recordKillstreakKill } = await mod('src/state.js');
 const { initGame, stepFrame } = await mod('src/main.js');
 const { setTheater, startActiveMission } = await mod('src/scenarios.js');
-const { evaluateTankRadarDetection, fireTankCannon } = await mod('src/groundEntities.js');
+const { evaluateTankRadarDetection, fireTankCannon, createTank } = await mod('src/groundEntities.js');
 const { activateGroundKillstreak } = await mod('src/groundCombat.js');
+const { updateGroundProjectiles } = await mod('src/groundPhysics.js');
 const { launchTankAttackDrone, updateDrones } = await mod('src/drones.js');
 
 initGame();
@@ -1581,6 +1584,31 @@ const detectWithReaper = evaluateTankRadarDetection(arty, deepHq);
 const reaperSpottedHq = Boolean(reaper.spotTarget && Math.abs(reaper.spotTarget.x - arty.x) * PX_TO_M > 20000);
 const artyFired = fireTankCannon(arty);
 
+// Verify artillery shell detonates with expanding shockwave, towering explosion burst & wide HE splash!
+state.particles.length = 0;
+state.shells.length = 0;
+const splashVictim = createTank({ defId: 't90m', team: 'red', x: arty.x + 920, facing: -1 });
+splashVictim.spawnGrace = 0;
+const victimHpBefore = splashVictim.hp;
+arty.shellCooldown = 0;
+arty.turretElev = 0.05;
+arty.aimAngle = -0.05;
+fireTankCannon(arty);
+const artyShell = state.shells[0];
+const shellIsArtillery = Boolean(artyShell && artyShell.isArtillery);
+// Position the artillery shell descending 95px off-center from splashVictim so it detonates on the ground via splash!
+artyShell.x = splashVictim.x - 95;
+artyShell.y = splashVictim.y - 25;
+artyShell.vx = 0;
+artyShell.vy = 260;
+for (let f = 0; f < 25; f++) {
+  updateGroundProjectiles(0.016);
+  if (state.shells.length === 0) break;
+}
+const artyShockwaveCount = state.particles.filter((p) => p.isShockwave).length;
+const artyBurstCount = state.particles.length;
+const artySplashDamagedTank = splashVictim.hp < victimHpBefore;
+
 console.log(JSON.stringify({
   airEscortBlueTrucks,
   airEscortRedRaiders,
@@ -1598,6 +1626,10 @@ console.log(JSON.stringify({
   withReaperDetected: detectWithReaper.detected,
   reaperSpottedHq,
   artyFired,
+  shellIsArtillery,
+  artyShockwaveCount,
+  artyBurstCount,
+  artySplashDamagedTank,
 }));
 """
         )
@@ -1619,6 +1651,10 @@ console.log(JSON.stringify({
         self.assertTrue(result["withReaperDetected"])
         self.assertTrue(result["reaperSpottedHq"])
         self.assertTrue(result["artyFired"])
+        self.assertTrue(result["shellIsArtillery"])
+        self.assertGreaterEqual(result["artyShockwaveCount"], 2)
+        self.assertGreaterEqual(result["artyBurstCount"], 50)
+        self.assertTrue(result["artySplashDamagedTank"])
 
     def test_ship_missile_drone_and_tank_single_use_kamikaze_drone(self) -> None:
         result = run_node_module_test(

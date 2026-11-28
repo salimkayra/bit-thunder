@@ -1,6 +1,6 @@
 # BIT THUNDER
 
-Classic 2D pixel-art **Air, Sea, Ground, Helicopter & Combined Arms** combat game featuring radar & heat-seeking dogfights, laser-guided bomber strikes, next-gen warships & submarines with 2 km Deep Sea Radar, rough-terrain tanks/AA/artillery (>20 km + MQ-9 Reaper), gunship helicopters, an 8-player Multiplayer Party Lobby, and auto-detected Mobile touch controls — built with HTML5 Canvas, Web Audio synthesis, and native ES modules.
+Classic 2D pixel-art **Air, Sea, Ground, Helicopter & Combined Arms** combat game featuring radar & heat-seeking dogfights, laser-guided bomber strikes, next-gen warships (with MH-60R Seahawk drone) & submarines with 2 km Deep Sea Radar, flatter artillery-friendly terrain for tanks/AA/explosive artillery (>20 km + MQ-9 Reaper), gunship helicopters, an 8-player Multiplayer Party Lobby, and auto-detected Mobile touch controls — built with HTML5 Canvas, Web Audio synthesis, and native ES modules.
 
 ## 5 Theaters & 34 Game Modes
 
@@ -13,14 +13,14 @@ Switch seamlessly between **✈ AIR**, **⚓ SEA**, **🛡 GROUND** (bespoke Tan
     - Bomb enemy warships with a live **CCIP Sight**, launch **Anti-Ship Missiles (`ASM-84`, `[E]`)** OR **Air-Dropped Torpedoes (`MK-48`, `[Z]`)** (swap via `[Q]`), pop **Flares (`[F]`)**, land on your **Blue Aircraft Carrier (`CVN-76`)** to rearm, or **eject (`[C]`)**.
   - **Warships (`DDG-51 ARLEIGH`, `CGN-90 KRAKEN`, `FFG-77 VIPER`, `BBG-01 TITAN`) & Toggleable Submarines (`SSN-774 VIRGINIA`, `SSGN-726 OHIO`)**:
     - Modes: `4v4 FLEET BATTLE`, `1v1 NAVAL DUEL`, `NAVAL FREE-FOR-ALL`, `⚡ SEA OVERPOWERED` (player-only OP), `NAVAL ACADEMY`.
-    - **Warship Arsenal**: Heavy Explosive Cannons with **Predictive Radar Fire-Control (`AIM EL XX°`)**, **Manual Emergency C-RAM (`[T]`)** (20 ammo, strictly captain-activated, uses **4 ammo/missile**), Gatling CIWS (`[G]`), VLS ASM-84, Torpedoes, Chaff/Nixie (`[F]`), and a **Multi-Role Missile Drone (`[U]` launch/pilot, `[I]` cycle `SCOUT / ATTACK / DEFEND / PILOT`, 4x missiles)**.
-    - **Submarine Mechanics**: Dive/Surface with **`↓/↑ (S/W)`**; underwater visual sight drops to **~25%** (rely on Radar/Sonar!), returning to **100%** at the surface; submerged subs can **ONLY** be detected by **2 km Deep Sea Radar/Sonar**; fire **Underwater Torpedoes (`[Space]`/`[Z]`)** anytime, and **surface** to launch player-steered **TV-Guided Cruise Missiles (`[X]`/`[E]`)**!
-- **🛡 GROUND Theater** (Toggleable **Artillery: ON/OFF** + barn pixel cat + **-31° downhill tank gun depression**):
+    - **Warship Arsenal**: Heavy Explosive Cannons with **Predictive Radar Fire-Control (`AIM EL XX°`)**, **Manual Emergency C-RAM (`[T]`)** (20 ammo, strictly captain-activated, uses **4 ammo/missile**), Gatling CIWS (`[G]`), VLS ASM-84, Torpedoes, Chaff/Nixie (`[F]`), and an **MH-60R Seahawk Naval Helicopter Drone (`[U]` launch/pilot, `[I]` cycle `SCOUT / ATTACK / DEFEND / PILOT`, 6x missiles/ASW torpedoes + 2 km dipping sonar)**.
+    - **Submarine Mechanics**: Dive/Surface with **`↓/↑ (S/W)`**; underwater visual sight drops to **~25%** (rely on Radar/Sonar!), returning to **100%** at the surface; submerged subs can **ONLY** be detected by **2 km Deep Sea Radar/Sonar**; fire **High-Speed Underwater Torpedoes (`[Space]`/`[Z]`)** anytime, and **surface** to launch fast player-steered **TV-Guided Cruise Missiles (`[X]`/`[E]`)**!
+- **🛡 GROUND Theater** (Toggleable **Artillery: ON/OFF**, **flatter artillery-friendly terrain**, barn pixel cat & **-31° downhill tank gun depression**):
   - **2 Laser-Guided Bomb (LGB) Plane Strike Modes** (both with **Flares `[F]`**, Laser Designator Lock, Blue Runway rearm & `[C]` ejection):
     - `✈ CONVOY STRIKE (LGB)`: Drop self-guiding **Laser-Guided Bombs** on moving enemy supply trucks while fighting off escort fighters & AAA trucks.
     - `✈ BASE BOMBING (LGB)`: Level 5 fortified enemy base structures defended by **Anti-Air SAM Launchers** & **AAA Flak Guns**.
   - **Tanks (`M1A2 ABRAMS`, `T-90M PRORYV`, `LEO-2A7V`, `M3A4 BRADLEY`), Anti-Air Vehicles (`M247 ADATS`, `ZSU-23 SHILKA`), & Toggleable Artillery (`M109 PALADIN`, `BM-30 SMERCH`)**:
-    - Modes: `4v4 TANK BATTLE`, `1v1 TANK DUEL`, `TANK FREE-FOR-ALL`, `⚡ TANK OVERPOWERED` (player-only OP), `TANK ACADEMY`, **`🛡 AA CONVOY DEFENSE`** (protect a Blue supply convoy from Red air raids in an AA tank), **`🔥 8v8 KILLSTREAK WAR`** (**10 Kills** = Strike Bomber `[1]`, **15 Kills** = **A-10C Warthog BRRRT** `[2]`, **20 Kills** = **Attack Helicopter** `[3]`, `[K]` toggle), and **`🎯 ARTILLERY >20KM`** (spot & hammer enemy batteries **beyond 20 km** using your small **MQ-9 Reaper drone `[U]`**!).
+    - Modes: `4v4 TANK BATTLE`, `1v1 TANK DUEL`, `TANK FREE-FOR-ALL`, `⚡ TANK OVERPOWERED` (player-only OP), `TANK ACADEMY`, **`🛡 AA CONVOY DEFENSE`** (protect a Blue supply convoy from Red air raids in an AA tank), **`🔥 8v8 KILLSTREAK WAR`** (**10 Kills** = Strike Bomber `[1]`, **15 Kills** = **A-10C Warthog BRRRT** `[2]`, **20 Kills** = **Attack Helicopter** `[3]`, `[K]` toggle), and **`🎯 ARTILLERY >20KM`** (spot & hammer enemy batteries **beyond 20 km** with massive **explosive HE shockwave shells** using your small **MQ-9 Reaper drone `[U]`**!).
     - **Tank Arsenal**: Explosive HE Cannons with Predictive Radar Fire-Control (including high-arc over-ridge & negative downhill shots!), Coaxial MG (`[G]`), **1–2 Top-Attack ATGMs (`[X]`)**, **IR Flares / Smoke (`[F]`)**, and **1x Single-Use FPV Kamikaze Attack Drone (`[U]`)** that crashes into enemy tanks!
 - **🚁 HELI Theater** (4 Playable Pixel Gunships: `AH-64D APACHE`, `KA-52 ALLIGATOR`, `AH-1Z VIPER`, `MI-24P HIND`):
   - Modes: `4v4 HELI SQUADRON`, `1v1 HELI DUEL`, `HELI FREE-FOR-ALL`, `⚡ HELI OVERPOWERED` (player-only OP), `🎯 HELI GROUND STRIKE`, and `HELI TUTORIAL` (4-step Helicopter Academy).
@@ -43,16 +43,16 @@ bit-thunder/
 ├── src/                     # Modular ES2020 game engine
 │   ├── constants.js         # Air world scale, alpine terrain, 4 fighters, math utils
 │   ├── seaConstants.js      # Ocean, CVN-76 Carrier, 4 warships, 2 submarines (2km sonar), 4 bombers
-│   ├── groundConstants.js   # Rough multi-ridge terrain (30 km), 4 tanks, 2 AA, 2 Artillery
+│   ├── groundConstants.js   # Flatter artillery-friendly terrain (30 km), 4 tanks, 2 AA, 2 Artillery
 │   ├── heliConstants.js     # 4 playable pixel gunships (Apache, Ka-52, AH-1Z, Mi-24) & palettes
 │   ├── ballistics.js        # Predictive Radar Fire-Control (over-ridge high arcs & downhill depression)
 │   ├── audio.js             # Safari/WebKit-hardened Web Audio synthesizer
 │   ├── sprites.js           # Pixel-art compiler (fighters, bombers, A-10, ships, subs, tanks, helis)
 │   ├── state.js             # Shared runtime state, mobile auto-detection & 10/15/20 killstreak tracker
 │   ├── entities.js          # Aircraft, bomber & A-10C Warthog factory + payload switches
-│   ├── seaEntities.js       # Warships, Submarines, Deep Sea Radar (2km), TV missiles, LGB/ASM/Torp
+│   ├── seaEntities.js       # Warships, Submarines, Deep Sea Radar (2km), fast TV missiles, LGB/ASM/Torp
 │   ├── groundEntities.js    # Tanks, AA, Artillery (>20km), radar/RWR, flak/HE/ATGM/flares
-│   ├── drones.js            # Ship Missile UAV (SCOUT/ATTACK/DEFEND/PILOT), Tank 1x FPV, MQ-9 Reaper
+│   ├── drones.js            # MH-60R Seahawk Drone (SCOUT/ATTACK/DEFEND/PILOT), Tank 1x FPV, MQ-9 Reaper
 │   ├── helicopters.js       # Helicopter physics, weapons, AI, 6 modes, Academy & renderer/HUD
 │   ├── combined.js          # Combined Arms Mashup theater (8v8, 4v4 1-per-class, FFA, No-Sea, Tutorial)
 │   ├── multiplayer.js       # 8-player Party/Lobby state, invite codes, Custom Teams/FFA & API sync
@@ -116,8 +116,8 @@ python3 -m venv .venv
 | **Air & Bombers** | `F` / `C` | Deploy Flares & Chaff / Eject Parachute |
 | **Warships & Subs** | `←→/AD` • `↑↓/WS` • `Space` | Helm • Cannon Elev (or **Submarine Surface/Dive**) • HE Cannon (or Sub Torpedo) |
 | **Warships & Subs** | `G` • `T` • `Q/X/E/Z` • `F` | Gatling CIWS • **Emergency C-RAM (20 ammo, 4/missile)** • ASM / **Surface TV-Missile** / Torpedo • Chaff/Nixie |
-| **Warships** | `U` / `I` | Launch/Pilot **Ship Missile Drone** / Cycle Order (`SCOUT/ATTACK/DEFEND/PILOT`) |
-| **Tanks / AA / Arty** | `←→/AD` • `↑↓/WS` (-31°..+71°) • `Space` • `G` | Drive Rough Terrain • Turret Aim (aims down hills!) • HE/Flak/Arty Shell • Coax MG |
+| **Warships** | `U` / `I` | Launch/Pilot **MH-60R Seahawk Drone** / Cycle Order (`SCOUT/ATTACK/DEFEND/PILOT`) |
+| **Tanks / AA / Arty** | `←→/AD` • `↑↓/WS` (-31°..+71°) • `Space` • `G` | Drive Flatter Terrain • Turret Aim (aims down hills!) • Explosive HE/Flak/Arty Shell • Coax MG |
 | **Tanks / AA / Arty** | `X` • `F` • `U` | Fire ATGM/SAM • IR Flares/Smoke • **Tank 1x Kamikaze Drone** OR **Artillery MQ-9 Reaper (>20km)** |
 | **8v8 Killstreaks** | `1` / `2` / `3` / `K` | Deploy **10=Bomber** / **15=A-10 Warthog** / **20=Helicopter** (or `[K]` return to tank) |
 | **Helicopters** | `↑↓/WS` • `←→/AD` • `Space` • `Q/X` • `F` | Collective Hover • Cyclic Dash • Chain Gun • Swap/Fire Hellfire ATGM & Stinger IR • Flares |
