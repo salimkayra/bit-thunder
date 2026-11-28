@@ -20,7 +20,7 @@ Switch seamlessly between **✈ AIR**, **⚓ SEA**, **🛡 GROUND** (bespoke Tan
     - `✈ CONVOY STRIKE (LGB)`: Drop self-guiding **Laser-Guided Bombs** on moving enemy supply trucks while fighting off escort fighters & AAA trucks.
     - `✈ BASE BOMBING (LGB)`: Level 5 fortified enemy base structures defended by **Anti-Air SAM Launchers** & **AAA Flak Guns**.
   - **Tanks (`M1A2 ABRAMS`, `T-90M PRORYV`, `LEO-2A7V`, `M3A4 BRADLEY`), Anti-Air Vehicles (`M247 ADATS`, `ZSU-23 SHILKA`), & Toggleable Artillery (`M109 PALADIN`, `BM-30 SMERCH`)**:
-    - Modes: `4v4 TANK BATTLE`, `1v1 TANK DUEL`, `TANK FREE-FOR-ALL`, `⚡ TANK OVERPOWERED` (player-only OP), `TANK ACADEMY`, **`🛡 AA CONVOY DEFENSE`** (protect a Blue supply convoy from Red air raids in an AA tank), **`🔥 8v8 KILLSTREAK WAR`** (**10 Kills** = Strike Bomber `[1]`, **15 Kills** = **A-10C Warthog BRRRT** `[2]`, **20 Kills** = **Attack Helicopter** `[3]`, `[K]` toggle), and **`🎯 ARTILLERY >20KM`** (spot & hammer enemy batteries **beyond 20 km** with massive **explosive HE shockwave shells** using your small **MQ-9 Reaper drone `[U]`**!).
+    - Modes: `4v4 TANK BATTLE`, `1v1 TANK DUEL`, `TANK FREE-FOR-ALL`, `⚡ TANK OVERPOWERED` (player-only OP), `TANK ACADEMY`, **`🛡 AA CONVOY DEFENSE`** (protect a Blue supply convoy from Red air raids in an AA tank), **`🪙 8v8 TOKEN WAR`** (earn **+5 Tokens per kill**, open the in-game **Vehicle & Token Menu `[K]`** to switch ground vehicles free or spend **10 Tokens** = Strike Bomber `[1]`, **20 Tokens** = **A-10C Warthog BRRRT** `[2]`, **25 Tokens** = **Attack Helicopter** `[3]`), and **`🎯 ARTILLERY >20KM`** (spot & hammer enemy batteries **beyond 20 km** with massive **explosive HE shockwave shells** using your small **MQ-9 Reaper drone `[U]`**!).
     - **Tank Arsenal**: Explosive HE Cannons with Predictive Radar Fire-Control (including high-arc over-ridge & negative downhill shots!), Coaxial MG (`[G]`), **1–2 Top-Attack ATGMs (`[X]`)**, **IR Flares / Smoke (`[F]`)**, and **1x Single-Use FPV Kamikaze Attack Drone (`[U]`)** that crashes into enemy tanks!
 - **🚁 HELI Theater** (4 Playable Pixel Gunships: `AH-64D APACHE`, `KA-52 ALLIGATOR`, `AH-1Z VIPER`, `MI-24P HIND`):
   - Modes: `4v4 HELI SQUADRON`, `1v1 HELI DUEL`, `HELI FREE-FOR-ALL`, `⚡ HELI OVERPOWERED` (player-only OP), `🎯 HELI GROUND STRIKE`, and `HELI TUTORIAL` (4-step Helicopter Academy).
@@ -50,7 +50,7 @@ bit-thunder/
 │   ├── ballistics.js        # Predictive Radar Fire-Control (over-ridge high arcs & downhill depression)
 │   ├── audio.js             # Safari/WebKit-hardened Web Audio synthesizer
 │   ├── sprites.js           # Pixel-art compiler (fighters, bombers, A-10, ships, subs, tanks, helis)
-│   ├── state.js             # Shared runtime state, mobile auto-detection & 10/15/20 killstreak tracker
+│   ├── state.js             # Shared runtime state, mobile auto-detection & +5/kill Token Warfare tracker
 │   ├── entities.js          # Aircraft, bomber & A-10C Warthog factory + payload switches
 │   ├── seaEntities.js       # Warships, Submarines, Deep Sea Radar (2km), fast TV missiles, LGB/ASM/Torp
 │   ├── groundEntities.js    # Tanks, AA, Artillery (>20km), radar/RWR, flak/HE/ATGM/flares
@@ -62,7 +62,7 @@ bit-thunder/
 │   ├── weapons.js           # Cannon, GAU-8 BRRRT, IR, SARH, LGB/ASM/Torp dispatch, flares, ejection
 │   ├── combat.js            # Air damage, scoring, win conditions, Radar Academy
 │   ├── seaCombat.js         # Naval damage, fleet waves, Sea modes & 4-step Naval Academy
-│   ├── groundCombat.js      # Ground damage, Convoy/Base/AA/Artillery/8v8 Killstreaks & Tank Academy
+│   ├── groundCombat.js      # Ground damage, Convoy/Base/AA/Artillery/8v8 Token Warfare & Tank Academy
 │   ├── scenarios.js         # 5-Theater switcher & Air modes (including Jet Convoy Escort)
 │   ├── ai.js                # Air tactical dogfight, BVR, evasion & convoy-raider AI
 │   ├── physics.js           # Aerodynamics, rearm, pilots, IR/SARH/ASM/SAM/ATGM/TV-Guided missiles
@@ -121,7 +121,7 @@ python3 -m venv .venv
 | **Warships** | `U` / `I` | Launch/Pilot **MH-60R Seahawk Drone** / Cycle Order (`SCOUT/ATTACK/DEFEND/PILOT`) |
 | **Tanks / AA / Arty** | `←→/AD` • `↑↓/WS` (-31°..+71°) • `Space` • `G` | Drive Flatter Terrain • Turret Aim (aims down hills!) • Explosive HE/Flak/Arty Shell • Coax MG |
 | **Tanks / AA / Arty** | `X` • `F` • `U` | Fire ATGM/SAM • IR Flares/Smoke • **Tank 1x Kamikaze Drone** OR **Artillery MQ-9 Reaper (>20km)** |
-| **8v8 Killstreaks** | `1` / `2` / `3` / `K` | Deploy **10=Bomber** / **15=A-10 Warthog** / **20=Helicopter** (or `[K]` return to tank) |
+| **8v8 Token War** | `K` • `1` / `2` / `3` | Open **Vehicle & Token Menu `[K]`** (+5 Tokens/Kill; swap tanks free) • Spend **10=Bomber** / **20=A-10** / **25=Heli** |
 | **Helicopters** | `↑↓/WS` • `←→/AD` • `Space` • `Q/X` • `F` | Collective Hover • Cyclic Dash • Chain Gun • Swap/Fire Hellfire ATGM & Stinger IR • Flares |
 
 ## Git & SDLC Workflow

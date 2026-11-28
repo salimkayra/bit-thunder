@@ -406,7 +406,7 @@ for (const parentId of ['radar-stt-strip', 'row-ir', 'row-sarh']) {{
     elements.get(parentId).appendChild(makeEl(parentId + '-child', 'span'));
   }}
 }}
-for (const hiddenId of ['help-modal', 'lobby-modal', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar']) {{
+for (const hiddenId of ['help-modal', 'lobby-modal', 'token-menu-modal', 'btn-hud-tokens', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar']) {{
   if (elements.has(hiddenId)) {{
     elements.get(hiddenId).classList.add('hidden');
   }}
@@ -1625,11 +1625,12 @@ console.log(JSON.stringify({
         result = run_node_module_test(
             """
 const { PX_TO_M } = await mod('src/constants.js');
-const { state, recordKillstreakKill } = await mod('src/state.js');
+const { state, recordKillstreakKill, TOKENS_PER_KILL, TOKEN_COSTS } = await mod('src/state.js');
 const { initGame, stepFrame } = await mod('src/main.js');
 const { setTheater, startActiveMission } = await mod('src/scenarios.js');
 const { evaluateTankRadarDetection, fireTankCannon, createTank } = await mod('src/groundEntities.js');
-const { activateGroundKillstreak } = await mod('src/groundCombat.js');
+const { activateGroundKillstreak, switchGroundVehicle } = await mod('src/groundCombat.js');
+const { toggleTokenMenuModal } = await mod('src/input.js');
 const { updateGroundProjectiles } = await mod('src/groundPhysics.js');
 const { launchTankAttackDrone, updateDrones } = await mod('src/drones.js');
 
@@ -1652,23 +1653,54 @@ const aaVehicleIsAA = Boolean(state.playerTank && state.playerTank.def.isAA);
 const aaDefendBlueTrucks = state.groundTargets.filter((g) => g.team === 'blue' && g.alive).length;
 const aaDefendRedPlanes = state.planes.filter((p) => p.team === 'red' && p.alive).length;
 
-// 3. 8v8 Killstreak Ground War (10=Bomber, 15=A-10 Warthog, 20=Helicopter!)
+// 3. 8v8 Token Warfare (+5 tokens/kill, Vehicle Switcher Menu [K], 10=Bomber, 20=A-10, 25=Helicopter!)
 state.selectedMode = 'ground_killstreak';
 startActiveMission();
 const blue8v8 = state.tanks.filter((t) => t.team === 'blue' && t.alive).length;
 const red8v8 = state.tanks.filter((t) => t.team === 'red' && t.alive).length;
-for (let k = 0; k < 20; k++) recordKillstreakKill(state.playerTank);
+
+// 1 kill = 5 tokens -> Bomber (10) blocked and tokens remain 5!
+recordKillstreakKill(state.playerTank);
+const tokensAfter1Kill = state.killstreak.tokens;
+const bomberBlockedAt5 = !activateGroundKillstreak('bomber');
+const tokensStill5 = state.killstreak.tokens;
+
+// 10 more kills (total 11 kills = 55 tokens = 10 + 20 + 25!)
+for (let k = 0; k < 10; k++) recordKillstreakKill(state.playerTank);
+const tokensAfter11Kills = state.killstreak.tokens;
 const unlockedFlags = {
   bomber: state.killstreak.bomberUnlocked,
   a10: state.killstreak.a10Unlocked,
   heli: state.killstreak.heliUnlocked,
 };
-activateGroundKillstreak('bomber');
+
+// Open & verify the Vehicle & Token Menu modal ([K])
+const tokenMenuOpened = toggleTokenMenuModal(true);
+const tokenMenuVisible = !document.getElementById('token-menu-modal').classList.contains('hidden');
+const groundMenuChoices = document.getElementById('token-ground-grid').children.length;
+toggleTokenMenuModal(false);
+const tokenMenuClosed = document.getElementById('token-menu-modal').classList.contains('hidden');
+
+// Free ground vehicle switch via Vehicle Menu
+switchGroundVehicle('leopard');
+const switchedTankId = state.playerTank ? state.playerTank.def.id : null;
+const tokensAfterFreeSwitch = state.killstreak.tokens;
+
+// Spend 10 -> Bomber (55 -> 45), Spend 20 -> A-10 (45 -> 25), Spend 25 -> Helicopter (25 -> 0)!
+const spentBomberOk = activateGroundKillstreak('bomber', 'intruder');
 const streakBomberId = state.playerPlane ? state.playerPlane.def.id : null;
-activateGroundKillstreak('a10');
+const tokensAfterBomber = state.killstreak.tokens;
+
+const spentA10Ok = activateGroundKillstreak('a10');
 const streakA10Id = state.playerPlane ? state.playerPlane.def.id : null;
-activateGroundKillstreak('heli');
+const tokensAfterA10 = state.killstreak.tokens;
+
+const spentHeliOk = activateGroundKillstreak('heli', 'apache');
 const streakHeliId = state.playerHeli ? state.playerHeli.def.id : null;
+const tokensAfterHeli = state.killstreak.tokens;
+
+// With 0 tokens left, spawning Bomber again must fail!
+const blockedAtZero = !activateGroundKillstreak('bomber');
 
 // 4. Artillery >20km + MQ-9 Reaper Drone spotter!
 state.selectedMode = 'ground_artillery';
@@ -1718,10 +1750,29 @@ console.log(JSON.stringify({
   aaDefendRedPlanes,
   blue8v8,
   red8v8,
+  tokensPerKill: TOKENS_PER_KILL,
+  tokenCosts: TOKEN_COSTS,
+  tokensAfter1Kill,
+  bomberBlockedAt5,
+  tokensStill5,
+  tokensAfter11Kills,
   unlockedFlags,
+  tokenMenuOpened,
+  tokenMenuVisible,
+  groundMenuChoices,
+  tokenMenuClosed,
+  switchedTankId,
+  tokensAfterFreeSwitch,
+  spentBomberOk,
   streakBomberId,
+  tokensAfterBomber,
+  spentA10Ok,
   streakA10Id,
+  tokensAfterA10,
+  spentHeliOk,
   streakHeliId,
+  tokensAfterHeli,
+  blockedAtZero,
   distM,
   withoutReaperReason: detectWithoutReaper.reason,
   withReaperDetected: detectWithReaper.detected,
@@ -1741,12 +1792,31 @@ console.log(JSON.stringify({
         self.assertGreaterEqual(result["aaDefendRedPlanes"], 2)
         self.assertEqual(result["blue8v8"], 8)
         self.assertEqual(result["red8v8"], 8)
+        self.assertEqual(result["tokensPerKill"], 5)
+        self.assertEqual(result["tokenCosts"], {"bomber": 10, "a10": 20, "heli": 25})
+        self.assertEqual(result["tokensAfter1Kill"], 5)
+        self.assertTrue(result["bomberBlockedAt5"])
+        self.assertEqual(result["tokensStill5"], 5)
+        self.assertEqual(result["tokensAfter11Kills"], 55)
         self.assertTrue(result["unlockedFlags"]["bomber"])
         self.assertTrue(result["unlockedFlags"]["a10"])
         self.assertTrue(result["unlockedFlags"]["heli"])
+        self.assertTrue(result["tokenMenuOpened"])
+        self.assertTrue(result["tokenMenuVisible"])
+        self.assertGreaterEqual(result["groundMenuChoices"], 6)
+        self.assertTrue(result["tokenMenuClosed"])
+        self.assertEqual(result["switchedTankId"], "leopard")
+        self.assertEqual(result["tokensAfterFreeSwitch"], 55)
+        self.assertTrue(result["spentBomberOk"])
         self.assertEqual(result["streakBomberId"], "intruder")
+        self.assertEqual(result["tokensAfterBomber"], 45)
+        self.assertTrue(result["spentA10Ok"])
         self.assertEqual(result["streakA10Id"], "a10")
+        self.assertEqual(result["tokensAfterA10"], 25)
+        self.assertTrue(result["spentHeliOk"])
         self.assertEqual(result["streakHeliId"], "apache")
+        self.assertEqual(result["tokensAfterHeli"], 0)
+        self.assertTrue(result["blockedAtZero"])
         self.assertGreater(result["distM"], 20000)
         self.assertEqual(result["withoutReaperReason"], "NEED_REAPER")
         self.assertTrue(result["withReaperDetected"])
