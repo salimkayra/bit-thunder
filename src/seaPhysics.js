@@ -269,7 +269,10 @@ export function updateShips(dt) {
     if (s.torpCooldown > 0) s.torpCooldown -= dt;
     if (s.cmCooldown > 0) s.cmCooldown -= dt;
 
-    if (s.isPlayer && state.gameState === 'PLAYING') {
+    const remoteActive =
+      (state.activeDrone && state.activeDrone.alive && state.activeDrone.owner === s && state.activeDrone.manualControl) ||
+      (state.activeGuidedMissile && state.activeGuidedMissile.shooter === s && state.activeGuidedMissile.life > 0);
+    if (s.isPlayer && state.gameState === 'PLAYING' && !remoteActive) {
       if (s.isOverpowered) {
         s.shellAmmo = 9999;
         s.gatlingAmmo = 9999;
@@ -331,8 +334,10 @@ export function updateShips(dt) {
         }
         fireShipGatling(s, gatAng);
       }
-    } else {
+    } else if (!s.isPlayer) {
       updateShipAI(s, dt);
+    } else {
+      s.throttle *= Math.max(0, 1 - 1.6 * dt);
     }
 
     // Captain-activated Emergency C-RAM missile defense (4 ammo per intercept)

@@ -13,6 +13,7 @@ import {
 } from './seaEntities.js';
 import { solvePredictiveBallisticAim } from './ballistics.js';
 import { drawWorldAvionicsReticles, drawPixelCat } from './renderer.js';
+import { renderDrones } from './drones.js';
 
 export function updateSeaCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -27,6 +28,12 @@ export function updateSeaCamera(dt) {
       state.cam.targetX = state.playerPlane.x + Math.cos(state.playerPlane.angle) * 145;
       state.cam.targetY = state.playerPlane.y + Math.sin(state.playerPlane.angle) * 85 + 35;
     }
+  } else if (state.activeGuidedMissile && state.activeGuidedMissile.life > 0) {
+    state.cam.targetX = state.activeGuidedMissile.x + Math.cos(state.activeGuidedMissile.angle) * 120;
+    state.cam.targetY = state.activeGuidedMissile.y + Math.sin(state.activeGuidedMissile.angle) * 60;
+  } else if (state.activeDrone && state.activeDrone.alive) {
+    state.cam.targetX = state.activeDrone.x + state.activeDrone.facing * 120;
+    state.cam.targetY = state.activeDrone.y;
   } else if (state.playerShip && state.playerShip.alive) {
     state.cam.targetX = state.playerShip.x + state.playerShip.facing * 230;
     state.cam.targetY = SEA_SURFACE_Y - 175;
@@ -599,6 +606,9 @@ export function renderSeaWorld(dt) {
     skyCtx.drawImage(sprite, -Math.round(w * 0.46), -Math.round(h * 0.52), w, h);
     skyCtx.restore();
   }
+
+  // 16b. Tactical Ship Drones
+  renderDrones(skyCtx);
 
   // 17. World-Space Tactical Reticles (Ship Ballistic Arc OR Bomber CCIP + Avionics)
   if (state.gameState === 'PLAYING') {

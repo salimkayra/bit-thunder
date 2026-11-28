@@ -21,6 +21,7 @@ import {
 import { isGroundStrikeMode } from './groundCombat.js';
 import { drawAirbase, drawWorldAvionicsReticles, drawPixelCat } from './renderer.js';
 import { findLaserDesignatedGroundTarget } from './seaEntities.js';
+import { renderDrones } from './drones.js';
 
 export function updateGroundCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -35,6 +36,9 @@ export function updateGroundCamera(dt) {
       state.cam.targetX = state.playerPlane.x + Math.cos(state.playerPlane.angle) * 145;
       state.cam.targetY = state.playerPlane.y + Math.sin(state.playerPlane.angle) * 85 + 30;
     }
+  } else if (state.activeDrone && state.activeDrone.alive) {
+    state.cam.targetX = state.activeDrone.x + (state.activeDrone.facing || 1) * 140;
+    state.cam.targetY = state.activeDrone.y + 80;
   } else if (state.playerTank && state.playerTank.alive) {
     state.cam.targetX = state.playerTank.x + state.playerTank.facing * 220;
     state.cam.targetY = state.playerTank.y - 155;
@@ -638,6 +642,9 @@ export function renderGroundWorld(dt) {
     skyCtx.drawImage(sprite, -Math.round(w * 0.46), -Math.round(h * 0.52), w, h);
     skyCtx.restore();
   }
+
+  // 13b. Tactical Drones (Tank 1x FPV Kamikaze Drone & Artillery MQ-9 Reaper)
+  renderDrones(skyCtx);
 
   // 14. World-Space Reticles (Tank Predictive FCC OR Strike Bomber CCIP)
   if (state.gameState === 'PLAYING') {

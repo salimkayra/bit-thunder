@@ -20,6 +20,12 @@ import {
   deployTankFlares
 } from './groundEntities.js';
 import { isGroundStrikeMode, activateGroundKillstreak } from './groundCombat.js';
+import {
+  launchOrToggleShipDrone,
+  cycleShipDroneOrder,
+  launchTankAttackDrone,
+  fireDroneMissile
+} from './drones.js';
 import { setTheater, startActiveMenuBattle, startActiveMission } from './scenarios.js';
 
 export function toggleHelpModal(forceOpen = null) {
@@ -107,7 +113,11 @@ export function handleKeyDown(e) {
     const tier = code === 'Digit1' ? 'bomber' : (code === 'Digit2' ? 'a10' : (code === 'Digit3' ? 'heli' : null));
     activateGroundKillstreak(tier);
   } else if (isShipModeActive()) {
-    if (code === 'KeyR') lockOrCycleShipTarget(state.playerShip);
+    if (code === 'KeyU') launchOrToggleShipDrone(state.playerShip);
+    else if (code === 'KeyI') cycleShipDroneOrder(state.playerShip);
+    else if (state.activeDrone && state.activeDrone.alive && state.activeDrone.manualControl && (code === 'KeyX' || code === 'KeyE')) {
+      fireDroneMissile(state.activeDrone);
+    } else if (code === 'KeyR') lockOrCycleShipTarget(state.playerShip);
     else if (code === 'KeyV') cycleShipRadarMode();
     else if (code === 'KeyQ') swapShipWeapon();
     else if (code === 'KeyX') fireShipSecondary(state.playerShip, null);
@@ -116,7 +126,8 @@ export function handleKeyDown(e) {
     else if (code === 'KeyF') deployShipCountermeasures(state.playerShip);
     else if (code === 'KeyT') toggleShipCRAM(state.playerShip);
   } else if (isTankModeActive()) {
-    if (code === 'KeyR') lockOrCycleTankTarget(state.playerTank);
+    if (code === 'KeyU') launchTankAttackDrone(state.playerTank);
+    else if (code === 'KeyR') lockOrCycleTankTarget(state.playerTank);
     else if (code === 'KeyV') cycleTankRadarMode();
     else if (code === 'KeyX' || code === 'KeyE' || code === 'KeyZ') fireTankATGM(state.playerTank);
     else if (code === 'KeyF') deployTankFlares(state.playerTank);

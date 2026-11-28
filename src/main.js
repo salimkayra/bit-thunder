@@ -9,6 +9,7 @@ import { maintainGroundSpawns } from './groundCombat.js';
 import { updatePlanes, updatePilots, updateProjectilesAndMissiles } from './physics.js';
 import { updateShips, updateSeaProjectiles } from './seaPhysics.js';
 import { updateTanks, updateGroundTargets, updateGroundProjectiles } from './groundPhysics.js';
+import { updateDrones } from './drones.js';
 import { updateCamera, renderWorld } from './renderer.js';
 import { updateSeaCamera, renderSeaWorld } from './seaRenderer.js';
 import { updateGroundCamera, renderGroundWorld } from './groundRenderer.js';
@@ -24,6 +25,7 @@ export function stepFrame(dt) {
     if (state.theater === 'SEA') {
       maintainSeaSpawns(dt);
       updateShips(dt);
+      updateDrones(dt);
       updatePlanes(dt);
       updatePilots(dt);
       updateProjectilesAndMissiles(dt);
@@ -33,6 +35,7 @@ export function stepFrame(dt) {
     } else if (state.theater === 'GROUND') {
       maintainGroundSpawns(dt);
       updateTanks(dt);
+      updateDrones(dt);
       updateGroundTargets(dt);
       updatePlanes(dt);
       updatePilots(dt);
