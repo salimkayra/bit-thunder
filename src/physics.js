@@ -10,17 +10,26 @@ import { fireCannon } from './weapons.js';
 import { spawnExplosion, applyDamage, destroyPlane } from './combat.js';
 import { applyShipDamage, spawnWaterPlume } from './seaCombat.js';
 import { applyTankDamage, applyGroundTargetDamage } from './groundCombat.js';
+import { applyHeliDamage } from './helicopters.js';
 import { updatePlaneAI } from './ai.js';
 
 function getActiveSurfaceY(x) {
   if (state.theater === 'SEA') return SEA_SURFACE_Y;
-  if (state.theater === 'GROUND') return getGroundTerrainY(x);
+  if (state.theater === 'GROUND' || state.theater === 'HELI') return getGroundTerrainY(x);
+  if (state.theater === 'COMBINED') {
+    if (state.selectedMode === 'combined_no_sea') return getGroundTerrainY(x);
+    return x >= 11800 ? SEA_SURFACE_Y : getGroundTerrainY(x);
+  }
   return getSurfaceY(x);
 }
 
 function isActiveWaterAt(x) {
   if (state.theater === 'SEA') return true;
-  if (state.theater === 'GROUND') return false;
+  if (state.theater === 'GROUND' || state.theater === 'HELI') return false;
+  if (state.theater === 'COMBINED') {
+    if (state.selectedMode === 'combined_no_sea') return false;
+    return x >= 11800;
+  }
   return isWaterAt(x);
 }
 
@@ -501,6 +510,16 @@ export function updateProjectilesAndMissiles(dt) {
         }
       }
     }
+    if (!hit && state.helicopters.length > 0) {
+      for (const h of state.helicopters) {
+        if (!h.alive || h.team === b.team) continue;
+        if (Math.hypot(h.x - b.x, h.y - b.y) < (b.isHyper ? 42 : 30)) {
+          applyHeliDamage(h, b.dmg, b.owner, b.x, b.y, b.isHyper ? 'HYPER GUN' : 'GUNS');
+          hit = true;
+          break;
+        }
+      }
+    }
     if (hit) state.bullets.splice(i, 1);
   }
 
@@ -899,6 +918,19 @@ export function updateProjectilesAndMissiles(dt) {
               }
             }
           }
+          detonated = true;
+          break;
+        }
+      }
+    }
+    if (!detonated && state.helicopters.length > 0) {
+      for (const h of state.helicopters) {
+        if (!h.alive || h.team === m.team) continue;
+        if (Math.hypot(h.x - m.x, h.y - m.y) < proxRadius + 8) {
+          const label = m.type === 'SAM' ? 'SAM' : (m.type === 'ATGM' ? 'ATGM' : (m.isHyper ? 'HYPER MSL' : 'STINGER IR'));
+          const dmg = m.dmg || (m.isHyper ? 260 : 105);
+          spawnExplosion(m.x, m.y, true);
+          applyHeliDamage(h, dmg, m.shooter, m.x, m.y, label);
           detonated = true;
           break;
         }

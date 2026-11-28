@@ -26,6 +26,13 @@ import {
   launchTankAttackDrone,
   fireDroneMissile
 } from './drones.js';
+import {
+  cycleHeliRadarMode,
+  swapHeliWeapon,
+  lockOrCycleHeliTarget,
+  fireHeliMissile,
+  deployHeliFlares
+} from './helicopters.js';
 import { setTheater, startActiveMenuBattle, startActiveMission } from './scenarios.js';
 
 export function toggleHelpModal(forceOpen = null) {
@@ -67,13 +74,17 @@ export function getNormalizedKeyCode(e) {
   return map[k] || '';
 }
 
+function isHeliModeActive() {
+  return Boolean(state.playerHeli && state.playerHeli.alive) || state.theater === 'HELI';
+}
+
 function isShipModeActive() {
-  return state.theater === 'SEA' && state.selectedMode !== 'sea_bomber';
+  return (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive);
 }
 
 function isTankModeActive() {
   if (state.selectedMode === 'ground_killstreak' && state.killstreak.activeStreak) return false;
-  return state.theater === 'GROUND' && !isGroundStrikeMode();
+  return (state.theater === 'GROUND' && !isGroundStrikeMode()) || (state.theater === 'COMBINED' && state.playerTank && state.playerTank.alive);
 }
 
 export function handleKeyDown(e) {
@@ -112,6 +123,14 @@ export function handleKeyDown(e) {
   } else if (state.selectedMode === 'ground_killstreak' && (code === 'KeyK' || code === 'Digit1' || code === 'Digit2' || code === 'Digit3')) {
     const tier = code === 'Digit1' ? 'bomber' : (code === 'Digit2' ? 'a10' : (code === 'Digit3' ? 'heli' : null));
     activateGroundKillstreak(tier);
+  } else if (isHeliModeActive()) {
+    if (code === 'KeyR') lockOrCycleHeliTarget(state.playerHeli);
+    else if (code === 'KeyV') cycleHeliRadarMode();
+    else if (code === 'KeyQ') swapHeliWeapon();
+    else if (code === 'KeyX') fireHeliMissile(state.playerHeli, null);
+    else if (code === 'KeyE') fireHeliMissile(state.playerHeli, 'ATGM');
+    else if (code === 'KeyZ') fireHeliMissile(state.playerHeli, 'IR');
+    else if (code === 'KeyF') deployHeliFlares(state.playerHeli);
   } else if (isShipModeActive()) {
     if (code === 'KeyU') launchOrToggleShipDrone(state.playerShip);
     else if (code === 'KeyI') cycleShipDroneOrder(state.playerShip);
