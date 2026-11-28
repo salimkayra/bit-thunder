@@ -117,16 +117,16 @@ export const SEAHAWK_PLANE_DEF = {
   isFireAndForget: true,
   hasHeavyCannon: true,
   art: [
-    '.OOO....................',
-    '..OBBO..................',
-    '..OBBBO......OOOOO......',
-    '...OBBBBO...OCGGCCO.....',
-    '.OOBBBBBBBBBBCCCCCBBBOO.',
-    'NNBBBBBBBBBBBBBBBBBBBBYO',
-    'NNDDDDDDLLLLLLLLLDDDDDDO',
-    '..OOOOOOLLLLLLLLOOOOOO..',
-    '......OOODDDDDDOOO......',
-    '.....OOOOOOOOOOOOOO.....'
+    '..OO.OO.................',
+    '...OBOOBO...............',
+    '...OBBOBBO...OOOOOO.....',
+    '....OBBBBBBOOGGGGGGO....',
+    '..OOBBBBBBBBBGCCCCGGBOO.',
+    'NNODDDDDDLLLLLLLLLLDDYYO',
+    'NNOBBBBBBBBBBBBBBBBBBBBO',
+    '...OOOOOOLLLLLLLLOOOO...',
+    '.......OODDDDDDOO.......',
+    '......OOOOOOOOOOOO......'
   ]
 };
 

@@ -3098,7 +3098,7 @@ const { createPlane, A10_WARTHOG_DEF, SEAPLANE_DEF, SEAHAWK_PLANE_DEF } = await 
 const { createShip } = await mod('src/seaEntities.js');
 const { createTank } = await mod('src/groundEntities.js');
 const { createHelicopter } = await mod('src/helicopters.js');
-const { drawPlaneModel, drawShipModel, drawTankModel, drawHeliModel, drawPreviewModel } = await mod('src/models.js');
+const { drawPlaneModel, drawShipModel, drawTankModel, drawHeliModel, drawDroneModel, drawPreviewModel } = await mod('src/models.js');
 
 initGame();
 const ctx = state.skyCtx;
@@ -3127,6 +3127,9 @@ const tank = createTank({ defId: 'abrams', team: 'blue', x: 3400 });
 const himars = createTank({ defId: 'himars', team: 'blue', x: 3600 });
 const heli = createHelicopter({ defId: 'apache', team: 'blue', x: 3800, y: 2600 });
 const ka52 = createHelicopter({ defId: 'ka52', team: 'red', x: 4000, y: 2600 });
+const mq9 = { id: 201, type: 'naval_reaper', team: 'blue', x: 4200, y: 2400, facing: 1, missileAmmo: 4 };
+const seahawkDrone = { id: 202, type: 'ship_drone', team: 'blue', x: 4400, y: 2500, facing: 1, missileAmmo: 4, rotorPhase: 0.6 };
+const fpvDrone = { id: 203, type: 'tank_kamikaze', team: 'blue', x: 4600, y: 2700, facing: 1, angle: 0.1 };
 
 const tiers = ['CLASSIC', 'HIGH', 'ULTRA'];
 const report = {};
@@ -3134,6 +3137,7 @@ for (const q of tiers) {
   setGraphicsQuality(q);
   report[q] = {
     plane: measure(() => drawPlaneModel(ctx, plane, { showGear: true, timeSec: 1.0 })),
+    seahawkPlane: measure(() => drawPlaneModel(ctx, seahawk, { showGear: true, timeSec: 1.0 })),
     specialPlanes: measure(() => {
       drawPlaneModel(ctx, a10, { timeSec: 1.0 });
       drawPlaneModel(ctx, seaplane, { timeSec: 1.0 });
@@ -3145,6 +3149,9 @@ for (const q of tiers) {
     himars: measure(() => drawTankModel(ctx, himars, { timeSec: 1.0 })),
     heli: measure(() => drawHeliModel(ctx, heli, { timeSec: 1.0 })),
     ka52: measure(() => drawHeliModel(ctx, ka52, { timeSec: 1.0 })),
+    mq9Reaper: measure(() => drawDroneModel(ctx, mq9, { timeSec: 1.0 })),
+    seahawkDrone: measure(() => drawDroneModel(ctx, seahawkDrone, { timeSec: 1.0 })),
+    fpvDrone: measure(() => drawDroneModel(ctx, fpvDrone, { timeSec: 1.0 })),
     preview: measure(() => drawPreviewModel(ctx, 88, 36, 'ground', himars.def)),
   };
 }
@@ -3152,19 +3159,22 @@ for (const q of tiers) {
 console.log(JSON.stringify(report));
 """
         )
-        # Tier 1 CLASSIC uses crisp pixel sprites (drawImage > 0, zero linear gradients)
-        for kind in ("plane", "ship", "sub", "tank", "himars", "heli", "preview"):
+        # Tier 1 CLASSIC uses crisp pixel sprites / crisp pixel drones (zero linear gradients)
+        for kind in ("plane", "seahawkPlane", "ship", "sub", "tank", "himars", "heli", "preview"):
             self.assertGreater(result["CLASSIC"][kind]["drawImages"], 0, msg=f"CLASSIC {kind} should use pixel sprite")
             self.assertEqual(result["CLASSIC"][kind]["linearGrads"], 0, msg=f"CLASSIC {kind} should not use shaded gradients")
+        for kind in ("mq9Reaper", "seahawkDrone", "fpvDrone"):
+            self.assertEqual(result["CLASSIC"][kind]["linearGrads"], 0, msg=f"CLASSIC {kind} should be crisp pixel art")
+            self.assertGreater(result["CLASSIC"][kind]["total"], 0)
 
-        # Tier 2 HIGH switches to smooth shaded multi-part vector models (linearGrads > 0, drawImages == 0)
-        for kind in ("plane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52", "preview"):
+        # Tier 2 HIGH switches to smooth shaded multi-part vector models (linearGrads > 0)
+        for kind in ("plane", "seahawkPlane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52", "mq9Reaper", "seahawkDrone", "fpvDrone", "preview"):
             self.assertGreater(result["HIGH"][kind]["linearGrads"], 0, msg=f"HIGH {kind} should use metallic shading")
             self.assertEqual(result["HIGH"][kind]["drawImages"], 0, msg=f"HIGH {kind} should render upgraded vector model")
             self.assertGreater(result["HIGH"][kind]["total"], result["CLASSIC"][kind]["total"], msg=f"HIGH {kind} more detailed than CLASSIC")
 
-        # Tier 3 ULTRA adds even richer geometry/optics/details over HIGH on every major vehicle class!
-        for kind in ("plane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52"):
+        # Tier 3 ULTRA adds even richer geometry/optics/details over HIGH on every vehicle & drone class!
+        for kind in ("plane", "seahawkPlane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52", "mq9Reaper", "seahawkDrone"):
             self.assertGreater(result["ULTRA"][kind]["total"], result["HIGH"][kind]["total"], msg=f"ULTRA {kind} should be more detailed than HIGH")
 
 

@@ -112,6 +112,197 @@ export function drawPlaneModel(ctx, p, opts = {}) {
   const isMig = id === 'mig21';
   const isTwinTail = id === 'tomcat' || id === 'hornet' || isStealth || isA10;
 
+  // Dedicated 5th-Gen Naval Stealth Fighter Model for F-35X SEA HAWK PLANE!
+  if (isStealth) {
+    // 1. Landing gear (when near carrier/runway)
+    if (showGear) {
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-10, 5); ctx.lineTo(-12, 14);
+      ctx.moveTo(15, 4); ctx.lineTo(16, 13);
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(-12, 14.5, 3.0, 0, Math.PI * 2);
+      ctx.arc(16, 13.5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Blue-Cyan Stealth Vectoring Afterburner (+ Mach Shock Diamonds on ULTRA!)
+    if (!opts.isPreview && p.throttle > 85 && !p.abandoned) {
+      const wep = p.throttle > 100;
+      const flLen = (wep ? 30 : 14) + Math.sin(timeSec * 58 + (p.id || 0)) * 4;
+      const nozX = -34;
+      const plumeGrad = makeLinearGrad(ctx, nozX, 0, nozX - flLen, 0, [
+        [0, '#ffffff'],
+        [0.25, '#a5f3fc'],
+        [0.62, wep ? 'rgba(56, 189, 248, 0.9)' : 'rgba(99, 102, 241, 0.72)'],
+        [1, 'rgba(34, 211, 238, 0)']
+      ], 'rgba(56, 189, 248, 0.85)');
+      ctx.fillStyle = plumeGrad;
+      ctx.beginPath();
+      ctx.moveTo(nozX, -3.8);
+      ctx.lineTo(nozX - flLen, 0);
+      ctx.lineTo(nozX, 3.8);
+      ctx.closePath();
+      ctx.fill();
+      if (isUltra && wep) {
+        ctx.fillStyle = '#e0f2fe';
+        for (let d = 0; d < 3; d++) {
+          const dx = nozX - 5 - d * (flLen * 0.24);
+          const dr = Math.max(1.2, 3.0 - d * 0.7);
+          ctx.beginPath();
+          ctx.moveTo(dx + dr, 0); ctx.lineTo(dx, -dr * 0.65);
+          ctx.lineTo(dx - dr * 1.4, 0); ctx.lineTo(dx, dr * 0.65);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    // 3. Far-side Canted Stealth V-Tail Fin
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-28, -2);
+    ctx.lineTo(-35, -14);
+    ctx.lineTo(-26, -15);
+    ctx.lineTo(-17, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 4. Angular Faceted RAM Stealth Fuselage (Chiseled Chine + Sawtooth Edges!)
+    const ramGrad = makeLinearGrad(ctx, 0, -9, 0, 8, [
+      [0, '#64748b'],
+      [0.32, '#334155'],
+      [0.65, '#1e293b'],
+      [1, '#090f1a']
+    ], '#334155');
+    ctx.fillStyle = ramGrad;
+    ctx.strokeStyle = p.stealthActive ? '#22d3ee' : '#0f172a';
+    ctx.lineWidth = p.stealthActive ? (isUltra ? 1.5 : 1.2) : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-33, -3.5);
+    ctx.lineTo(-18, -5.5);
+    ctx.lineTo(6, -6.5);
+    ctx.lineTo(22, -4.5);
+    ctx.lineTo(39, 0.5);   // Razor-sharp stealth radome nose!
+    ctx.lineTo(22, 5.2);
+    ctx.lineTo(4, 6.2);    // Internal stealth weapons bay belly!
+    ctx.lineTo(-20, 5.2);
+    ctx.lineTo(-33, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Serrated Sawtooth Stealth Thrust-Vectoring Exhaust Nozzle
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.moveTo(-33, -3.6);
+    ctx.lineTo(-37, -2.6);
+    ctx.lineTo(-35, 0);
+    ctx.lineTo(-37, 2.6);
+    ctx.lineTo(-33, 3.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.stroke();
+
+    // Near-side Canted Stealth Tailfin + Naval Sea Hawk Cyan/Gold Stripe
+    const finGrad = makeLinearGrad(ctx, -30, -16, -20, -2, [[0, '#94a3b8'], [0.5, '#334155'], [1, '#0f172a']], '#334155');
+    ctx.fillStyle = finGrad;
+    ctx.beginPath();
+    ctx.moveTo(-25, -2.5);
+    ctx.lineTo(-32, -16);
+    ctx.lineTo(-22, -16);
+    ctx.lineTo(-13, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(-28, -12.5, 7, 2.2);
+
+    // Diverterless Supersonic Inlet (DSI) Stealth Side Intake + 25mm Cannon Fairing
+    ctx.fillStyle = '#090f1a';
+    ctx.beginPath();
+    ctx.moveTo(6, -1);
+    ctx.lineTo(14, -2);
+    ctx.lineTo(11, 3.8);
+    ctx.lineTo(4, 3.2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Diamond Trapezoidal Stealth Wing with Sawtooth Trailing Edge
+    const wingGrad = makeLinearGrad(ctx, -12, 0, 12, 10, [[0, '#64748b'], [0.45, '#334155'], [1, '#0f172a']], '#1e293b');
+    ctx.fillStyle = wingGrad;
+    ctx.beginPath();
+    ctx.moveTo(-16, 1.5);
+    ctx.lineTo(12, 1);
+    ctx.lineTo(2, 10.5);
+    ctx.lineTo(-14, 10.5);
+    ctx.lineTo(-20, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = p.stealthActive && isUltra ? 'rgba(34, 211, 238, 0.78)' : '#0f172a';
+    ctx.stroke();
+
+    // Gold-Tinted Radar-Absorbing Stealth Bubble Canopy + Specular Sun Glint
+    const canGrad = makeLinearGrad(ctx, 8, -10, 26, -1, [
+      [0, '#fef9c3'],
+      [0.32, '#facc15'],
+      [0.72, '#b45309'],
+      [1, '#1e293b']
+    ], '#eab308');
+    ctx.fillStyle = canGrad;
+    drawEllipsePath(ctx, 16, -4.6, 8.8, 3.8);
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    drawEllipsePath(ctx, 18, -6.0, 3.8, 1.1);
+    ctx.fill();
+
+    if (isUltra) {
+      // Faceted stealth RAM sawtooth panel seams, upper chine sheen, EOTS chin targeting prism & strobe
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(-24, -4.2); ctx.lineTo(24, -2.5);
+      ctx.moveTo(0, -5.5); ctx.lineTo(-3, 0); ctx.lineTo(0, 5.5);
+      ctx.moveTo(14, -4.2); ctx.lineTo(11, 0); ctx.lineTo(14, 4.5);
+      ctx.stroke();
+
+      // Chin Electro-Optical Targeting System (EOTS) sapphire prism
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(23, 4.5); ctx.lineTo(28, 3.8); ctx.lineTo(25, 6.8);
+      ctx.closePath();
+      ctx.fill();
+
+      // Stealth mode holographic radar-cloak shimmer & nav beacon
+      if (p.stealthActive) {
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-34, -3.5); ctx.lineTo(39, 0.5); ctx.lineTo(-34, 3.5);
+        ctx.stroke();
+      }
+      if (!opts.isPreview && Math.sin(timeSec * 8 + (p.id || 0)) > 0.65) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.arc(-27, -16, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
+
   // 1. Realistic Landing Gear Oleo Struts & Rubber Tires (when deployed)
   if (showGear) {
     ctx.strokeStyle = '#94a3b8';
@@ -1271,7 +1462,451 @@ export function drawHeliModel(ctx, h, opts = {}) {
 }
 
 // =========================================================================
-// 5. MENU PREVIEW CARD RENDERER (Live-Upgrades Preview Cards with GFX Tier!)
+// 5. TACTICAL DRONE MODELS (MQ-9 Reaper, MH-60R Seahawk Drone, FPV Striker)
+//    Scales cleanly across Tier 1 (CLASSIC) -> Tier 2 (HIGH) -> Tier 3 (ULTRA)!
+// =========================================================================
+export function drawDroneModel(ctx, d, opts = {}) {
+  const tier = getTier(opts.tier);
+  const isUltra = tier >= 3;
+  const timeSec = opts.timeSec !== undefined ? opts.timeSec : (state.match.timeSec || 0);
+  const isBlue = d.team === 'blue';
+
+  ctx.save();
+  if (!opts.isPreview) {
+    ctx.translate(Math.round(d.x), Math.round(d.y));
+    if (d.type === 'tank_kamikaze' && d.angle !== undefined) {
+      ctx.rotate(d.angle);
+    } else {
+      ctx.scale(d.facing || 1, 1);
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // A. MQ-9 REAPER UAV (Ground >20km Spotter & Independence X Naval Reaper!)
+  // -----------------------------------------------------------------------
+  if (d.type === 'mq9_reaper' || d.type === 'naval_reaper') {
+    const propH = 5 + Math.abs(Math.sin(timeSec * 44 + (d.id || 0))) * 6;
+
+    if (tier === 1) {
+      // Upgraded Crisp Pixel MQ-9 Reaper: Bulbous SATCOM nose, slender fuselage, V-tail, pusher prop, FLIR ball!
+      // Rear pusher propeller blur
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+      ctx.fillRect(-25, -Math.round(propH * 0.7), 2, Math.round(propH * 1.4));
+      // Upward-canted V-tail + ventral tailfin
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-22, -10, 6, 8);
+      ctx.fillRect(-20, 2, 4, 4);
+      // Slender grey fuselage + bulbous SATCOM forehead nose
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-22, -2, 36, 4);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(10, -5, 11, 6);
+      ctx.fillRect(18, -3, 5, 4);
+      // High-aspect glider wing
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-6, -1, 14, 3);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-8, -3, 12, 2);
+      // Chin MTS-B FLIR targeting turret ball
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(11, 2, 5, 4);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(14, 3, 2, 2);
+      if (d.type === 'naval_reaper' && d.missileAmmo > 0) {
+        ctx.fillStyle = '#f97316';
+        for (let m = 0; m < Math.min(4, d.missileAmmo); m++) {
+          ctx.fillRect(-6 + m * 4, 3, 3, 2);
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    // TIER 2 (HIGH) & TIER 3 (ULTRA): Photorealistic Contoured MQ-9 Reaper UAV!
+    // 1. Rear Pusher Turboprop Disc & Spinner
+    ctx.strokeStyle = isUltra ? 'rgba(241, 245, 249, 0.88)' : 'rgba(226, 232, 240, 0.82)';
+    ctx.lineWidth = isUltra ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-27, -propH);
+    ctx.lineTo(-27, propH);
+    ctx.stroke();
+    if (isUltra) {
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
+      drawEllipsePath(ctx, -27, 0, 2.2, propH + 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(-25, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Iconic Upward-Canted V-Tail Stabilizer + Ventral Rudder Fin
+    const tailGrad = makeLinearGrad(ctx, -24, -14, -14, 4, [[0, '#f1f5f9'], [0.55, '#94a3b8'], [1, '#475569']], '#94a3b8');
+    ctx.fillStyle = tailGrad;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-23, -1.5);
+    ctx.lineTo(-28, -13);
+    ctx.lineTo(-21, -13);
+    ctx.lineTo(-14, -1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Ventral tailfin beneath pusher engine
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath();
+    ctx.moveTo(-22, 2);
+    ctx.lineTo(-25, 7);
+    ctx.lineTo(-18, 7);
+    ctx.lineTo(-15, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. Sleek Tapered Fuselage + Iconic Bulbous SATCOM Nose Hump!
+    const bodyGrad = makeLinearGrad(ctx, 0, -7, 0, 5, [
+      [0, '#f8fafc'],
+      [0.42, '#cbd5e1'],
+      [0.85, '#64748b'],
+      [1, '#1e293b']
+    ], '#cbd5e1');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.moveTo(-25, -1.8);
+    ctx.lineTo(-6, -2.6);
+    ctx.lineTo(8, -3.2);
+    ctx.quadraticCurveTo(15, -7.8, 22, -4.8); // Bulbous SATCOM forehead!
+    ctx.quadraticCurveTo(28, -1.5, 26, 2.2);
+    ctx.lineTo(14, 3.0);
+    ctx.lineTo(-8, 2.6);
+    ctx.lineTo(-25, 1.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Dorsal Turboprop Air Intake Scoop
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.moveTo(-13, -2.5);
+    ctx.lineTo(-7, -5.2);
+    ctx.lineTo(-4, -2.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // 4. Long High-Aspect Glider Wing + Underwing Hellfire Pylons (on Naval Reaper)
+    const wingGrad = makeLinearGrad(ctx, -10, 0, 10, 8, [[0, '#f8fafc'], [0.5, '#cbd5e1'], [1, '#64748b']], '#cbd5e1');
+    ctx.fillStyle = wingGrad;
+    ctx.beginPath();
+    ctx.moveTo(-9, 0.5);
+    ctx.lineTo(6, 0.5);
+    ctx.lineTo(-1, 8.5);
+    ctx.lineTo(-12, 8.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (d.type === 'naval_reaper' && d.missileAmmo > 0) {
+      for (let m = 0; m < Math.min(4, d.missileAmmo); m++) {
+        const mx = -7 + m * 3.8;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(mx, 4.2, 7.5, 2.0);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(mx + 5.5, 4.2, 2.2, 2.0);
+      }
+    }
+
+    // 5. Spherical AN/DAS-1 MTS-B Electro-Optical / FLIR Targeting Ball under Chin!
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(15, 4.5, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.arc(16.6, 4.3, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isUltra) {
+      // ULTRA: SATCOM specular sheen, wingtip identification stripe, rear exhaust glow & pulsing strobe!
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      drawEllipsePath(ctx, 16, -4.4, 4.5, 1.2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.4)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(4, -2.5); ctx.lineTo(4, 2.5);
+      ctx.moveTo(-12, -2.2); ctx.lineTo(-12, 2.2);
+      ctx.stroke();
+      ctx.fillStyle = isBlue ? '#38bdf8' : '#fb7185';
+      ctx.fillRect(-24, -10.5, 4.5, 1.8);
+      if (!opts.isPreview && Math.sin(timeSec * 7 + (d.id || 0)) > 0.55) {
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.arc(-24.5, -13, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // B. MH-60R SEAHAWK NAVAL HELICOPTER DRONE (Scout / Attack / Defend / Pilot!)
+  // -----------------------------------------------------------------------
+  if (d.type === 'ship_drone') {
+    const phase = d.rotorPhase !== undefined ? d.rotorPhase : (timeSec * 36);
+    const bodyBase = isBlue ? '#475569' : '#7f1d1d';
+    const bodyLight = isBlue ? '#94a3b8' : '#fda4af';
+    const bodyDark = isBlue ? '#1e293b' : '#4c0519';
+    const accentCol = isBlue ? '#38bdf8' : '#fb7185';
+
+    if (tier === 1) {
+      // Upgraded Crisp Pixel MH-60R Seahawk: Sikorsky hull, canted tail pylon, belly radome, 4-blade rotor!
+      const mainSpan = Math.round(18 + Math.abs(Math.cos(phase)) * 18);
+      const tailSpan = Math.round(4 + Math.abs(Math.sin(phase * 1.7)) * 4);
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
+      ctx.fillRect(-mainSpan, -13, mainSpan * 2, 2);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-1, -12, 3, 5);
+      // Tapered tail boom & canted Sikorsky tail pylon + tail rotor
+      ctx.fillStyle = bodyDark;
+      ctx.fillRect(-24, -4, 16, 4);
+      ctx.fillRect(-27, -11, 5, 8);
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+      ctx.fillRect(-26, -7 - tailSpan, 2, tailSpan * 2);
+      // Naval grey Seahawk cabin + twin turbine roof + blue/red stripe
+      ctx.fillStyle = bodyBase;
+      ctx.fillRect(-10, -7, 24, 11);
+      ctx.fillStyle = bodyLight;
+      ctx.fillRect(-7, -9, 14, 3);
+      ctx.fillStyle = accentCol;
+      ctx.fillRect(-10, 0, 22, 2);
+      // Angled cockpit glass + APS-153 belly radar dome + FLIR nose ball
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(7, -6, 8, 5);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(0, 4, 8, 3); // Circular APS-153 belly radome
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(13, 1, 4, 3); // Nose FLIR
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-6, 5, 4, 3);
+      ctx.fillRect(6, 5, 4, 3);
+      if (d.missileAmmo > 0) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(-3, 2, 10, 3);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(6, 2, 3, 3);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // TIER 2 (HIGH) & TIER 3 (ULTRA): Photorealistic Sikorsky MH-60R SEAHAWK!
+    const hullGrad = makeLinearGrad(ctx, 0, -10, 0, 8, [
+      [0, bodyLight],
+      [0.42, bodyBase],
+      [0.85, bodyDark],
+      [1, '#090f1a']
+    ], bodyBase);
+
+    // 1. Wheeled Naval Landing Gear (Twin forward main wheels + aft tailwheel!)
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(4, 5); ctx.lineTo(7, 10);
+    ctx.moveTo(-23, 0); ctx.lineTo(-24, 5);
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(7, 10.5, 2.5, 0, Math.PI * 2);
+    ctx.arc(-24, 5.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Tapered Tail Boom, Canted Sikorsky Tail Pylon, Stabilator & 4-Blade Tail Rotor
+    ctx.fillStyle = hullGrad;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-27, -2);
+    ctx.lineTo(-32, -13);
+    ctx.lineTo(-25, -13);
+    ctx.lineTo(-21, -4);
+    ctx.lineTo(-9, -6);
+    ctx.lineTo(-9, 3);
+    ctx.lineTo(-25, 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Spinning Tail Rotor Disc
+    const trX = -28.5;
+    const trY = -9.5;
+    ctx.fillStyle = isUltra ? 'rgba(226, 232, 240, 0.28)' : 'rgba(226, 232, 240, 0.45)';
+    ctx.beginPath();
+    ctx.arc(trX, trY, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    const ta = phase * 1.9;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(trX + Math.cos(ta) * 5.6, trY + Math.sin(ta) * 5.6);
+    ctx.lineTo(trX - Math.cos(ta) * 5.6, trY - Math.sin(ta) * 5.6);
+    ctx.stroke();
+
+    // 3. Sculpted MH-60R Seahawk Main Fuselage + Twin T700 Turbine Doghouse
+    ctx.fillStyle = hullGrad;
+    ctx.beginPath();
+    ctx.moveTo(-12, -5);
+    ctx.lineTo(-7, -9.5);
+    ctx.lineTo(8, -9.5);
+    ctx.lineTo(15, -5.5);
+    ctx.lineTo(23, -0.5);
+    ctx.lineTo(22, 4.5);
+    ctx.lineTo(12, 6.5);
+    ctx.lineTo(-11, 5.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Navy Squadron Stripe & Sliding Cabin Door Window
+    ctx.fillStyle = accentCol;
+    ctx.fillRect(-10, 1, 20, 2.0);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-5, -4.2, 6, 3.6);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.fillRect(-4, -3.6, 4, 2.4);
+
+    // 4. Sloped Dual-Pane Seahawk Cockpit Glass + Specular Sun Highlight
+    const canGrad = makeLinearGrad(ctx, 7, -8, 20, 1, [
+      [0, '#e0f2fe'],
+      [0.35, '#38bdf8'],
+      [0.85, '#0c4a6e'],
+      [1, '#020617']
+    ], '#38bdf8');
+    ctx.fillStyle = canGrad;
+    ctx.beginPath();
+    ctx.moveTo(7, -1);
+    ctx.lineTo(9, -7.2);
+    ctx.lineTo(16, -5.2);
+    ctx.lineTo(20, -0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.fillRect(10.5, -5.8, 4.2, 1.4);
+
+    // 5. Distinctive APS-153 Circular Belly Surface-Search Radome + Nose FLIR Ball!
+    ctx.fillStyle = '#cbd5e1';
+    drawEllipsePath(ctx, 2, 6.6, 5.8, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(21.5, 3.6, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath();
+    ctx.arc(22.6, 3.4, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Side Pylon + Live Hellfire Missiles / Torpedo Rack
+    if (d.missileAmmo > 0) {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-3, 1.5, 6, 3.5);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-4, 4.2, 12, 2.4);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(6, 4.2, 3, 2.4);
+    }
+
+    // 6. Rotor Mast & Wide Shimmering 4-Blade Main Rotor Disc
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-1.5, -15, 3.2, 6);
+    const span = isUltra ? 34 : 30;
+    const discGrad = makeRadialGrad(ctx, 0, -14.5, 2, 0, -14.5, span, [
+      [0, 'rgba(241, 245, 249, 0.62)'],
+      [0.65, 'rgba(203, 213, 225, 0.28)'],
+      [1, 'rgba(248, 250, 252, 0.05)']
+    ], 'rgba(226, 232, 240, 0.4)');
+    ctx.fillStyle = discGrad;
+    drawEllipsePath(ctx, 0, -14.5, span, isUltra ? 2.8 : 2.0);
+    ctx.fill();
+    const bladeLen = span * (0.45 + 0.55 * Math.abs(Math.cos(phase)));
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+    ctx.fillRect(-bladeLen, -15.5, bladeLen * 2, 2.0);
+
+    if (isUltra) {
+      // ULTRA: Turbine exhaust sheen, cabin rivet seam, dipped sonar glint & pulsing tail strobe!
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillRect(-6, -8.8, 13, 1.5);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-9, -7.8, 3.5, 2.5); // T700 turbine exhaust port
+      if (!opts.isPreview && Math.sin(timeSec * 8 + (d.id || 0)) > 0.5) {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(-28.5, -13.5, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // C. FPV KAMIKAZE ATTACK DRONE (Tank Single-Use Loitering Munition!)
+  // -----------------------------------------------------------------------
+  if (tier === 1) {
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-10, -2, 20, 4);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-4, 1, 10, 5);
+    ctx.fillStyle = '#fde047';
+    const spin = Math.sin(timeSec * 40) > 0 ? 10 : 5;
+    ctx.fillRect(-10 - spin / 2, -5, spin, 2);
+    ctx.fillRect(10 - spin / 2, -5, spin, 2);
+    ctx.restore();
+    return;
+  }
+
+  // HIGH / ULTRA: Detailed Carbon-Frame FPV Quadrotor with RPG Warhead & Spinning Rotor Discs!
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.2;
+  ctx.fillRect(-12, -2, 24, 3.5);
+  ctx.strokeRect(-12, -2, 24, 3.5);
+  // Shaped-charge warhead slung underneath
+  ctx.fillStyle = makeLinearGrad(ctx, -6, 1, 10, 6, [[0, '#ef4444'], [0.6, '#b91c1c'], [1, '#450a0a']], '#ef4444');
+  ctx.beginPath();
+  ctx.moveTo(-6, 2); ctx.lineTo(8, 2); ctx.lineTo(13, 4.5); ctx.lineTo(8, 7); ctx.lineTo(-6, 7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Front FPV camera lens
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(10, -1, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  // Spinning quadrotor discs
+  const propSpan = isUltra ? 9 : 7;
+  for (const px of [-11, 11]) {
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+    drawEllipsePath(ctx, px, -4.5, propSpan, 1.8);
+    ctx.fill();
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(px - propSpan * 0.7, -5.2, propSpan * 1.4, 1.4);
+  }
+  ctx.restore();
+}
+
+// =========================================================================
+// 6. MENU PREVIEW CARD RENDERER (Live-Upgrades Preview Cards with GFX Tier!)
 // =========================================================================
 export function drawPreviewModel(ctx, width, height, category, def) {
   ctx.clearRect(0, 0, width, height);

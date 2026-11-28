@@ -10,6 +10,7 @@ import { SHELL_GRAVITY, fireShipCannon } from './seaEntities.js';
 import { spawnExplosion, applyDamage } from './combat.js';
 import { applyShipDamage } from './seaCombat.js';
 import { applyTankDamage, applyGroundTargetDamage } from './groundCombat.js';
+import { drawDroneModel } from './models.js';
 
 export const SHIP_DRONE_MODES = ['SCOUT', 'ATTACK', 'DEFEND', 'PILOT'];
 export const NAVAL_REAPER_MODES = ['ATTACK', 'DEFEND', 'ARTILLERY CALL'];
@@ -811,69 +812,8 @@ export function renderDrones(skyCtx) {
       skyCtx.fillText(`MQ-9 LOCK ${distKm}km [SPACE FIRE]`, Math.round(d.spotTarget.x), Math.round(d.spotTarget.y - 44));
     }
 
-    skyCtx.save();
-    skyCtx.translate(dx, dy);
-    skyCtx.scale(d.facing || 1, 1);
-
-    if (d.type === 'mq9_reaper' || d.type === 'naval_reaper') {
-      // Sleek white/gray MQ-9 Reaper UAV silhouette (+ underwing missile pips on Naval Reaper!)
-      skyCtx.fillStyle = '#cbd5e1';
-      skyCtx.fillRect(-16, -3, 32, 5);
-      skyCtx.fillStyle = '#e2e8f0';
-      skyCtx.fillRect(-4, -8, 12, 14);
-      skyCtx.fillStyle = '#38bdf8';
-      skyCtx.fillRect(10, -2, 6, 3); // Sensor dome
-      skyCtx.fillStyle = '#4ade80';
-      skyCtx.fillRect(7, 2, 4, 3); // Targeting pod
-      if (d.type === 'naval_reaper' && d.missileAmmo > 0) {
-        skyCtx.fillStyle = '#f97316';
-        for (let m = 0; m < Math.min(4, d.missileAmmo); m++) {
-          skyCtx.fillRect(-6 + m * 4, 4, 3, 2);
-        }
-      }
-    } else if (d.type === 'ship_drone') {
-      // MH-60R SEAHAWK Naval Helicopter Drone with animated main + tail rotors & dipping sonar!
-      const mainSpan = Math.round(16 + Math.abs(Math.cos(d.rotorPhase || 0)) * 16);
-      const tailSpan = Math.round(4 + Math.abs(Math.sin((d.rotorPhase || 0) * 1.7)) * 4);
-      // Spinning main rotor blur
-      skyCtx.fillStyle = 'rgba(226, 232, 240, 0.9)';
-      skyCtx.fillRect(-mainSpan, -11, mainSpan * 2, 2);
-      skyCtx.fillStyle = '#94a3b8';
-      skyCtx.fillRect(-1, -10, 3, 4); // Rotor mast
-      // Tail boom & spinning tail rotor
-      skyCtx.fillStyle = d.team === 'blue' ? '#1e3a8a' : '#881337';
-      skyCtx.fillRect(-20, -3, 14, 3);
-      skyCtx.fillRect(-22, -8, 4, 6);
-      skyCtx.fillStyle = 'rgba(226, 232, 240, 0.9)';
-      skyCtx.fillRect(-22, -5 - tailSpan, 2, tailSpan * 2);
-      // Seahawk main fuselage & cockpit glass
-      skyCtx.fillStyle = d.team === 'blue' ? '#38bdf8' : '#fb7185';
-      skyCtx.fillRect(-8, -6, 22, 10);
-      skyCtx.fillStyle = '#fde047';
-      skyCtx.fillRect(6, -5, 7, 5); // Cockpit canopy
-      // Under-nose FLIR/dipping sonar dome & side-mounted missiles
-      skyCtx.fillStyle = '#22d3ee';
-      skyCtx.fillRect(10, 3, 4, 3);
-      skyCtx.fillStyle = '#0f172a';
-      skyCtx.fillRect(-6, 5, 16, 2); // Landing gear skids
-      if (d.missileAmmo > 0) {
-        skyCtx.fillStyle = '#f8fafc';
-        skyCtx.fillRect(-2, 2, 10, 3);
-        skyCtx.fillStyle = '#f97316';
-        skyCtx.fillRect(7, 2, 3, 3);
-      }
-    } else {
-      // Agile FPV Kamikaze Attack Drone with spinning props & red warhead!
-      skyCtx.fillStyle = '#334155';
-      skyCtx.fillRect(-10, -2, 20, 4);
-      skyCtx.fillStyle = '#ef4444';
-      skyCtx.fillRect(-4, 1, 10, 5); // Explosive warhead payload
-      skyCtx.fillStyle = '#fde047';
-      const spin = Math.sin(state.match.timeSec * 40) > 0 ? 10 : 5;
-      skyCtx.fillRect(-10 - spin / 2, -5, spin, 2);
-      skyCtx.fillRect(10 - spin / 2, -5, spin, 2);
-    }
-    skyCtx.restore();
+    // Render MQ-9 Reaper, MH-60R Seahawk Drone, or FPV Attack Drone (3-Tier Graphics Realism!)
+    drawDroneModel(skyCtx, d, { timeSec: state.match.timeSec });
 
     skyCtx.font = 'bold 9px "JetBrains Mono", monospace';
     skyCtx.textAlign = 'center';
