@@ -7,12 +7,22 @@ import { createGroundTarget } from './groundEntities.js';
 import { setupAcademyStep } from './combat.js';
 import { startSeaMenuBattle, startSeaMission } from './seaCombat.js';
 import { startGroundMenuBattle, startGroundMission, spawnDefendAirWave } from './groundCombat.js';
+import { startHeliMenuBattle, startHeliMission } from './helicopters.js';
+import { startCombinedMenuBattle, startCombinedMission } from './combined.js';
 import { renderModeGrid, renderPlaneCards, updateMenuTextForTheater, syncHUDLabelsForMode } from './hud.js';
 
 export function setTheater(nextTheater) {
-  const normalized = nextTheater === 'SEA' ? 'SEA' : (nextTheater === 'GROUND' ? 'GROUND' : 'AIR');
+  const valid = ['AIR', 'SEA', 'GROUND', 'HELI', 'COMBINED'];
+  const normalized = valid.includes(nextTheater) ? nextTheater : 'AIR';
   state.theater = normalized;
-  state.selectedMode = normalized === 'SEA' ? 'sea_bomber' : (normalized === 'GROUND' ? 'ground_convoy' : 'dogfight');
+  const defaults = {
+    AIR: 'dogfight',
+    SEA: 'sea_bomber',
+    GROUND: 'ground_convoy',
+    HELI: 'heli_dogfight',
+    COMBINED: 'combined_8v8'
+  };
+  state.selectedMode = defaults[normalized];
   renderModeGrid();
   renderPlaneCards();
   updateMenuTextForTheater();
@@ -24,6 +34,10 @@ export function startActiveMenuBattle() {
     startSeaMenuBattle();
   } else if (state.theater === 'GROUND') {
     startGroundMenuBattle();
+  } else if (state.theater === 'HELI') {
+    startHeliMenuBattle();
+  } else if (state.theater === 'COMBINED') {
+    startCombinedMenuBattle();
   } else {
     startMenuBackgroundBattle();
   }
@@ -35,6 +49,10 @@ export function startActiveMission() {
     startSeaMission();
   } else if (state.theater === 'GROUND') {
     startGroundMission();
+  } else if (state.theater === 'HELI') {
+    startHeliMission();
+  } else if (state.theater === 'COMBINED') {
+    startCombinedMission();
   } else {
     startMission();
   }

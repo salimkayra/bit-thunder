@@ -2,14 +2,16 @@
 import { AIRCRAFT_DEFS, BASE_Y, BASES, PX_TO_M, RADAR_RANGES, hasLineOfSight, wrapAngle } from './constants.js';
 import { SHIP_DEFS, SUBMARINE_DEFS, BOMBER_DEFS, SEA_SURFACE_Y } from './seaConstants.js';
 import { TANK_DEFS, AA_VEHICLE_DEFS, ARTILLERY_DEFS, getGroundTerrainY } from './groundConstants.js';
+import { HELI_DEFS } from './heliConstants.js';
 import { audio } from './audio.js';
-import { SPRITE_CACHE, SHIP_SPRITE_CACHE, TANK_SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
+import { SPRITE_CACHE, SHIP_SPRITE_CACHE, TANK_SPRITE_CACHE, HELI_SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
 import { state } from './state.js';
-import { getRadarMode } from './entities.js';
+import { getRadarMode, A10_WARTHOG_DEF } from './entities.js';
 import { evaluateRadarDetection, getRadarConeHalfRad } from './avionics.js';
 import { renderShipRadarAndRWR, updateShipHUD } from './seaRenderer.js';
 import { isGroundStrikeMode } from './groundCombat.js';
 import { renderTankRadarAndRWR, updateTankHUD } from './groundRenderer.js';
+import { renderHeliRadarAndRWR, updateHeliHUD } from './helicopters.js';
 
 export const AIR_MODES = [
   { id: 'dogfight', title: '4v4 SQUADRON', color: 'text-amber-300', desc: 'Blue Barn vs Red Barn ticket battle with AI wingmen.' },
@@ -43,10 +45,41 @@ export const GROUND_MODES = [
   { id: 'ground_academy', title: 'TANK ACADEMY', color: 'text-sky-300', desc: '4-step tank tutorial: Predictive Radar Aim, Explosive Shells, ATGMs & Flares!' }
 ];
 
+export const HELI_MODES = [
+  { id: 'heli_dogfight', title: '4v4 HELI SQUADRON', color: 'text-amber-300', desc: 'Blue Gunships vs Red Gunships hover combat — first to 12 kills!' },
+  { id: 'heli_duel', title: '1v1 HELI DUEL', color: 'text-rose-300', desc: 'Close-range attack helicopter duel vs a Red Ace gunship (first to 3).' },
+  { id: 'heli_ffa', title: 'HELI FREE-FOR-ALL', color: 'text-purple-300', desc: '8-helicopter every-gunship-for-itself mayhem with infinite lives!' },
+  { id: 'heli_overpowered', title: '⚡ HELI OVERPOWERED', color: 'text-yellow-300', desc: 'ONLY YOU are OP: 5x chain gun, 4x Hellfire/Stinger swarm, 6x armor & ∞ lives!' },
+  { id: 'heli_strike', title: '🎯 HELI GROUND STRIKE', color: 'text-emerald-300', desc: 'Hunt enemy tanks, SAM sites & AAA nests across rough hills with Hellfires!' },
+  { id: 'heli_academy', title: 'HELI TUTORIAL', color: 'text-sky-300', desc: '4-step helicopter academy: Hover Flight, Hellfire ATGM, Stinger IR & Flares!' }
+];
+
+export const COMBINED_MODES = [
+  { id: 'combined_8v8', title: '🌐 8v8 ALL-OUT WAR', color: 'text-amber-300', desc: '8v8 mashup across Air, Helicopter, Ground & Sea simultaneously — first to 25 kills!' },
+  { id: 'combined_4v4', title: '⚖ 4v4 1-PER-CLASS', color: 'text-cyan-300', desc: 'Strictly 1 Plane + 1 Helicopter + 1 Ground + 1 Ship per team (4v4 balanced squad)!' },
+  { id: 'combined_ffa', title: '💥 COMBINED FFA', color: 'text-purple-300', desc: 'Massive free-for-all mashup! Pick ANY plane, heli, tank, or ship — infinite lives!' },
+  { id: 'combined_no_sea', title: '🏔 AIR + HELI + GROUND', color: 'text-lime-300', desc: 'Tri-domain land & sky mashup (Planes, Helicopters, Tanks, AA & Artillery — no sea)!' },
+  { id: 'combined_academy', title: 'COMBINED TUTORIAL', color: 'text-sky-300', desc: '4-step multi-domain tutorial covering Air, Heli, Armor & Naval cross-domain combat!' }
+];
+
+export const ALL_GAME_MODES = [
+  ...AIR_MODES.map((m) => ({ ...m, theater: 'AIR' })),
+  ...SEA_MODES.map((m) => ({ ...m, theater: 'SEA' })),
+  ...GROUND_MODES.map((m) => ({ ...m, theater: 'GROUND' })),
+  ...HELI_MODES.map((m) => ({ ...m, theater: 'HELI' })),
+  ...COMBINED_MODES.map((m) => ({ ...m, theater: 'COMBINED' }))
+];
+
 export function renderModeGrid() {
   const grid = document.getElementById('mode-grid');
   if (!grid) return;
-  const modes = state.theater === 'SEA' ? SEA_MODES : (state.theater === 'GROUND' ? GROUND_MODES : AIR_MODES);
+  const modes = state.theater === 'SEA'
+    ? SEA_MODES
+    : (state.theater === 'GROUND'
+      ? GROUND_MODES
+      : (state.theater === 'HELI'
+        ? HELI_MODES
+        : (state.theater === 'COMBINED' ? COMBINED_MODES : AIR_MODES)));
   if (!modes.some((m) => m.id === state.selectedMode)) {
     state.selectedMode = modes[0].id;
   }
@@ -91,7 +124,17 @@ export function updateMenuTextForTheater() {
     }
   }
 
-  if (state.theater === 'GROUND') {
+  if (state.theater === 'HELI') {
+    if (theaterNote) theaterNote.textContent = 'HELICOPTER GUNSHIPS • HOVER COMBAT, HELLFIRE ATGMs, STINGER IR & GROUND STRIKE';
+    if (bgNote) bgNote.textContent = 'Live AI Gunship Squadron Hovering Over Rough Ridges Behind Menu!';
+    if (vehHeading) vehHeading.textContent = '2. SELECT ATTACK HELICOPTER (4 GUNSHIPS UNLOCKED)';
+    if (launchBtn) launchBtn.textContent = 'LIFTOFF! ▶';
+    if (tipEl) tipEl.textContent = 'TIP: Hover & climb with [↑/↓ W/S], dash with [←/→ A/D], lock targets [R], swap Hellfire ATGM / Stinger IR [Q], fire [X], pop Flares [F]!';
+    if (keyStrip) {
+      keyStrip.innerHTML = `<div><span class="text-amber-300 font-bold">[↑/↓ W/S]</span> Collective Lift &bull; <span class="text-amber-300 font-bold">[←/→ A/D]</span> Cyclic Dash &bull; <span class="text-white font-bold">[SPACE]</span> Chain Gun &bull; <span class="text-emerald-300 font-bold">[R]</span> Radar Lock</div>
+        <div><span class="text-orange-300 font-bold">[Q]</span> Swap Hellfire/Stinger &bull; <span class="text-orange-300 font-bold">[X]</span> Fire Missile &bull; <span class="text-emerald-300 font-bold">[V]</span> Radar Mode &bull; <span class="text-sky-300 font-bold">[F]</span> Flares/Chaff</div>`;
+    }
+  } else if (state.theater === 'GROUND') {
     const isStrike = isGroundStrikeMode();
     if (theaterNote) theaterNote.textContent = 'GROUND COMBAT • AIR-TO-GROUND STRIKES, ROUGH TERRAIN TANKS, ATGMs & RADAR';
     if (bgNote) bgNote.textContent = 'Live AI Armored Tank Battle Running Across Rough Ridges Behind Menu!';
@@ -144,8 +187,10 @@ export function renderPlaneCards() {
   const grid = document.getElementById('plane-grid');
   grid.innerHTML = '';
 
-  const isSeaShips = state.theater === 'SEA' && state.selectedMode !== 'sea_bomber';
-  const isGroundTanks = state.theater === 'GROUND' && !isGroundStrikeMode();
+  const isCombined = state.theater === 'COMBINED';
+  const isSeaShips = (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') || (isCombined && state.selectedCombinedCat === 'sea');
+  const isGroundTanks = (state.theater === 'GROUND' && !isGroundStrikeMode()) || (isCombined && state.selectedCombinedCat === 'ground');
+  const isHelis = state.theater === 'HELI' || (isCombined && state.selectedCombinedCat === 'heli');
   const isBomberPick = (state.theater === 'SEA' && state.selectedMode === 'sea_bomber') || (state.theater === 'GROUND' && isGroundStrikeMode());
   let groundPool = TANK_DEFS;
   if (isGroundTanks) {
@@ -166,10 +211,13 @@ export function renderPlaneCards() {
   if (isSeaShips && !seaPool.some((d) => d.id === state.selectedShipId)) {
     state.selectedShipId = seaPool[0].id;
   }
-  const defs = isSeaShips ? seaPool : (isGroundTanks ? groundPool : (isBomberPick ? BOMBER_DEFS : AIRCRAFT_DEFS));
-  const selectedId = isSeaShips
-    ? state.selectedShipId
-    : (isGroundTanks ? state.selectedTankId : (isBomberPick ? state.selectedBomberId : state.selectedPlaneId));
+  const airPool = isCombined ? [...AIRCRAFT_DEFS, ...BOMBER_DEFS, A10_WARTHOG_DEF] : AIRCRAFT_DEFS;
+  const defs = isHelis ? HELI_DEFS : (isSeaShips ? seaPool : (isGroundTanks ? groundPool : (isBomberPick ? BOMBER_DEFS : airPool)));
+  const selectedId = isHelis
+    ? state.selectedHeliId
+    : (isSeaShips
+      ? state.selectedShipId
+      : (isGroundTanks ? state.selectedTankId : (isBomberPick ? state.selectedBomberId : state.selectedPlaneId)));
 
   defs.forEach((def) => {
     const card = document.createElement('div');
@@ -191,7 +239,7 @@ export function renderPlaneCards() {
     previewCanvas.className = 'shrink-0';
     const pctx = previewCanvas.getContext('2d');
     disableCanvasSmoothing(pctx);
-    const cache = isSeaShips ? SHIP_SPRITE_CACHE : (isGroundTanks ? TANK_SPRITE_CACHE : SPRITE_CACHE);
+    const cache = isHelis ? HELI_SPRITE_CACHE : (isSeaShips ? SHIP_SPRITE_CACHE : (isGroundTanks ? TANK_SPRITE_CACHE : SPRITE_CACHE));
     if (cache[def.id] && cache[def.id].blue) {
       pctx.drawImage(cache[def.id].blue, 0, 0, previewCanvas.width, previewCanvas.height);
     }
@@ -205,7 +253,14 @@ export function renderPlaneCards() {
       ? `<span class="text-emerald-300 font-bold">PD ${(def.maxRadarM / 1000).toFixed(1)}km</span>`
       : `<span class="text-sky-300 font-bold">SRC ${(def.maxRadarM / 1000).toFixed(1)}km</span>`;
 
-    if (isSeaShips) {
+    if (isHelis) {
+      stats.innerHTML = `
+        <div class="flex justify-between"><span>ARMOR / SPD</span><span class="text-sky-200 font-bold">${def.hpMax} HP • ${Math.round(def.maxSpeed * 0.9)}km/h</span></div>
+        <div class="flex justify-between"><span>CHAIN GUN</span><span class="text-amber-200 font-bold">${def.gunMax}x (${def.gunDmg} DMG)</span></div>
+        <div class="flex justify-between"><span>RADAR</span>${rdrBadge}</div>
+        <div class="flex justify-between"><span>LOADOUT</span><span class="text-orange-300 font-bold">${def.atgmMax}xATGM • ${def.irMax}xIR</span></div>
+      `;
+    } else if (isSeaShips) {
       const spdKts = Math.round(def.maxSpeed * 0.32);
       const gunLbl = def.shellBurst > 1 ? `${def.shellBurst}x HE SALVO` : `${def.shellDmg} DMG HE`;
       stats.innerHTML = `
@@ -245,7 +300,8 @@ export function renderPlaneCards() {
     card.appendChild(topRow);
     card.appendChild(stats);
     card.addEventListener('click', () => {
-      if (isSeaShips) state.selectedShipId = def.id;
+      if (isHelis) state.selectedHeliId = def.id;
+      else if (isSeaShips) state.selectedShipId = def.id;
       else if (isGroundTanks) state.selectedTankId = def.id;
       else if (isBomberPick) state.selectedBomberId = def.id;
       else state.selectedPlaneId = def.id;
@@ -350,11 +406,15 @@ export function syncHUDLabelsForMode() {
 
 export function renderRadarAndRWR(dt) {
   if (state.gameState !== 'PLAYING') return;
-  if (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') {
+  if (state.playerHeli && state.playerHeli.alive) {
+    renderHeliRadarAndRWR(dt);
+    return;
+  }
+  if ((state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive)) {
     renderShipRadarAndRWR(dt);
     return;
   }
-  if (state.theater === 'GROUND' && !isGroundStrikeMode()) {
+  if ((state.theater === 'GROUND' && !isGroundStrikeMode() && !(state.selectedMode === 'ground_killstreak' && state.killstreak.activeStreak)) || (state.theater === 'COMBINED' && state.playerTank && state.playerTank.alive)) {
     renderTankRadarAndRWR(dt);
     return;
   }
@@ -497,7 +557,7 @@ export function renderRadarAndRWR(dt) {
     }
 
     // Also plot ground targets on airborne radar in Ground Strike modes!
-    if (state.theater === 'GROUND') {
+    if (state.theater === 'GROUND' || state.theater === 'COMBINED') {
       for (const gt of state.groundTargets) {
         if (!gt.alive || gt.team === p.team) continue;
         const det = evaluateRadarDetection(p, gt);
@@ -605,11 +665,15 @@ export function renderRadarAndRWR(dt) {
 
 export function updateFlightHUD(dt) {
   if (state.gameState !== 'PLAYING') return;
-  if (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') {
+  if (state.playerHeli && state.playerHeli.alive) {
+    updateHeliHUD(dt);
+    return;
+  }
+  if ((state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') || (state.theater === 'COMBINED' && state.playerShip && state.playerShip.alive)) {
     updateShipHUD(dt);
     return;
   }
-  if (state.theater === 'GROUND' && !isGroundStrikeMode()) {
+  if ((state.theater === 'GROUND' && !isGroundStrikeMode() && !(state.selectedMode === 'ground_killstreak' && state.killstreak.activeStreak)) || (state.theater === 'COMBINED' && state.playerTank && state.playerTank.alive)) {
     updateTankHUD(dt);
     return;
   }

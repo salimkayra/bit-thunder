@@ -10,6 +10,8 @@ import { updatePlanes, updatePilots, updateProjectilesAndMissiles } from './phys
 import { updateShips, updateSeaProjectiles } from './seaPhysics.js';
 import { updateTanks, updateGroundTargets, updateGroundProjectiles } from './groundPhysics.js';
 import { updateDrones } from './drones.js';
+import { maintainHeliSpawns, updateHelicopters, updateHeliCamera, renderHeliWorld } from './helicopters.js';
+import { maintainCombinedSpawns, updateCombinedCamera, renderCombinedWorld } from './combined.js';
 import { updateCamera, renderWorld } from './renderer.js';
 import { updateSeaCamera, renderSeaWorld } from './seaRenderer.js';
 import { updateGroundCamera, renderGroundWorld } from './groundRenderer.js';
@@ -32,9 +34,33 @@ export function stepFrame(dt) {
       updateSeaProjectiles(dt);
       updateSeaCamera(dt);
       renderSeaWorld(dt);
+    } else if (state.theater === 'COMBINED') {
+      maintainCombinedSpawns(dt);
+      updatePlanes(dt);
+      updateHelicopters(dt);
+      updateTanks(dt);
+      updateShips(dt);
+      updateDrones(dt);
+      updateGroundTargets(dt);
+      updatePilots(dt);
+      updateProjectilesAndMissiles(dt);
+      updateGroundProjectiles(dt);
+      updateSeaProjectiles(dt);
+      updateCombinedCamera(dt);
+      renderCombinedWorld(dt);
+    } else if (state.theater === 'HELI') {
+      maintainHeliSpawns(dt);
+      updateHelicopters(dt);
+      updateTanks(dt);
+      updateGroundTargets(dt);
+      updateProjectilesAndMissiles(dt);
+      updateGroundProjectiles(dt);
+      updateHeliCamera(dt);
+      renderHeliWorld(dt);
     } else if (state.theater === 'GROUND') {
       maintainGroundSpawns(dt);
       updateTanks(dt);
+      updateHelicopters(dt);
       updateDrones(dt);
       updateGroundTargets(dt);
       updatePlanes(dt);
@@ -59,6 +85,8 @@ export function stepFrame(dt) {
     audio.updateContinuous(false, 0, true, 0, 0, dt, state.match.timeSec);
     if (state.theater === 'SEA') renderSeaWorld(0);
     else if (state.theater === 'GROUND') renderGroundWorld(0);
+    else if (state.theater === 'HELI') renderHeliWorld(0);
+    else if (state.theater === 'COMBINED') renderCombinedWorld(0);
     else renderWorld(0);
   }
 
