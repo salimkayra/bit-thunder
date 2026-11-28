@@ -119,12 +119,17 @@ export function destroyPlane(victim, killer, weaponLabel = 'CRASH') {
 
     if (victim.isPlayer && !victim.abandoned) {
       state.match.playerDeaths++;
-      if (state.selectedMode === 'survival' || state.selectedMode === 'sea_bomber') {
+      if (state.selectedMode === 'survival' || state.selectedMode === 'sea_bomber' || state.selectedMode === 'ground_convoy' || state.selectedMode === 'ground_base') {
         state.match.playerLives--;
         if (state.match.playerLives <= 0) {
-          const msg = state.selectedMode === 'sea_bomber'
-            ? `Shot down during Fleet Wave ${state.match.wave}! Enemy Warships Sunk: ${state.match.blueScore}.`
-            : `Shot down during Wave ${state.match.wave}! Total Bandits Splashed: ${state.match.blueScore}.`;
+          let msg = `Shot down during Wave ${state.match.wave}! Total Bandits Splashed: ${state.match.blueScore}.`;
+          if (state.selectedMode === 'sea_bomber') {
+            msg = `Shot down during Fleet Wave ${state.match.wave}! Enemy Warships Sunk: ${state.match.blueScore}.`;
+          } else if (state.selectedMode === 'ground_convoy') {
+            msg = `Shot down during Convoy Wave ${state.match.wave}! Supply Trucks Destroyed: ${state.match.blueScore}.`;
+          } else if (state.selectedMode === 'ground_base') {
+            msg = `Shot down over the Enemy Base! Primary Base Targets Destroyed: ${state.match.blueScore}/5.`;
+          }
           endMatch(false, msg);
           return;
         } else {

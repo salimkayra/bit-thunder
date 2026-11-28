@@ -48,8 +48,8 @@ export function evaluateRadarDetection(scanner, target) {
     return { detected: false, reason: 'TERRAIN' };
   }
 
-  // Surface warships in Sea theater are always detectable on surface-search radar
-  if (target.entityType === 'ship') {
+  // Surface warships & ground targets are detectable on air-to-ground search radar
+  if (target.entityType === 'ship' || target.entityType === 'groundTarget' || target.entityType === 'tank') {
     return { detected: true, distM, relAngle, losAngle };
   }
 
@@ -92,6 +92,14 @@ export function lockOrCycleRadarTarget(p) {
       const res = evaluateRadarDetection(p, ship);
       if (res.detected) {
         candidates.push({ plane: ship, score: res.relAngle * 1100 + res.distM * 0.22 });
+      }
+    }
+  } else if (state.theater === 'GROUND') {
+    for (const gt of state.groundTargets) {
+      if (gt.team === p.team || !gt.alive) continue;
+      const res = evaluateRadarDetection(p, gt);
+      if (res.detected) {
+        candidates.push({ plane: gt, score: res.relAngle * 1100 + res.distM * 0.22 });
       }
     }
   }
@@ -259,6 +267,27 @@ export function updatePlayerRWR(p) {
         relBearing,
         distNorm: clamp(distM / 12000, 0.22, 0.92),
         code: enemyShip.def.code,
+        status: isLock ? 'LOCK' : 'SCAN'
+      });
+      p.rwrState = Math.max(p.rwrState, isLock ? 2 : 1);
+    }
+  }
+
+  // Enemy Ground SAM/Radar sites scanning or locking strike aircraft (Base Bombing / Convoy Strike)
+  if (state.theater === 'GROUND') {
+    for (const gt of state.groundTargets) {
+      if (gt.team === p.team || !gt.alive || !gt.hasSAM) continue;
+      const dx = p.x - gt.x;
+      const dy = p.y - gt.y;
+      const distM = Math.hypot(dx, dy) * PX_TO_M;
+      if (distM > 9500) continue;
+      const isLock = gt.radarTarget === p;
+      const bearingWorld = Math.atan2(gt.y - p.y, gt.x - p.x);
+      const relBearing = wrapAngle(bearingWorld - p.angle);
+      p.rwrContacts.push({
+        relBearing,
+        distNorm: clamp(distM / 10000, 0.22, 0.92),
+        code: 'SA',
         status: isLock ? 'LOCK' : 'SCAN'
       });
       p.rwrState = Math.max(p.rwrState, isLock ? 2 : 1);

@@ -28,7 +28,8 @@ export function createPlane({
   const standardEnemyInOp = Boolean(!isPlayer && team !== 'blue' && state.selectedMode === 'overpowered');
 
   const isSeaBomber = Boolean(def.isBomber);
-  const base = isSeaBomber
+  const useCarrierBase = isSeaBomber && state.theater === 'SEA';
+  const base = useCarrierBase
     ? { team: 'blue', x1: CARRIER_BLUE.deckX1, x2: CARRIER_BLUE.deckX2, y: CARRIER_BLUE.deckY, dir: 1 }
     : (BASES[team] || (x !== undefined && x > WORLD_W / 2 ? BASES.red : BASES.blue));
   const spawnX = x !== undefined ? x : (airborne ? base.x1 + 420 * base.dir : (team === 'blue' ? base.x1 + 95 : base.x2 - 95));
