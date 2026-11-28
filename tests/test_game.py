@@ -124,6 +124,21 @@ class TestStaticIntegrity(unittest.TestCase):
             self.assertEqual({len(r) for r in rows}, {28}, msg=f"Tank {tank_id} width mismatch")
             self.assertEqual(set("".join(rows)) - tank_chars, set(), msg=f"Tank {tank_id} unknown pixels")
 
+        # Verify 4 Helicopters (12x28) in heliConstants.js and Ground/Heli SVG logos in index.html
+        heli_constants_js = (SRC_DIR / "heliConstants.js").read_text(encoding="utf-8")
+        heli_arts = re.findall(r"id:\s*'(\w+)'.*?art:\s*\[(.*?)\]", heli_constants_js, re.S)
+        self.assertEqual(len(heli_arts), 4)
+        heli_chars = set(".OBLDCGSR")
+        for heli_id, block in heli_arts:
+            rows = re.findall(r"'([^']+)'", block)
+            self.assertEqual(len(rows), 12, msg=f"Heli {heli_id} height mismatch")
+            self.assertEqual({len(r) for r in rows}, {28}, msg=f"Heli {heli_id} width mismatch")
+            self.assertEqual(set("".join(rows)) - heli_chars, set(), msg=f"Heli {heli_id} unknown pixels")
+        self.assertIn('id="btn-theater-ground"', index_html)
+        self.assertIn('id="btn-theater-heli"', index_html)
+        self.assertIn('id="btn-theater-combined"', index_html)
+        self.assertIn('id="lobby-modal"', index_html)
+
         html_modes = set(re.findall(r'data-mode="([^"]+)"', index_html))
         hud_modes = set(re.findall(r"\{\s*id:\s*'([^']+)',\s*title:", hud_js))
         js_modes = set(re.findall(r"selectedMode\s*===\s*'([^']+)'", all_src_js))
@@ -174,6 +189,45 @@ class TestLocalDevServer(unittest.TestCase):
                     self.assertEqual(resp.status, 200)
                     self.assertEqual(len(resp.read()), html_path.stat().st_size)
 
+    def test_multiplayer_lobby_http_api_and_eight_player_cap(self) -> None:
+        base = f"http://127.0.0.1:{self.port}"
+        create_req = urllib.request.Request(
+            f"{base}/api/lobbies",
+            data=json.dumps({"hostName": "HOST-1", "modeId": "combined_8v8", "teamMode": "TEAMS"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(create_req, timeout=3) as resp:
+            self.assertEqual(resp.status, 201)
+            created = json.loads(resp.read().decode("utf-8"))
+        code = created["code"]
+        self.assertEqual(created["maxPlayers"], 8)
+        self.assertEqual(len(created["players"]), 1)
+
+        # Join 7 more players to reach max 8
+        for i in range(2, 9):
+            join_req = urllib.request.Request(
+                f"{base}/api/lobbies/{code}/join",
+                data=json.dumps({"name": f"ALLY-{i}"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(join_req, timeout=3) as resp:
+                self.assertEqual(resp.status, 200)
+                updated = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(len(updated["players"]), i)
+
+        # 9th player must be rejected with HTTP 409 LOBBY_FULL
+        overflow_req = urllib.request.Request(
+            f"{base}/api/lobbies/{code}/join",
+            data=json.dumps({"name": "NINTH-PLAYER"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(overflow_req, timeout=3)
+        self.assertEqual(ctx.exception.code, 409)
+
 
 def run_node_module_test(script_body: str) -> dict:
     """Execute an ES module test snippet in Node with minimal DOM stubs."""
@@ -199,8 +253,9 @@ function makeCtx2d() {{
     textBaseline: 'alphabetic',
     save() {{}}, restore() {{}}, translate() {{}}, rotate() {{}}, scale() {{}},
     beginPath() {{}}, closePath() {{}}, moveTo() {{}}, lineTo() {{}}, arc() {{}},
-    fill() {{}}, stroke() {{}}, fillRect() {{}}, strokeRect() {{}}, clearRect() {{}},
+    fill() {{}}, stroke() {{}}, fillRect(x, y, w, h) {{ this.calls.push(['fillRect', this.fillStyle, x, y, w, h]); }}, strokeRect() {{}}, clearRect() {{}},
     fillText(txt, x, y) {{ this.calls.push(['fillText', txt, x, y]); }},
+    rect() {{}},
     drawImage() {{}},
     setLineDash(dash) {{ this.calls.push(['setLineDash', dash]); }},
     createLinearGradient() {{ return {{ addColorStop() {{}} }}; }},
@@ -250,7 +305,7 @@ for (const parentId of ['radar-stt-strip', 'row-ir', 'row-sarh']) {{
     elements.get(parentId).appendChild(makeEl(parentId + '-child', 'span'));
   }}
 }}
-for (const hiddenId of ['help-modal', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui']) {{
+for (const hiddenId of ['help-modal', 'lobby-modal', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar']) {{
   if (elements.has(hiddenId)) {{
     elements.get(hiddenId).classList.add('hidden');
   }}
@@ -1354,6 +1409,516 @@ console.log(JSON.stringify({
         self.assertEqual(result["tanksAfterPrune"], 1)
         self.assertEqual(result["academyStep"], 1)
         self.assertTrue(result["academyRespawned"])
+
+    def test_lgb_carrier_asm_torpedoes_pixel_cats_and_tank_depression(self) -> None:
+        result = run_node_module_test(
+            """
+const { BASES } = await mod('src/constants.js');
+const { SEA_SURFACE_Y } = await mod('src/seaConstants.js');
+const { state, initCanvases, resetEntities } = await mod('src/state.js');
+const { compilePlaneSprites } = await mod('src/sprites.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { dropBomberBomb, fireBomberASM, dropBomberTorpedo } = await mod('src/seaEntities.js');
+const { createTank } = await mod('src/groundEntities.js');
+const { updateTanks, updateGroundProjectiles } = await mod('src/groundPhysics.js');
+const { updateSeaProjectiles } = await mod('src/seaPhysics.js');
+const { drawAirbase } = await mod('src/renderer.js');
+const { drawAircraftCarrier } = await mod('src/seaRenderer.js');
+const { renderGroundWorld } = await mod('src/groundRenderer.js');
+
+initCanvases();
+compilePlaneSprites();
+
+// 1. Ground LGB actively guides onto an offset moving supply truck!
+setTheater('GROUND');
+state.selectedMode = 'ground_convoy';
+startActiveMission();
+const gBomber = state.playerPlane;
+const truck = state.groundTargets.find((g) => g.kind === 'truck' && g.alive);
+gBomber.radarTarget = truck;
+gBomber.x = truck.x - 160; // Intentionally offset horizontally!
+gBomber.y = truck.y - 340;
+gBomber.vx = 20;
+gBomber.vy = 0;
+dropBomberBomb(gBomber);
+const bombIsLgb = Boolean(state.bombs[0] && state.bombs[0].isLaserGuided && state.bombs[0].laserTarget === truck);
+for (let f = 0; f < 160; f++) updateGroundProjectiles(0.016);
+const lgbDestroyedOffsetTruck = !truck.alive;
+
+// Check Pixel Cat drawn in Ground bomber mode (barn)
+state.skyCtx.calls.length = 0;
+renderGroundWorld(0.016);
+const groundCatDrawn = state.skyCtx.calls.some((c) => c[0] === 'fillRect' && c[1] === '#f97316');
+
+// Check Pixel Cat drawn next to Air barn and on Sea Carrier deck!
+state.skyCtx.calls.length = 0;
+drawAirbase(BASES.blue);
+const airBarnCatDrawn = state.skyCtx.calls.some((c) => c[0] === 'fillRect' && c[1] === '#f97316');
+
+state.skyCtx.calls.length = 0;
+drawAircraftCarrier(state.skyCtx);
+const carrierCatDrawn = state.skyCtx.calls.some((c) => c[0] === 'fillRect' && c[1] === '#f97316');
+
+// 2. Carrier Bomber fires BOTH Anti-Ship Missile (ASM) and Air-Dropped Torpedo!
+setTheater('SEA');
+state.selectedMode = 'sea_bomber';
+state.selectedBomberId = 'intruder';
+startActiveMission();
+const sBomber = state.playerPlane;
+const foeShip = state.ships.find((s) => s.team === 'red' && s.alive);
+foeShip.spawnGrace = 0;
+const asmOk = fireBomberASM(sBomber);
+const asmSpawned = state.missiles.some((m) => m.type === 'ASM' && m.team === 'blue');
+sBomber.mslCooldown = 0;
+sBomber.x = foeShip.x - 240;
+sBomber.y = SEA_SURFACE_Y - 140;
+sBomber.vx = 120;
+sBomber.vy = 0;
+const torpOk = dropBomberTorpedo(sBomber);
+const torpInAirInit = Boolean(state.torpedoes[0] && state.torpedoes[0].inAir);
+for (let f = 0; f < 140; f++) updateSeaProjectiles(0.016);
+const shipHitByAirTorp = foeShip.hp < foeShip.hpMax;
+
+// 3. Tank Negative Gun Depression (aim below horizontal down ridges!)
+resetEntities();
+state.theater = 'GROUND';
+state.gameState = 'PLAYING';
+state.selectedMode = 'ground_dogfight';
+const ridgeTank = createTank({ defId: 'abrams', team: 'blue', isPlayer: true, x: 5200, facing: 1 });
+state.playerTank = ridgeTank;
+state.keys['ArrowDown'] = true;
+for (let f = 0; f < 80; f++) updateTanks(0.016);
+state.keys['ArrowDown'] = false;
+const depressedElevRad = ridgeTank.turretElev;
+
+console.log(JSON.stringify({
+  bombIsLgb,
+  lgbDestroyedOffsetTruck,
+  groundCatDrawn,
+  airBarnCatDrawn,
+  carrierCatDrawn,
+  asmOk,
+  asmSpawned,
+  torpOk,
+  torpInAirInit,
+  shipHitByAirTorp,
+  depressedElevRad,
+}));
+"""
+        )
+        self.assertTrue(result["bombIsLgb"])
+        self.assertTrue(result["lgbDestroyedOffsetTruck"])
+        self.assertTrue(result["groundCatDrawn"])
+        self.assertTrue(result["airBarnCatDrawn"])
+        self.assertTrue(result["carrierCatDrawn"])
+        self.assertTrue(result["asmOk"])
+        self.assertTrue(result["asmSpawned"])
+        self.assertTrue(result["torpOk"])
+        self.assertTrue(result["torpInAirInit"])
+        self.assertTrue(result["shipHitByAirTorp"])
+        self.assertLess(result["depressedElevRad"], -0.45)
+
+    def test_air_escort_aa_convoy_defend_killstreaks_and_artillery_over_20km(self) -> None:
+        result = run_node_module_test(
+            """
+const { PX_TO_M } = await mod('src/constants.js');
+const { state, recordKillstreakKill } = await mod('src/state.js');
+const { initGame, stepFrame } = await mod('src/main.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { evaluateTankRadarDetection, fireTankCannon } = await mod('src/groundEntities.js');
+const { activateGroundKillstreak } = await mod('src/groundCombat.js');
+const { launchTankAttackDrone, updateDrones } = await mod('src/drones.js');
+
+initGame();
+
+// 1. Air Jet Escort mode
+setTheater('AIR');
+state.selectedMode = 'air_escort';
+startActiveMission();
+for (let f = 0; f < 30; f++) stepFrame(0.016);
+const airEscortBlueTrucks = state.groundTargets.filter((g) => g.team === 'blue' && g.alive).length;
+const airEscortRedRaiders = state.planes.filter((p) => p.team === 'red' && p.alive).length;
+
+// 2. Ground AA Convoy Defense mode
+setTheater('GROUND');
+state.selectedMode = 'ground_convoy_defend';
+startActiveMission();
+for (let f = 0; f < 30; f++) stepFrame(0.016);
+const aaVehicleIsAA = Boolean(state.playerTank && state.playerTank.def.isAA);
+const aaDefendBlueTrucks = state.groundTargets.filter((g) => g.team === 'blue' && g.alive).length;
+const aaDefendRedPlanes = state.planes.filter((p) => p.team === 'red' && p.alive).length;
+
+// 3. 8v8 Killstreak Ground War (10=Bomber, 15=A-10 Warthog, 20=Helicopter!)
+state.selectedMode = 'ground_killstreak';
+startActiveMission();
+const blue8v8 = state.tanks.filter((t) => t.team === 'blue' && t.alive).length;
+const red8v8 = state.tanks.filter((t) => t.team === 'red' && t.alive).length;
+for (let k = 0; k < 20; k++) recordKillstreakKill(state.playerTank);
+const unlockedFlags = {
+  bomber: state.killstreak.bomberUnlocked,
+  a10: state.killstreak.a10Unlocked,
+  heli: state.killstreak.heliUnlocked,
+};
+activateGroundKillstreak('bomber');
+const streakBomberId = state.playerPlane ? state.playerPlane.def.id : null;
+activateGroundKillstreak('a10');
+const streakA10Id = state.playerPlane ? state.playerPlane.def.id : null;
+activateGroundKillstreak('heli');
+const streakHeliId = state.playerHeli ? state.playerHeli.def.id : null;
+
+// 4. Artillery >20km + MQ-9 Reaper Drone spotter!
+state.selectedMode = 'ground_artillery';
+startActiveMission();
+const arty = state.playerTank;
+const deepHq = state.groundTargets.find((g) => g.team === 'red' && g.alive);
+const distM = Math.abs(deepHq.x - arty.x) * PX_TO_M;
+const detectWithoutReaper = evaluateTankRadarDetection(arty, deepHq);
+
+const reaper = launchTankAttackDrone(arty);
+reaper.x = deepHq.x - 100;
+updateDrones(0.05);
+const detectWithReaper = evaluateTankRadarDetection(arty, deepHq);
+const reaperSpottedHq = Boolean(reaper.spotTarget && Math.abs(reaper.spotTarget.x - arty.x) * PX_TO_M > 20000);
+const artyFired = fireTankCannon(arty);
+
+console.log(JSON.stringify({
+  airEscortBlueTrucks,
+  airEscortRedRaiders,
+  aaVehicleIsAA,
+  aaDefendBlueTrucks,
+  aaDefendRedPlanes,
+  blue8v8,
+  red8v8,
+  unlockedFlags,
+  streakBomberId,
+  streakA10Id,
+  streakHeliId,
+  distM,
+  withoutReaperReason: detectWithoutReaper.reason,
+  withReaperDetected: detectWithReaper.detected,
+  reaperSpottedHq,
+  artyFired,
+}));
+"""
+        )
+        self.assertGreaterEqual(result["airEscortBlueTrucks"], 5)
+        self.assertGreaterEqual(result["airEscortRedRaiders"], 2)
+        self.assertTrue(result["aaVehicleIsAA"])
+        self.assertGreaterEqual(result["aaDefendBlueTrucks"], 5)
+        self.assertGreaterEqual(result["aaDefendRedPlanes"], 2)
+        self.assertEqual(result["blue8v8"], 8)
+        self.assertEqual(result["red8v8"], 8)
+        self.assertTrue(result["unlockedFlags"]["bomber"])
+        self.assertTrue(result["unlockedFlags"]["a10"])
+        self.assertTrue(result["unlockedFlags"]["heli"])
+        self.assertEqual(result["streakBomberId"], "intruder")
+        self.assertEqual(result["streakA10Id"], "a10")
+        self.assertEqual(result["streakHeliId"], "apache")
+        self.assertGreater(result["distM"], 20000)
+        self.assertEqual(result["withoutReaperReason"], "NEED_REAPER")
+        self.assertTrue(result["withReaperDetected"])
+        self.assertTrue(result["reaperSpottedHq"])
+        self.assertTrue(result["artyFired"])
+
+    def test_ship_missile_drone_and_tank_single_use_kamikaze_drone(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, resetEntities } = await mod('src/state.js');
+const { createShip } = await mod('src/seaEntities.js');
+const { createTank } = await mod('src/groundEntities.js');
+const {
+  launchOrToggleShipDrone,
+  cycleShipDroneOrder,
+  launchTankAttackDrone,
+  updateDrones,
+} = await mod('src/drones.js');
+
+// 1. Ship Drone: SCOUT -> ATTACK (fires missiles!) -> DEFEND -> PILOT
+resetEntities();
+state.theater = 'SEA';
+state.gameState = 'PLAYING';
+state.selectedMode = 'sea_duel';
+const pShip = createShip({ defId: 'arleigh', team: 'blue', isPlayer: true, x: 3000, facing: 1 });
+const eShip = createShip({ defId: 'viper', team: 'red', x: 4200, facing: -1 });
+state.playerShip = pShip;
+const shipDrone = launchOrToggleShipDrone(pShip);
+const initMode = shipDrone.mode;
+const initMsls = shipDrone.missileAmmo;
+const nextMode = cycleShipDroneOrder(pShip); // ATTACK
+shipDrone.x = eShip.x - 400;
+shipDrone.mslCooldown = 0;
+updateDrones(0.05);
+const shipDroneFiredMissile = shipDrone.missileAmmo < initMsls && state.missiles.length > 0;
+const defendMode = cycleShipDroneOrder(pShip); // DEFEND
+
+// 2. Tank Kamikaze Attack Drone: strictly 1 ammo, crashes into enemy tank!
+resetEntities();
+state.theater = 'GROUND';
+state.gameState = 'PLAYING';
+state.selectedMode = 'ground_duel';
+const pTank = createTank({ defId: 'abrams', team: 'blue', isPlayer: true, x: 4200, facing: 1 });
+const eTank = createTank({ defId: 't90m', team: 'red', x: 5000, facing: -1 });
+state.playerTank = pTank;
+eTank.spawnGrace = 0;
+const tankDroneAmmoBefore = pTank.attackDroneAmmo;
+const fpv = launchTankAttackDrone(pTank);
+const tankDroneAmmoAfter = pTank.attackDroneAmmo;
+fpv.manualControl = false; // auto-home into enemy tank
+fpv.target = eTank;
+for (let f = 0; f < 220; f++) {
+  updateDrones(0.016);
+  if (!fpv.alive) break;
+}
+const fpvDamagedEnemyTank = eTank.hp < eTank.hpMax;
+const secondLaunchBlocked = launchTankAttackDrone(pTank) === null;
+
+console.log(JSON.stringify({
+  initMode,
+  initMsls,
+  nextMode,
+  shipDroneFiredMissile,
+  defendMode,
+  tankDroneAmmoBefore,
+  tankDroneAmmoAfter,
+  fpvDamagedEnemyTank,
+  secondLaunchBlocked,
+}));
+"""
+        )
+        self.assertEqual(result["initMode"], "SCOUT")
+        self.assertEqual(result["initMsls"], 4)
+        self.assertEqual(result["nextMode"], "ATTACK")
+        self.assertTrue(result["shipDroneFiredMissile"])
+        self.assertEqual(result["defendMode"], "DEFEND")
+        self.assertEqual(result["tankDroneAmmoBefore"], 1)
+        self.assertEqual(result["tankDroneAmmoAfter"], 0)
+        self.assertTrue(result["fpvDamagedEnemyTank"])
+        self.assertTrue(result["secondLaunchBlocked"])
+
+    def test_submarines_deep_sea_radar_2km_visibility_and_tv_missiles(self) -> None:
+        result = run_node_module_test(
+            """
+const { PX_TO_M } = await mod('src/constants.js');
+const { state, resetEntities } = await mod('src/state.js');
+const {
+  createShip,
+  evaluateShipRadarDetection,
+  fireSubmarineTVMissile,
+  fireShipTorpedo,
+} = await mod('src/seaEntities.js');
+const { updateShips } = await mod('src/seaPhysics.js');
+const { updateProjectilesAndMissiles } = await mod('src/physics.js');
+
+resetEntities();
+state.theater = 'SEA';
+state.gameState = 'PLAYING';
+state.selectedMode = 'sea_duel';
+const sub = createShip({ defId: 'virginia', team: 'blue', isPlayer: true, x: 4000, facing: 1 });
+const ddg = createShip({ defId: 'arleigh', team: 'red', x: 6400, facing: -1 }); // 2400px = 3000m > 2km!
+state.playerShip = sub;
+
+// Surfaced: 100% visibility + TV-guided missile launches and responds to player steering!
+updateShips(0.016);
+const surfaceVis = sub.visibilityRatio;
+const tvSurfaceLaunch = fireSubmarineTVMissile(sub);
+const tvMsl = state.activeGuidedMissile;
+const tvAngBefore = tvMsl.angle;
+state.keys['ArrowDown'] = true;
+updateProjectilesAndMissiles(0.1);
+state.keys['ArrowDown'] = false;
+const tvSteeredByPlayer = tvMsl.angle !== tvAngBefore;
+state.activeGuidedMissile = null;
+
+// Submerged: ~25% visibility, TV missile BLOCKED, torpedoes WORK, Deep Sea Radar strictly <= 2km!
+sub.depth = 180;
+sub.asmCooldown = 0;
+updateShips(0.016);
+const subVis = sub.visibilityRatio;
+const tvBlockedSubmerged = !fireSubmarineTVMissile(sub);
+const torpWorksSubmerged = fireShipTorpedo(sub);
+
+// Enemy destroyer at 3000m (> 2km) CANNOT detect submerged sub!
+const detAt3km = evaluateShipRadarDetection(ddg, sub);
+// Move destroyer to 1500m (1200px <= 2km) -> Deep Sea Radar DETECTS submerged sub!
+ddg.x = sub.x + 1200;
+const detAt1_5km = evaluateShipRadarDetection(ddg, sub);
+
+console.log(JSON.stringify({
+  surfaceVis,
+  tvSurfaceLaunch,
+  tvSteeredByPlayer,
+  subVis,
+  tvBlockedSubmerged,
+  torpWorksSubmerged,
+  detAt3kmDetected: detAt3km.detected,
+  detAt3kmReason: detAt3km.reason,
+  detAt1_5kmDetected: detAt1_5km.detected,
+  detAt1_5kmViaDeepSonar: Boolean(detAt1_5km.viaDeepSeaRadar),
+  distAt1_5kmM: Math.abs(ddg.x - sub.x) * PX_TO_M,
+}));
+"""
+        )
+        self.assertEqual(result["surfaceVis"], 1.0)
+        self.assertTrue(result["tvSurfaceLaunch"])
+        self.assertTrue(result["tvSteeredByPlayer"])
+        self.assertAlmostEqual(result["subVis"], 0.25, places=2)
+        self.assertTrue(result["tvBlockedSubmerged"])
+        self.assertTrue(result["torpWorksSubmerged"])
+        self.assertFalse(result["detAt3kmDetected"])
+        self.assertEqual(result["detAt3kmReason"], "SUBMERGED_DEEP_SONAR_2KM")
+        self.assertTrue(result["detAt1_5kmDetected"])
+        self.assertTrue(result["detAt1_5kmViaDeepSonar"])
+        self.assertLessEqual(result["distAt1_5kmM"], 2000)
+
+    def test_helicopter_theater_and_combined_arms_modes(self) -> None:
+        summary = run_node_module_test(
+            """
+const { initGame, stepFrame } = await mod('src/main.js');
+const { state } = await mod('src/state.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { getCombinedTeamCategoryCounts } = await mod('src/combined.js');
+
+initGame();
+
+// 1. Helicopter Theater (all 6 modes)
+setTheater('HELI');
+for (let f = 0; f < 10; f++) stepFrame(0.016);
+const heliMenuCount = state.helicopters.filter((h) => h.alive).length;
+const heliModes = ['heli_dogfight', 'heli_duel', 'heli_ffa', 'heli_overpowered', 'heli_strike', 'heli_academy'];
+const heliOut = {};
+for (const m of heliModes) {
+  state.selectedMode = m;
+  startActiveMission();
+  for (let f = 0; f < 40; f++) stepFrame(0.016);
+  heliOut[m] = {
+    playerAlive: Boolean(state.playerHeli && state.playerHeli.alive),
+    playerOp: Boolean(state.playerHeli && state.playerHeli.isOverpowered),
+    aiOpCount: state.helicopters.filter((h) => !h.isPlayer && h.isOverpowered).length,
+    nanCount: state.helicopters.filter((h) => Number.isNaN(h.x) || Number.isNaN(h.y)).length,
+  };
+}
+
+// 2. Combined Arms Mashup Theater (all 5 modes)
+setTheater('COMBINED');
+state.selectedCombinedCat = 'plane';
+const combModes = ['combined_8v8', 'combined_4v4', 'combined_ffa', 'combined_no_sea', 'combined_academy'];
+const combOut = {};
+for (const m of combModes) {
+  state.selectedMode = m;
+  startActiveMission();
+  const blueStart = getCombinedTeamCategoryCounts('blue');
+  const redStart = getCombinedTeamCategoryCounts('red');
+  for (let f = 0; f < 40; f++) stepFrame(0.016);
+  combOut[m] = {
+    blueStart,
+    redStart,
+    totalShips: state.ships.length,
+    nanCount:
+      state.planes.filter((p) => Number.isNaN(p.x)).length +
+      state.helicopters.filter((h) => Number.isNaN(h.x)).length +
+      state.tanks.filter((t) => Number.isNaN(t.x)).length +
+      state.ships.filter((s) => Number.isNaN(s.x)).length,
+  };
+}
+
+console.log(JSON.stringify({ heliMenuCount, heliOut, combOut }));
+"""
+        )
+        self.assertGreaterEqual(summary["heliMenuCount"], 8)
+        for m in ("heli_dogfight", "heli_duel", "heli_ffa", "heli_overpowered", "heli_strike", "heli_academy"):
+            with self.subTest(heli_mode=m):
+                info = summary["heliOut"][m]
+                self.assertTrue(info["playerAlive"])
+                self.assertEqual(info["aiOpCount"], 0)
+                self.assertEqual(info["nanCount"], 0)
+                self.assertEqual(info["playerOp"], m == "heli_overpowered")
+
+        # 4v4 Combined strictly 1 of each category per team!
+        c4 = summary["combOut"]["combined_4v4"]
+        self.assertEqual(c4["blueStart"], {"plane": 1, "heli": 1, "ground": 1, "sea": 1})
+        self.assertEqual(c4["redStart"], {"plane": 1, "heli": 1, "ground": 1, "sea": 1})
+        # 8v8 Combined = 2 of each category per team (8v8)!
+        c8 = summary["combOut"]["combined_8v8"]
+        self.assertEqual(c8["blueStart"], {"plane": 2, "heli": 2, "ground": 2, "sea": 2})
+        self.assertEqual(c8["redStart"], {"plane": 2, "heli": 2, "ground": 2, "sea": 2})
+        # Air + Heli + Ground Only = zero ships!
+        cns = summary["combOut"]["combined_no_sea"]
+        self.assertEqual(cns["totalShips"], 0)
+        self.assertGreater(cns["blueStart"]["plane"], 0)
+        self.assertGreater(cns["blueStart"]["heli"], 0)
+        self.assertGreater(cns["blueStart"]["ground"], 0)
+        for m in ("combined_8v8", "combined_4v4", "combined_ffa", "combined_no_sea", "combined_academy"):
+            self.assertEqual(summary["combOut"][m]["nanCount"], 0)
+
+    def test_multiplayer_lobby_module_and_mobile_detection(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, detectMobileDevice } = await mod('src/state.js');
+const { toggleMobileControls } = await mod('src/input.js');
+const {
+  MAX_LOBBY_PLAYERS,
+  getAllLobbyModes,
+  createLobby,
+  joinLobbyByCode,
+  addLobbyMember,
+  toggleMemberTeam,
+  setLobbyTeamMode,
+  setLobbyMode,
+  launchLobbyMatch,
+} = await mod('src/multiplayer.js');
+
+// Multiplayer Lobby: Create, Join, 8-player cap, Custom Teams <-> FFA, All Modes!
+const lobby = createLobby({ hostName: 'HOST-1', modeId: 'combined_4v4', teamMode: 'TEAMS' });
+const joined = joinLobbyByCode(lobby.code, 'FRIEND-2');
+for (let i = 3; i <= 8; i++) addLobbyMember(lobby, `ALLY-${i}`, true);
+const overflow = addLobbyMember(lobby, 'NINTH-BLOCKED', true);
+
+const p2 = lobby.players[1];
+const p2TeamBefore = p2.team;
+toggleMemberTeam(lobby, p2.id);
+const p2TeamAfter = p2.team;
+
+setLobbyTeamMode(lobby, 'FFA');
+const allFfaTeams = lobby.players.every((p) => p.team === 'ffa');
+const modeCount = getAllLobbyModes().length;
+const setHeliModeOk = setLobbyMode(lobby, 'heli_strike');
+const launched = launchLobbyMatch(lobby);
+
+// Mobile Device Auto-Detection + Manual Mobile Toggle
+globalThis.navigator = { maxTouchPoints: 5, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)' };
+const detectedMobile = detectMobileDevice();
+state.gameState = 'PLAYING';
+toggleMobileControls();
+const touchUiVisible = !document.getElementById('touch-ui').classList.contains('hidden');
+
+console.log(JSON.stringify({
+  maxCap: MAX_LOBBY_PLAYERS,
+  joinOk: joined.ok,
+  playerCount: lobby.players.length,
+  overflowOk: overflow.ok,
+  p2Swapped: p2TeamBefore !== p2TeamAfter,
+  allFfaTeams,
+  modeCount,
+  setHeliModeOk,
+  launched,
+  stateAfterLaunch: { theater: state.theater, mode: state.selectedMode },
+  detectedMobile,
+  touchUiVisible,
+}));
+"""
+        )
+        self.assertEqual(result["maxCap"], 8)
+        self.assertTrue(result["joinOk"])
+        self.assertEqual(result["playerCount"], 8)
+        self.assertFalse(result["overflowOk"])
+        self.assertTrue(result["p2Swapped"])
+        self.assertTrue(result["allFfaTeams"])
+        self.assertGreaterEqual(result["modeCount"], 30)
+        self.assertTrue(result["setHeliModeOk"])
+        self.assertTrue(result["launched"])
+        self.assertEqual(result["stateAfterLaunch"], {"theater": "HELI", "mode": "heli_strike"})
+        self.assertTrue(result["detectedMobile"])
+        self.assertTrue(result["touchUiVisible"])
 
 
 if __name__ == "__main__":
