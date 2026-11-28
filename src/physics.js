@@ -613,7 +613,7 @@ export function updateProjectilesAndMissiles(dt) {
       if (m.loftTimer > 0) {
         m.loftTimer -= dt;
       } else if (!m.lostLock && m.target) {
-        if (!m.isHyper && m.target.type !== 'flare') {
+        if (!m.isHyper && m.target.type !== 'flare' && m.target.type !== 'chaff') {
           for (const cm of state.countermeasures) {
             if ((cm.type !== 'flare' && cm.type !== 'chaff') || cm.life <= 0 || cm.team === m.team) continue;
             if (Math.hypot(cm.x - m.x, cm.y - m.y) < 380) {
@@ -637,26 +637,39 @@ export function updateProjectilesAndMissiles(dt) {
         } else {
           const dx = m.target.x - m.x;
           const distX = Math.abs(dx);
-          // Fly slightly above rough hill crests until terminal dive onto target tank!
-          const ridgeClearY = getGroundTerrainY(clamp(m.x + Math.sign(dx || 1) * 140, 0, WORLD_W)) - 85;
-          const aimY = distX > 320 ? Math.min(ridgeClearY, m.target.y - 75) : (m.target.y - 14);
-          const desired = Math.atan2(aimY - m.y, dx);
-          const diff = wrapAngle(desired - m.angle);
-          m.angle = wrapAngle(m.angle + clamp(diff * 6.0, -m.turnRate, m.turnRate) * dt);
+          const dir = Math.sign(dx || 1);
+          // True top-attack ATGM terrain-following cruise over steep rough hills, then terminal dive!
+          if (distX > 260) {
+            let crestY = getGroundTerrainY(m.x);
+            for (const look of [70, 150, 250, 380]) {
+              const ly = getGroundTerrainY(clamp(m.x + dir * look, 0, WORLD_W));
+              if (ly < crestY) crestY = ly;
+            }
+            const cruiseY = Math.min(crestY - 120, m.target.y - 105);
+            const desired = Math.atan2(cruiseY - m.y, dir * Math.min(distX, 240));
+            const diff = wrapAngle(desired - m.angle);
+            m.angle = wrapAngle(m.angle + clamp(diff * 6.8, -m.turnRate, m.turnRate) * dt);
+          } else {
+            const desired = Math.atan2((m.target.y - 14) - m.y, dx);
+            const diff = wrapAngle(desired - m.angle);
+            m.angle = wrapAngle(m.angle + clamp(diff * 7.5, -m.turnRate * 1.4, m.turnRate * 1.4) * dt);
+          }
         }
       }
     } else if (m.type === 'SAM') {
       if (!m.lostLock && m.target) {
         // SAM can be decoyed by Bomber Flares/Chaff!
-        for (const cm of state.countermeasures) {
-          if ((cm.type !== 'flare' && cm.type !== 'chaff') || cm.life <= 0) continue;
-          if (Math.hypot(cm.x - m.x, cm.y - m.y) < 420) {
-            if (Math.random() < 3.4 * dt) {
-              m.target = cm;
-              if (cm.owner && cm.owner.isPlayer) {
-                pushEventToast('ENEMY SAM DECOYED BY FLARES!', 'text-sky-300 border-sky-400');
+        if (m.target.type !== 'flare' && m.target.type !== 'chaff') {
+          for (const cm of state.countermeasures) {
+            if ((cm.type !== 'flare' && cm.type !== 'chaff') || cm.life <= 0) continue;
+            if (Math.hypot(cm.x - m.x, cm.y - m.y) < 420) {
+              if (Math.random() < 3.4 * dt) {
+                m.target = cm;
+                if (cm.owner && cm.owner.isPlayer) {
+                  pushEventToast('ENEMY SAM DECOYED BY FLARES!', 'text-sky-300 border-sky-400');
+                }
+                break;
               }
-              break;
             }
           }
         }
@@ -791,7 +804,7 @@ export function updateProjectilesAndMissiles(dt) {
       const d = Math.hypot(p.x - m.x, p.y - m.y);
       if (d < proxRadius) {
         const label = m.type === 'SAM'
-          ? 'NAVAL SAM'
+          ? (state.theater === 'GROUND' ? 'BASE SAM' : 'NAVAL SAM')
           : (m.isHyper
             ? (m.type === 'SARH' ? 'AIM-54X HYPER' : 'AIM-9X SWARM')
             : (m.type === 'SARH' ? 'AIM-7B SARH' : 'AIM-9P IR'));

@@ -44,10 +44,36 @@ export function solvePredictiveBallisticAim({
     const disc = R * R - 4 * a * (H + a);
 
     if (disc >= 0) {
-      const tanE = (R - Math.sqrt(disc)) / Math.max(1e-6, 2 * a);
-      const rawElev = Math.atan(tanE);
-      inRange = rawElev >= minElev - 0.08 && rawElev <= maxElev + 0.08;
-      elevRad = clamp(rawElev, minElev, maxElev);
+      const sqrtDisc = Math.sqrt(disc);
+      const lowElev = Math.atan((R - sqrtDisc) / Math.max(1e-6, 2 * a));
+      let chosenElev = lowElev;
+
+      // On rough tank terrain, if the low direct arc clips a ridge crest, switch to high-angle mortar arc!
+      if (groundYFn && lowElev >= minElev - 0.08 && lowElev <= maxElev + 0.08) {
+        const clampedLow = clamp(lowElev, minElev, maxElev);
+        const lowVx = dir * speed * Math.cos(clampedLow) + shooterVx * vxCarry;
+        const lowVy = -speed * Math.sin(clampedLow);
+        const lowFlightT = R / Math.max(60, speed * Math.cos(clampedLow));
+        let clipped = false;
+        for (let s = 1; s <= 9; s++) {
+          const st = lowFlightT * (s / 10);
+          const sx = clamp(muzzleX + lowVx * st, 0, WORLD_W);
+          const sy = muzzleY + lowVy * st + 0.5 * gravity * st * st;
+          if (sy > groundYFn(sx) - 6) {
+            clipped = true;
+            break;
+          }
+        }
+        if (clipped) {
+          const highElev = Math.atan((R + sqrtDisc) / Math.max(1e-6, 2 * a));
+          if (highElev <= maxElev + 0.06) {
+            chosenElev = highElev;
+          }
+        }
+      }
+
+      inRange = chosenElev >= minElev - 0.08 && chosenElev <= maxElev + 0.08;
+      elevRad = clamp(chosenElev, minElev, maxElev);
     } else {
       inRange = false;
       elevRad = clamp(Math.PI / 4, minElev, maxElev);

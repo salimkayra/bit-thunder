@@ -174,14 +174,13 @@ export function evaluateTankRadarDetection(scanner, target) {
   const maxM = (mode === 'ACM' ? Math.min(4800, scanner.def.maxRadarM) : scanner.def.maxRadarM) * (0.45 + 0.55 * scanner.comp.radar);
   if (distM > maxM) return { detected: false, reason: 'RANGE' };
 
-  if (mode === 'ACM' && Math.sign(dx || scanner.facing) !== scanner.facing && Math.abs(dx) > 120) {
-    return { detected: false, reason: 'SECTOR' };
-  }
-
-  // Mast-mounted battlefield radar checks terrain line-of-sight (elevated mast +55px lets tanks spot over gentle crests, PD punches slightly higher)
-  const mastBoost = mode === 'PD' ? 140 : 75;
-  if (!hasGroundLineOfSight(scanner.x, scanner.y - mastBoost, target.x, target.y - mastBoost)) {
-    return { detected: false, reason: 'TERRAIN' };
+  if (mode === 'ACM') {
+    if (Math.sign(dx || scanner.facing) !== scanner.facing && Math.abs(dx) > 120) {
+      return { detected: false, reason: 'SECTOR' };
+    }
+    if (!hasGroundLineOfSight(scanner.x, scanner.y - 240, target.x, target.y - 240)) {
+      return { detected: false, reason: 'TERRAIN' };
+    }
   }
 
   return { detected: true, distM, losAngle: Math.atan2(dy, dx), relX: dx };
