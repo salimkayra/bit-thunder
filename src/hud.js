@@ -1,17 +1,118 @@
-// Hangar aircraft cards, CRT radar scope, azimuthal RWR scope, and telemetry HUD updates.
+// Hangar mode/vehicle cards, CRT radar scope, azimuthal RWR scope, and telemetry HUD updates.
 import { AIRCRAFT_DEFS, BASE_Y, BASES, PX_TO_M, RADAR_RANGES, hasLineOfSight, wrapAngle } from './constants.js';
+import { SHIP_DEFS, BOMBER_DEFS, SEA_SURFACE_Y } from './seaConstants.js';
 import { audio } from './audio.js';
-import { SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
+import { SPRITE_CACHE, SHIP_SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
 import { state } from './state.js';
 import { getRadarMode } from './entities.js';
 import { evaluateRadarDetection, getRadarConeHalfRad } from './avionics.js';
+import { renderShipRadarAndRWR, updateShipHUD } from './seaRenderer.js';
+
+export const AIR_MODES = [
+  { id: 'dogfight', title: '4v4 SQUADRON', color: 'text-amber-300', desc: 'Blue Barn vs Red Barn ticket battle with AI wingmen.' },
+  { id: 'ffa', title: 'FREE-FOR-ALL', color: 'text-purple-300', desc: '8-jet every-pilot-for-himself mayhem with infinite lives!' },
+  { id: 'overpowered', title: '⚡ OVERPOWERED', color: 'text-yellow-300', desc: 'ONLY YOU are OP: 5x plasma gun, 4x swarm, 6x armor & ∞ lives!' },
+  { id: 'duel', title: '1v1 ACE DUEL', color: 'text-rose-300', desc: 'High-stakes BVR radar joust & merge duel vs an Ace.' },
+  { id: 'survival', title: 'ENDLESS WAVES', color: 'text-emerald-300', desc: 'Escalating interceptor waves. Land on runway to rearm!' },
+  { id: 'academy', title: 'RADAR ACADEMY', color: 'text-sky-300', desc: 'Practice SARH Radar Locks, IR Seekers & Flares vs Drones.' }
+];
+
+export const SEA_MODES = [
+  { id: 'sea_bomber', title: '✈ CARRIER BOMBER', color: 'text-orange-300', desc: 'Bomb enemy warships & dodge SAM/CIWS. Land on your Blue Carrier to reload — [C] eject preserved!' },
+  { id: 'sea_dogfight', title: '4v4 FLEET BATTLE', color: 'text-amber-300', desc: 'Blue Armada vs Red Armada ship PvP with shells, ASM missiles, torpedoes & CIWS.' },
+  { id: 'sea_ffa', title: 'NAVAL FREE-FOR-ALL', color: 'text-purple-300', desc: '8-warship every-captain-for-himself mayhem with infinite lives!' },
+  { id: 'sea_overpowered', title: '⚡ SEA OVERPOWERED', color: 'text-yellow-300', desc: 'ONLY YOU are OP: 5x rail-HE, 4x ASM swarm, 4x hyper torpedoes & ∞ lives!' },
+  { id: 'sea_duel', title: '1v1 NAVAL DUEL', color: 'text-rose-300', desc: 'High-stakes warship radar & salvo duel vs a Dreadnought.' },
+  { id: 'sea_academy', title: 'NAVAL ACADEMY', color: 'text-sky-300', desc: '4-step ship tutorial: Radar Lock, Explosive Shells, ASM/Torpedoes & CIWS!' }
+];
+
+export function renderModeGrid() {
+  const grid = document.getElementById('mode-grid');
+  if (!grid) return;
+  const modes = state.theater === 'SEA' ? SEA_MODES : AIR_MODES;
+  if (!modes.some((m) => m.id === state.selectedMode)) {
+    state.selectedMode = modes[0].id;
+  }
+
+  grid.innerHTML = '';
+  modes.forEach((m) => {
+    const btn = document.createElement('button');
+    btn.dataset.mode = m.id;
+    btn.className = `mode-pill p-2.5 rounded text-left ${m.id === state.selectedMode ? 'active' : ''}`;
+    btn.innerHTML = `
+      <div class="font-pixel text-[10px] ${m.color} mb-1">${m.title}</div>
+      <div class="text-[11px] text-slate-200 leading-tight">${m.desc}</div>
+    `;
+    btn.addEventListener('click', () => {
+      state.selectedMode = m.id;
+      audio.init();
+      audio.beep(720, 0.05, 0.04, 'square');
+      renderModeGrid();
+      renderPlaneCards();
+      updateMenuTextForTheater();
+    });
+    grid.appendChild(btn);
+  });
+}
+
+export function updateMenuTextForTheater() {
+  const theaterNote = document.getElementById('menu-theater-subtitle');
+  const bgNote = document.getElementById('menu-bg-note');
+  const vehHeading = document.getElementById('vehicle-section-heading');
+  const tipEl = document.getElementById('menu-footer-tip');
+  const keyStrip = document.getElementById('menu-key-strip');
+  const launchBtn = document.getElementById('btn-launch');
+
+  const btnAir = document.getElementById('btn-theater-air');
+  const btnSea = document.getElementById('btn-theater-sea');
+  if (btnAir && btnSea) {
+    btnAir.className = `btn-retro text-xs font-pixel px-3 py-2 rounded ${state.theater === 'AIR' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+    btnSea.className = `btn-retro text-xs font-pixel px-3 py-2 rounded ${state.theater === 'SEA' ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+  }
+
+  if (state.theater === 'SEA') {
+    const isBomber = state.selectedMode === 'sea_bomber';
+    if (theaterNote) theaterNote.textContent = 'SEA COMBAT • CARRIER BOMBERS, WARSHIPS, TORPEDOES, MISSILES & RADAR';
+    if (bgNote) bgNote.textContent = 'Live AI Naval Armada Battle Running on the Ocean Behind Menu!';
+    if (vehHeading) vehHeading.textContent = isBomber ? '2. SELECT CARRIER BOMBER (ALL UNLOCKED)' : '2. SELECT PIXEL WARSHIP (ALL UNLOCKED)';
+    if (launchBtn) launchBtn.textContent = isBomber ? 'LAUNCH! ▶' : 'BATTLE STATIONS! ▶';
+    if (tipEl) {
+      tipEl.textContent = isBomber
+        ? 'TIP: Drop bombs [X/B] on enemy ships, pop Flares [F] vs SAMs, land on your Blue Carrier to reload — or [C] eject & swim/rescue!'
+        : 'TIP: Lock enemy ships with [R], lob Next-Gen Explosive Shells [SPACE], shred missiles with CIWS Gatling [G], fire ASM [E] & Torpedoes [Z]!';
+    }
+    if (keyStrip) {
+      keyStrip.innerHTML = isBomber
+        ? `<div><span class="text-amber-300 font-bold">[↑/↓ W/S]</span> Thrust &bull; <span class="text-amber-300 font-bold">[←/→ A/D]</span> Pitch &bull; <span class="text-amber-300 font-bold">[SPACE]</span> Cannon &bull; <span class="text-amber-300 font-bold">[C]</span> Eject!</div>
+           <div><span class="text-orange-300 font-bold">[X / B]</span> Drop Bomb &bull; <span class="text-emerald-300 font-bold">[R]</span> Radar Lock &bull; <span class="text-emerald-300 font-bold">[V]</span> Mode &bull; <span class="text-sky-300 font-bold">[F]</span> Flares/Chaff</div>`
+        : `<div><span class="text-amber-300 font-bold">[←/→ A/D]</span> Ship Helm &bull; <span class="text-amber-300 font-bold">[↑/↓ W/S]</span> Cannon Elev &bull; <span class="text-white font-bold">[SPACE]</span> HE Cannon &bull; <span class="text-amber-300 font-bold">[G]</span> Gatling CIWS</div>
+           <div><span class="text-emerald-300 font-bold">[R]</span> Radar Lock &bull; <span class="text-emerald-300 font-bold">[V]</span> Mode &bull; <span class="text-rose-300 font-bold">[Q]</span> ASM/TORP &bull; <span class="text-rose-300 font-bold">[X]</span> Fire &bull; <span class="text-sky-300 font-bold">[F]</span> Chaff/Decoy</div>`;
+    }
+  } else {
+    if (theaterNote) theaterNote.textContent = 'CLASSIC 2D PIXEL PLANES × RADAR & HEAT-SEEKING COMBAT';
+    if (bgNote) bgNote.textContent = 'Live AI Squadron Dogfight Running in Sky Behind Menu!';
+    if (vehHeading) vehHeading.textContent = '2. SELECT PIXEL AIRCRAFT (ALL UNLOCKED)';
+    if (launchBtn) launchBtn.textContent = 'SCRAMBLE! ▶';
+    if (tipEl) tipEl.textContent = 'TIP: Land gently on your friendly Blue Runway to repair wings/radar & reload missiles — or press [C] to parachute & sprint into the Barn!';
+    if (keyStrip) {
+      keyStrip.innerHTML = `<div><span class="text-amber-300 font-bold">[↑/↓ or W/S]</span> Thrust &amp; WEP &bull; <span class="text-amber-300 font-bold">[←/→ or A/D]</span> Pitch/Loop &bull; <span class="text-amber-300 font-bold">[SPACE]</span> Cannon &bull; <span class="text-amber-300 font-bold">[C]</span> Eject Parachute!</div>
+        <div><span class="text-emerald-300 font-bold">[R]</span> Radar Lock &bull; <span class="text-emerald-300 font-bold">[V]</span> Mode (SRC/ACM/PD/OFF) &bull; <span class="text-rose-300 font-bold">[Q]</span> Swap IR/SARH &bull; <span class="text-rose-300 font-bold">[X]</span> Fire Missile &bull; <span class="text-sky-300 font-bold">[F]</span> Flares/Chaff</div>`;
+    }
+  }
+}
 
 export function renderPlaneCards() {
   const grid = document.getElementById('plane-grid');
   grid.innerHTML = '';
-  AIRCRAFT_DEFS.forEach((def) => {
+
+  const isSeaShips = state.theater === 'SEA' && state.selectedMode !== 'sea_bomber';
+  const isSeaBomber = state.theater === 'SEA' && state.selectedMode === 'sea_bomber';
+  const defs = isSeaShips ? SHIP_DEFS : (isSeaBomber ? BOMBER_DEFS : AIRCRAFT_DEFS);
+  const selectedId = isSeaShips ? state.selectedShipId : (isSeaBomber ? state.selectedBomberId : state.selectedPlaneId);
+
+  defs.forEach((def) => {
     const card = document.createElement('div');
-    card.className = `plane-card p-2.5 rounded flex flex-col justify-between ${def.id === state.selectedPlaneId ? 'active' : ''}`;
+    card.className = `plane-card p-2.5 rounded flex flex-col justify-between ${def.id === selectedId ? 'active' : ''}`;
     card.dataset.plane = def.id;
 
     const topRow = document.createElement('div');
@@ -24,34 +125,59 @@ export function renderPlaneCards() {
     `;
 
     const previewCanvas = document.createElement('canvas');
-    previewCanvas.width = 72;
-    previewCanvas.height = 30;
+    previewCanvas.width = isSeaShips ? 88 : 72;
+    previewCanvas.height = isSeaShips ? 34 : 30;
     previewCanvas.className = 'shrink-0';
     const pctx = previewCanvas.getContext('2d');
     disableCanvasSmoothing(pctx);
-    pctx.drawImage(SPRITE_CACHE[def.id].blue, 0, 0, 72, 30);
+    const cache = isSeaShips ? SHIP_SPRITE_CACHE : SPRITE_CACHE;
+    if (cache[def.id] && cache[def.id].blue) {
+      pctx.drawImage(cache[def.id].blue, 0, 0, previewCanvas.width, previewCanvas.height);
+    }
 
     topRow.appendChild(titleBox);
     topRow.appendChild(previewCanvas);
 
     const stats = document.createElement('div');
     stats.className = 'text-[10px] text-slate-300 space-y-1 border-t border-slate-700/80 pt-1.5';
-    const spdPct = Math.round((def.wepSpeed / 560) * 100);
-    const turnPct = Math.round((def.turnRate / 3.6) * 100);
     const rdrBadge = def.hasPD
       ? `<span class="text-emerald-300 font-bold">PD ${(def.maxRadarM / 1000).toFixed(1)}km</span>`
       : `<span class="text-sky-300 font-bold">SRC ${(def.maxRadarM / 1000).toFixed(1)}km</span>`;
-    stats.innerHTML = `
-      <div class="flex justify-between"><span>WEP SPEED</span><span class="text-sky-200 font-bold">${spdPct}%</span></div>
-      <div class="flex justify-between"><span>AGILITY</span><span class="text-amber-200 font-bold">${turnPct}%</span></div>
-      <div class="flex justify-between"><span>RADAR</span>${rdrBadge}</div>
-      <div class="flex justify-between"><span>LOADOUT</span><span class="text-rose-300 font-bold">${def.irMax}xIR • ${def.sarhMax}xSARH</span></div>
-    `;
+
+    if (isSeaShips) {
+      const spdKts = Math.round(def.maxSpeed * 0.32);
+      const gunLbl = def.shellBurst > 1 ? `${def.shellBurst}x HE SALVO` : `${def.shellDmg} DMG HE`;
+      stats.innerHTML = `
+        <div class="flex justify-between"><span>HULL / SPEED</span><span class="text-sky-200 font-bold">${def.hpMax} HP • ${spdKts}kt</span></div>
+        <div class="flex justify-between"><span>HE CANNON</span><span class="text-amber-200 font-bold">${gunLbl}</span></div>
+        <div class="flex justify-between"><span>RADAR</span>${rdrBadge}</div>
+        <div class="flex justify-between"><span>ARMAMENT</span><span class="text-rose-300 font-bold">${def.asmMax}xASM • ${def.torpMax}xTORP</span></div>
+      `;
+    } else if (isSeaBomber) {
+      const spdPct = Math.round((def.wepSpeed / 560) * 100);
+      stats.innerHTML = `
+        <div class="flex justify-between"><span>WEP SPEED</span><span class="text-sky-200 font-bold">${spdPct}%</span></div>
+        <div class="flex justify-between"><span>BOMBS</span><span class="text-orange-300 font-bold">${def.bombMax}x HEAVY HE</span></div>
+        <div class="flex justify-between"><span>RADAR</span>${rdrBadge}</div>
+        <div class="flex justify-between"><span>DEFENSE</span><span class="text-cyan-300 font-bold">${def.cmMax}x FLARES</span></div>
+      `;
+    } else {
+      const spdPct = Math.round((def.wepSpeed / 560) * 100);
+      const turnPct = Math.round((def.turnRate / 3.6) * 100);
+      stats.innerHTML = `
+        <div class="flex justify-between"><span>WEP SPEED</span><span class="text-sky-200 font-bold">${spdPct}%</span></div>
+        <div class="flex justify-between"><span>AGILITY</span><span class="text-amber-200 font-bold">${turnPct}%</span></div>
+        <div class="flex justify-between"><span>RADAR</span>${rdrBadge}</div>
+        <div class="flex justify-between"><span>LOADOUT</span><span class="text-rose-300 font-bold">${def.irMax}xIR • ${def.sarhMax}xSARH</span></div>
+      `;
+    }
 
     card.appendChild(topRow);
     card.appendChild(stats);
     card.addEventListener('click', () => {
-      state.selectedPlaneId = def.id;
+      if (isSeaShips) state.selectedShipId = def.id;
+      else if (isSeaBomber) state.selectedBomberId = def.id;
+      else state.selectedPlaneId = def.id;
       audio.init();
       audio.beep(660, 0.05, 0.04, 'square');
       renderPlaneCards();
@@ -59,12 +185,86 @@ export function renderPlaneCards() {
     grid.appendChild(card);
   });
 
-  const activeDef = AIRCRAFT_DEFS.find((d) => d.id === state.selectedPlaneId);
+  const activeDef = defs.find((d) => d.id === selectedId);
   document.getElementById('selected-avionics-note').textContent = activeDef ? activeDef.avionicsNote : '';
+}
+
+export function syncHUDLabelsForMode() {
+  if (typeof document === 'undefined') return;
+  const setTxt = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+  const keybar = document.getElementById('bottom-keybar');
+
+  if (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') {
+    setTxt('lbl-thr', 'HELM');
+    setTxt('lbl-ias', 'SPEED');
+    setTxt('lbl-alt', 'TURRET');
+    setTxt('lbl-g', 'CIWS [G]');
+    setTxt('lbl-gun', 'HE SHELL');
+    setTxt('lbl-cm', 'CHF/DEC [F]');
+    if (keybar) {
+      keybar.innerHTML = `
+        <span><b class="text-amber-300">←→/AD</b> HELM</span>
+        <span><b class="text-amber-300">↑↓/WS</b> ELEV</span>
+        <span><b class="text-white">SPC</b> HE CANNON</span>
+        <span><b class="text-amber-300">G</b> CIWS GATLING</span>
+        <span><b class="text-emerald-300">R</b> LOCK</span>
+        <span><b class="text-emerald-300">V</b> RADAR</span>
+        <span><b class="text-rose-300">Q</b> ASM/TORP</span>
+        <span><b class="text-rose-300">X</b> FIRE</span>
+        <span><b class="text-sky-300">F</b> CHAFF/DECOY</span>
+      `;
+    }
+  } else if (state.theater === 'SEA' && state.selectedMode === 'sea_bomber') {
+    setTxt('lbl-thr', 'THR');
+    setTxt('lbl-ias', 'IAS');
+    setTxt('lbl-alt', 'ALT');
+    setTxt('lbl-g', 'G-LOAD');
+    setTxt('lbl-gun', 'GUN');
+    setTxt('lbl-cm', 'FLR/CHF [F]');
+    if (keybar) {
+      keybar.innerHTML = `
+        <span><b class="text-amber-300">↑↓/WS</b> THR/WEP</span>
+        <span><b class="text-amber-300">←→/AD</b> PITCH</span>
+        <span><b class="text-white">SPC</b> GUN</span>
+        <span><b class="text-orange-300">X / B</b> DROP BOMB</span>
+        <span><b class="text-emerald-300">R</b> LOCK</span>
+        <span><b class="text-emerald-300">V</b> RADAR</span>
+        <span><b class="text-sky-300">F</b> FLARES</span>
+        <span><b class="text-amber-300">C</b> EJECT</span>
+      `;
+    }
+  } else {
+    setTxt('lbl-thr', 'THR');
+    setTxt('lbl-ias', 'IAS');
+    setTxt('lbl-alt', 'ALT');
+    setTxt('lbl-g', 'G-LOAD');
+    setTxt('lbl-gun', 'GUN');
+    setTxt('lbl-cm', 'FLR/CHF [F]');
+    if (keybar) {
+      keybar.innerHTML = `
+        <span><b class="text-amber-300">↑↓/WS</b> THR/WEP</span>
+        <span><b class="text-amber-300">←→/AD</b> PITCH</span>
+        <span><b class="text-white">SPC</b> GUN</span>
+        <span><b class="text-emerald-300">R</b> LOCK</span>
+        <span><b class="text-emerald-300">V</b> RADAR</span>
+        <span><b class="text-rose-300">Q</b> IR/SARH</span>
+        <span><b class="text-rose-300">X</b> FIRE MSL</span>
+        <span><b class="text-sky-300">F</b> FLARE/CHAFF</span>
+        <span><b class="text-amber-300">C</b> EJECT</span>
+      `;
+    }
+  }
 }
 
 export function renderRadarAndRWR(dt) {
   if (state.gameState !== 'PLAYING') return;
+  if (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') {
+    renderShipRadarAndRWR(dt);
+    return;
+  }
 
   const { radarCanvas, radarCtx, rwrCanvas, rwrCtx } = state;
   const rw = radarCanvas.width;
@@ -182,6 +382,27 @@ export function renderRadarAndRWR(dt) {
       }
     }
 
+    // Also plot surface warships on airborne radar in Sea Bomber mode!
+    if (state.theater === 'SEA') {
+      for (const ship of state.ships) {
+        if (!ship.alive || ship.team === p.team) continue;
+        const det = evaluateRadarDetection(p, ship);
+        if (det.detected && det.distM <= maxRangeM) {
+          const relAz = wrapAngle(det.losAngle - p.angle);
+          const rr = (det.distM / maxRangeM) * maxR;
+          const bx = ox + Math.sin(relAz) * rr;
+          const by = oy - Math.cos(relAz) * rr;
+          radarCtx.fillStyle = '#fb923c';
+          radarCtx.fillRect(bx - 4, by - 2, 8, 4);
+          if (p.radarTarget === ship) {
+            radarCtx.strokeStyle = '#fde047';
+            radarCtx.lineWidth = 1.5;
+            radarCtx.strokeRect(bx - 6, by - 6, 12, 12);
+          }
+        }
+      }
+    }
+
     const sttTextEl = document.getElementById('radar-stt-strip').firstElementChild;
     const clutterEl = document.getElementById('radar-clutter-flag');
     clutterEl.textContent = clutterActive ? 'CLUTTER' : (mode === 'PD' ? 'PD-FLT' : '');
@@ -270,6 +491,10 @@ export function renderRadarAndRWR(dt) {
 
 export function updateFlightHUD(dt) {
   if (state.gameState !== 'PLAYING') return;
+  if (state.theater === 'SEA' && state.selectedMode !== 'sea_bomber') {
+    updateShipHUD(dt);
+    return;
+  }
 
   const p = state.playerPlane;
   const activeJet = p && p.alive && !p.abandoned;
@@ -283,7 +508,8 @@ export function updateFlightHUD(dt) {
     const iasKmh = Math.round(p.speed * 2.1);
     document.getElementById('hud-ias').textContent = `${iasKmh} km/h`;
 
-    const altM = Math.max(0, Math.round((BASES.blue.y - 11 - p.y) * PX_TO_M));
+    const refY = state.theater === 'SEA' ? SEA_SURFACE_Y : (BASES.blue.y - 11);
+    const altM = Math.max(0, Math.round((refY - p.y) * PX_TO_M));
     document.getElementById('hud-alt').textContent = `${altM} m`;
 
     const gEl = document.getElementById('hud-g');
@@ -291,15 +517,27 @@ export function updateFlightHUD(dt) {
     gEl.className = Math.abs(p.gLoad) > 6.5 ? 'font-bold text-rose-400' : 'font-bold text-emerald-300';
 
     document.getElementById('hud-gun').textContent = p.gunAmmo;
-    document.getElementById('hud-ir').textContent = p.irAmmo;
-    document.getElementById('hud-sarh').textContent = p.sarhAmmo;
+    document.getElementById('hud-ir').textContent = p.isBomber ? p.bombAmmo : p.irAmmo;
+    document.getElementById('hud-sarh').textContent = p.isBomber ? p.irAmmo : p.sarhAmmo;
     document.getElementById('hud-cm').textContent = p.cmAmmo;
 
     const rowIr = document.getElementById('row-ir');
     const rowSarh = document.getElementById('row-sarh');
     const pill = document.getElementById('hud-weapon-pill');
 
-    if (p.activeWeapon === 'IR') {
+    if (p.isBomber) {
+      const bombSelected = p.activeWeapon === 'BOMB';
+      rowIr.className = bombSelected ? 'flex justify-between gap-2 px-1 rounded bg-orange-500/25 border border-orange-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowSarh.className = !bombSelected ? 'flex justify-between gap-2 px-1 rounded bg-amber-500/25 border border-amber-400/60' : 'flex justify-between gap-2 px-1 rounded';
+      rowIr.firstElementChild.textContent = bombSelected ? '►HE BOMBS' : 'HE BOMBS';
+      rowSarh.firstElementChild.textContent = !bombSelected ? '►IR AIM-9' : 'IR AIM-9';
+      pill.textContent = p.bombAmmo <= 0
+        ? 'BOMB BAY EMPTY — LAND ON BLUE CARRIER TO RELOAD!'
+        : 'CARRIER BOMBER: ALIGN CCIP ON SHIP & PRESS [X / B] TO DROP!';
+      pill.className = p.bombAmmo <= 0
+        ? 'bg-amber-950/90 border border-amber-400 px-3 py-0.5 rounded text-[11px] font-bold text-amber-200'
+        : 'bg-slate-950/80 border border-orange-400/60 px-3 py-0.5 rounded text-[11px] font-bold text-orange-300';
+    } else if (p.activeWeapon === 'IR') {
       rowIr.className = 'flex justify-between gap-2 px-1 rounded bg-amber-500/25 border border-amber-400/60';
       rowSarh.className = 'flex justify-between gap-2 px-1 rounded';
       rowIr.firstElementChild.textContent = p.isOverpowered ? '►4x AIM-9X' : '►IR AIM-9';
@@ -381,6 +619,10 @@ export function updateFlightHUD(dt) {
     leftEl.textContent = `KILLS: ${state.match.blueScore}`;
     modeEl.textContent = `WAVE ${state.match.wave}`;
     rightEl.textContent = `JETS: ${state.match.playerLives}`;
+  } else if (state.selectedMode === 'sea_bomber') {
+    leftEl.textContent = `SUNK: ${state.match.blueScore}`;
+    modeEl.textContent = `FLEET WAVE ${state.match.wave}`;
+    rightEl.textContent = `BOMBERS: ${state.match.playerLives}`;
   } else {
     leftEl.textContent = `STEP ${state.match.academyStep}/4`;
     modeEl.textContent = 'RADAR ACADEMY';
@@ -397,10 +639,14 @@ export function updateFlightHUD(dt) {
     alertEl.textContent = 'STALL WARNING — LOWER NOSE & INCREASE THRUST!';
     alertEl.className = 'font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center bg-amber-950/95 border-amber-400 text-amber-200 blink-alert';
   } else if (activeJet && p.onGround) {
-    alertEl.textContent = 'ON BLUE RUNWAY — HOLD ↑ + ←/→ TO TAKE OFF';
+    alertEl.textContent = state.selectedMode === 'sea_bomber'
+      ? 'ON BLUE CARRIER DECK — REARMING / HOLD ↑ + → TO LAUNCH!'
+      : 'ON BLUE RUNWAY — HOLD ↑ + ←/→ TO TAKE OFF';
     alertEl.className = 'font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center bg-sky-950/90 border-sky-400 text-sky-200';
   } else if (state.playerPilot && state.playerPilot.alive && state.playerPilot.onGround) {
-    alertEl.textContent = 'RUNNING TO HANGAR BARN — PRESS [ENTER] FOR QUICK FERRY!';
+    alertEl.textContent = state.selectedMode === 'sea_bomber'
+      ? 'SWIMMING TO BLUE CARRIER — PRESS [ENTER] FOR SAR RESCUE!'
+      : 'RUNNING TO HANGAR BARN — PRESS [ENTER] FOR QUICK FERRY!';
     alertEl.className = 'font-pixel text-[10px] sm:text-xs px-3.5 py-1.5 rounded border-2 shadow-lg text-center bg-emerald-950/90 border-emerald-400 text-emerald-200';
   } else {
     alertEl.classList.add('hidden');
