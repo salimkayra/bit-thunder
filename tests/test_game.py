@@ -942,6 +942,419 @@ console.log(JSON.stringify({
         self.assertFalse(result["rearmAttempt"])
         self.assertFalse(result["firedSixth"])
 
+    def test_ground_theater_switch_and_all_ground_modes_simulate(self) -> None:
+        summary = run_node_module_test(
+            """
+const { initGame, stepFrame } = await mod('src/main.js');
+const { state } = await mod('src/state.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+
+initGame();
+setTheater('GROUND');
+for (let f = 0; f < 15; f++) stepFrame(0.016);
+const groundMenuTanks = state.tanks.filter((t) => t.alive).length;
+
+const modes = [
+  'ground_convoy',
+  'ground_base',
+  'ground_dogfight',
+  'ground_duel',
+  'ground_ffa',
+  'ground_overpowered',
+  'ground_academy',
+];
+const out = { theaterAfterSwitch: state.theater, groundMenuTanks };
+for (const m of modes) {
+  state.selectedMode = m;
+  startActiveMission();
+  for (let f = 0; f < 60; f++) stepFrame(0.016);
+  out[m] = {
+    tankCount: state.tanks.length,
+    planeCount: state.planes.length,
+    groundTargetCount: state.groundTargets.length,
+    primaryTargetCount: state.groundTargets.filter((g) => g.team === 'red' && g.isPrimaryObjective).length,
+    samCount: state.groundTargets.filter((g) => g.hasSAM).length,
+    aaaCount: state.groundTargets.filter((g) => g.hasAA).length,
+    redEscortPlanes: state.planes.filter((p) => p.team === 'red').length,
+    playerTankAlive: Boolean(state.playerTank && state.playerTank.alive),
+    playerTankOp: Boolean(state.playerTank && state.playerTank.isOverpowered),
+    aiTankOpCount: state.tanks.filter((t) => !t.isPlayer && t.isOverpowered).length,
+    playerPlaneBomber: Boolean(state.playerPlane && state.playerPlane.isBomber),
+    bomberBombs: state.playerPlane ? state.playerPlane.bombAmmo : 0,
+    bomberFlares: state.playerPlane ? state.playerPlane.cmAmmo : 0,
+    nanCount:
+      state.tanks.filter((t) => Number.isNaN(t.x) || Number.isNaN(t.y)).length +
+      state.planes.filter((p) => Number.isNaN(p.x) || Number.isNaN(p.y)).length +
+      state.groundTargets.filter((g) => Number.isNaN(g.x) || Number.isNaN(g.y)).length,
+  };
+}
+setTheater('AIR');
+out.theaterAfterReturn = state.theater;
+console.log(JSON.stringify(out));
+"""
+        )
+        self.assertEqual(summary["theaterAfterSwitch"], "GROUND")
+        self.assertEqual(summary["theaterAfterReturn"], "AIR")
+        self.assertGreaterEqual(summary["groundMenuTanks"], 8)
+
+        convoy = summary["ground_convoy"]
+        self.assertEqual(convoy["nanCount"], 0)
+        self.assertTrue(convoy["playerPlaneBomber"])
+        self.assertGreater(convoy["bomberBombs"], 0)
+        self.assertGreater(convoy["bomberFlares"], 0)
+        self.assertGreaterEqual(convoy["primaryTargetCount"], 4)
+        self.assertGreaterEqual(convoy["aaaCount"], 2)
+        self.assertGreaterEqual(convoy["redEscortPlanes"], 1)
+
+        base = summary["ground_base"]
+        self.assertEqual(base["nanCount"], 0)
+        self.assertTrue(base["playerPlaneBomber"])
+        self.assertGreater(base["bomberBombs"], 0)
+        self.assertGreater(base["bomberFlares"], 0)
+        self.assertEqual(base["primaryTargetCount"], 5)
+        self.assertGreaterEqual(base["samCount"], 2)
+        self.assertGreaterEqual(base["aaaCount"], 3)
+
+        for mode in ("ground_dogfight", "ground_duel", "ground_ffa", "ground_overpowered", "ground_academy"):
+            with self.subTest(mode=mode):
+                info = summary[mode]
+                self.assertEqual(info["nanCount"], 0)
+                self.assertEqual(info["aiTankOpCount"], 0, msg="AI tanks must never be OP")
+                self.assertTrue(info["playerTankAlive"])
+                if mode == "ground_overpowered":
+                    self.assertTrue(info["playerTankOp"])
+                else:
+                    self.assertFalse(info["playerTankOp"])
+
+    def test_ground_convoy_and_base_bombing_mechanics(self) -> None:
+        result = run_node_module_test(
+            """
+const { GROUND_BLUE_BASE, getGroundTerrainY } = await mod('src/groundConstants.js');
+const { state } = await mod('src/state.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { dropBomberBomb } = await mod('src/seaEntities.js');
+const { deployCountermeasures, ejectPilot } = await mod('src/weapons.js');
+const { updatePlanes, updateProjectilesAndMissiles } = await mod('src/physics.js');
+const { updateGroundTargets, updateGroundProjectiles } = await mod('src/groundPhysics.js');
+
+// 1. Convoy Strike: moving trucks, flare deployment, bomb kill, runway rearm, and ejection
+setTheater('GROUND');
+state.selectedMode = 'ground_convoy';
+state.selectedBomberId = 'intruder';
+startActiveMission();
+
+const bomber = state.playerPlane;
+const truck = state.groundTargets.find((g) => g.kind === 'truck' && g.alive);
+const truckX0 = truck.x;
+updateGroundTargets(0.5);
+const truckMoved = truck.x !== truckX0;
+
+const flaresBefore = bomber.cmAmmo;
+deployCountermeasures(bomber);
+const flaresDeployed = bomber.cmAmmo < flaresBefore && state.countermeasures.length > 0;
+
+bomber.x = truck.x;
+bomber.y = truck.y - 120;
+bomber.vx = 0;
+bomber.vy = 0;
+const convoyBombDropped = dropBomberBomb(bomber);
+for (let f = 0; f < 90; f++) updateGroundProjectiles(0.016);
+const truckDestroyed = !truck.alive;
+const convoyScore = state.match.blueScore;
+
+// Land back on Blue Airbase runway to repair & reload bombs/flares
+bomber.bombAmmo = 0;
+bomber.cmAmmo = 2;
+bomber.hp = 45;
+bomber.x = GROUND_BLUE_BASE.x1 + 220;
+bomber.y = GROUND_BLUE_BASE.y - 12;
+bomber.angle = 0;
+bomber.speed = 90;
+bomber.vx = 90;
+bomber.vy = 20;
+bomber.throttle = 0;
+for (let f = 0; f < 90; f++) updatePlanes(0.016);
+const rearmedBombs = bomber.bombAmmo;
+const rearmedFlares = bomber.cmAmmo;
+
+// Eject cleanly in Ground theater
+bomber.onGround = false;
+bomber.y = getGroundTerrainY(4000) - 300;
+bomber.x = 4000;
+ejectPilot(bomber);
+const ejectedInGround = Boolean(state.playerPilot && state.playerPilot.alive);
+
+// 2. Base Bombing: SAM + AAA engage player, flares decoy SAM, destroying all 5 structures wins!
+state.selectedMode = 'ground_base';
+startActiveMission();
+const baseBomber = state.playerPlane;
+const samSite = state.groundTargets.find((g) => g.hasSAM && g.alive);
+const aaaSite = state.groundTargets.find((g) => g.hasAA && g.alive);
+samSite.samCooldown = 0;
+aaaSite.aaCooldown = 0;
+baseBomber.x = samSite.x - 1100;
+baseBomber.y = samSite.y - 500;
+updateGroundTargets(0.016);
+const samLaunched = state.missiles.some((m) => m.type === 'SAM' && m.team === 'red');
+const aaaFired = state.bullets.some((b) => b.team === 'red');
+
+// Verify flares decoy the enemy SAM
+const sam = state.missiles.find((m) => m.type === 'SAM');
+sam.x = baseBomber.x + 120;
+sam.y = baseBomber.y;
+deployCountermeasures(baseBomber);
+const origRand = Math.random;
+Math.random = () => 0.0;
+updateProjectilesAndMissiles(0.05);
+Math.random = origRand;
+const samDecoyed = Boolean(sam.target !== baseBomber || sam.lostLock);
+
+// Destroy all 5 primary base structures with bombs -> Victory!
+const primaries = state.groundTargets.filter((g) => g.team === 'red' && g.isPrimaryObjective);
+for (const obj of primaries) {
+  baseBomber.bombAmmo = 10;
+  baseBomber.bombCooldown = 0;
+  baseBomber.x = obj.x;
+  baseBomber.y = obj.y - 110;
+  baseBomber.vx = 0;
+  baseBomber.vy = 0;
+  obj.hp = 120;
+  dropBomberBomb(baseBomber);
+  for (let f = 0; f < 90; f++) updateGroundProjectiles(0.016);
+}
+const baseWinState = state.gameState;
+const baseScore = state.match.blueScore;
+
+console.log(JSON.stringify({
+  truckMoved,
+  flaresDeployed,
+  convoyBombDropped,
+  truckDestroyed,
+  convoyScore,
+  rearmedBombs,
+  rearmedFlares,
+  ejectedInGround,
+  samLaunched,
+  aaaFired,
+  samDecoyed,
+  baseWinState,
+  baseScore,
+}));
+"""
+        )
+        self.assertTrue(result["truckMoved"])
+        self.assertTrue(result["flaresDeployed"])
+        self.assertTrue(result["convoyBombDropped"])
+        self.assertTrue(result["truckDestroyed"])
+        self.assertEqual(result["convoyScore"], 1)
+        self.assertEqual(result["rearmedBombs"], 12)
+        self.assertEqual(result["rearmedFlares"], 36)
+        self.assertTrue(result["ejectedInGround"])
+        self.assertTrue(result["samLaunched"])
+        self.assertTrue(result["aaaFired"])
+        self.assertTrue(result["samDecoyed"])
+        self.assertEqual(result["baseWinState"], "GAMEOVER")
+        self.assertEqual(result["baseScore"], 5)
+
+    def test_tank_combat_rough_terrain_fcc_atgm_flares_and_academy(self) -> None:
+        result = run_node_module_test(
+            """
+const scheduled = [];
+globalThis.setTimeout = (fn, ms) => { scheduled.push({ fn, ms }); return scheduled.length; };
+
+const { TANK_DEFS, groundTerrainHeights, getGroundTerrainY, getGroundSlope } = await mod('src/groundConstants.js');
+const { state, initCanvases, resetEntities } = await mod('src/state.js');
+const {
+  TANK_SHELL_GRAVITY,
+  createTank,
+  lockOrCycleTankTarget,
+  fireTankCannon,
+  fireTankATGM,
+  deployTankFlares,
+} = await mod('src/groundEntities.js');
+const { solvePredictiveBallisticAim } = await mod('src/ballistics.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { destroyTank } = await mod('src/groundCombat.js');
+const { updateTanks, updateGroundProjectiles } = await mod('src/groundPhysics.js');
+const { drawTankBallisticReticle } = await mod('src/groundRenderer.js');
+const { updateProjectilesAndMissiles } = await mod('src/physics.js');
+
+initCanvases();
+
+// 1. Rough terrain vertical relief & slopes
+let minY = Infinity;
+let maxY = -Infinity;
+let maxAbsSlope = 0;
+for (let x = 1600; x <= 13400; x += 40) {
+  minY = Math.min(minY, groundTerrainHeights[x]);
+  maxY = Math.max(maxY, groundTerrainHeights[x]);
+  maxAbsSlope = Math.max(maxAbsSlope, Math.abs(getGroundSlope(x)));
+}
+const terrainReliefPx = maxY - minY;
+
+// 2. All 4 tanks spawn with 1-2 ATGMs & flares, and conform to rough terrain
+resetEntities();
+state.theater = 'GROUND';
+state.gameState = 'PLAYING';
+state.selectedMode = 'ground_dogfight';
+const tankSpecs = TANK_DEFS.map((d, i) => {
+  const t = createTank({ defId: d.id, team: 'blue', x: 3200 + i * 700, facing: 1 });
+  return {
+    id: t.def.id,
+    atgm: t.atgmAmmo,
+    flares: t.cmAmmo,
+    onGroundDelta: Math.abs(t.y - getGroundTerrainY(t.x)),
+  };
+});
+
+// 3. Predictive radar lock + ballistic fire-control + ATGM hit + Flare decoying + Pruning
+resetEntities();
+state.theater = 'GROUND';
+state.gameState = 'PLAYING';
+state.selectedMode = 'ground_duel';
+const pTank = createTank({ defId: 'abrams', team: 'blue', isPlayer: true, x: 4200, facing: 1 });
+const eTank = createTank({ defId: 't90m', team: 'red', x: 5400, facing: -1 });
+state.playerTank = pTank;
+eTank.spawnGrace = 0;
+eTank.vx = 85; // moving target!
+
+lockOrCycleTankTarget(pTank);
+const lockedEnemy = pTank.radarTarget === eTank;
+
+const fcc = solvePredictiveBallisticAim({
+  muzzleX: pTank.x + 12,
+  muzzleY: pTank.y - 24,
+  targetX: eTank.x,
+  targetY: eTank.y - 14,
+  targetVx: eTank.vx,
+  speed: pTank.def.shellSpeed,
+  gravity: TANK_SHELL_GRAVITY,
+  currentElevRad: pTank.turretElev,
+  shooterFacing: 1,
+  groundYFn: getGroundTerrainY,
+  targetYOffset: 14,
+});
+
+state.skyCtx.calls.length = 0;
+drawTankBallisticReticle(state.skyCtx, pTank, 3600, pTank.y - 300);
+const renderedFccText = state.skyCtx.calls.some((c) => c[0] === 'fillText' && String(c[1]).includes('EL '));
+
+// Fire predictive HE shell aimed at FCC solution while enemy tank keeps driving over rough terrain!
+pTank.turretElev = fcc.elevRad;
+pTank.aimAngle = fcc.aimAngle;
+const origRandShell = Math.random;
+Math.random = () => 0.5;
+const shellFired = fireTankCannon(pTank);
+Math.random = origRandShell;
+for (let f = 0; f < 400; f++) {
+  eTank.x += eTank.vx * 0.016;
+  eTank.y = getGroundTerrainY(eTank.x);
+  updateGroundProjectiles(0.016);
+  if (eTank.hp < eTank.hpMax) break;
+}
+const enemyDamagedByShell = eTank.hp < eTank.hpMax;
+eTank.vx = 0;
+
+// Fire ATGM with radar lock and guide it into enemy tank
+const hpBeforeAtgm = eTank.hp;
+const atgmBefore = pTank.atgmAmmo;
+const atgmFired = fireTankATGM(pTank);
+const atgmAfter = pTank.atgmAmmo;
+for (let f = 0; f < 240; f++) {
+  updateProjectilesAndMissiles(0.016);
+  if (eTank.hp < hpBeforeAtgm) break;
+}
+const enemyHitByAtgm = eTank.hp < hpBeforeAtgm;
+
+// Enemy ATGM decoyed by player Tank Flares/Smoke!
+state.missiles.length = 0;
+state.countermeasures.length = 0;
+const enemyAtgm = {
+  id: 8888,
+  type: 'ATGM',
+  isHyper: false,
+  team: 'red',
+  shooter: eTank,
+  target: pTank,
+  x: pTank.x + 180,
+  y: getGroundTerrainY(pTank.x + 180) - 90,
+  vx: -320,
+  vy: 0,
+  angle: Math.PI,
+  speed: 320,
+  maxSpeed: 740,
+  accel: 420,
+  turnRate: 4.8,
+  loftTimer: 0,
+  life: 8.0,
+  lostLock: false,
+  smokeAcc: 0,
+};
+state.missiles.push(enemyAtgm);
+deployTankFlares(pTank);
+const origRand = Math.random;
+Math.random = () => 0.0;
+updateProjectilesAndMissiles(0.05);
+Math.random = origRand;
+const atgmDecoyedByFlares = enemyAtgm.target !== pTank;
+
+// Destroyed enemy tank is pruned from state.tanks
+destroyTank(eTank, pTank, 'ATGM');
+updateTanks(0.016);
+const tanksAfterPrune = state.tanks.length;
+
+// 4. Tank Academy Lesson 1 early destruction respawns DRONE-T1 cleanly (no soft-lock!)
+setTheater('GROUND');
+state.selectedMode = 'ground_academy';
+startActiveMission();
+const droneT1 = state.tanks.find((t) => t.team === 'red' && t.alive);
+destroyTank(droneT1, state.playerTank, 'HE SHELL');
+scheduled.forEach((t) => t.fn());
+const respawnedDrone = state.tanks.find((t) => t.team === 'red' && t.alive);
+
+console.log(JSON.stringify({
+  terrainReliefPx,
+  maxAbsSlope,
+  tankSpecs,
+  lockedEnemy,
+  fccLeadAhead: fcc.leadX > eTank.x,
+  renderedFccText,
+  shellFired,
+  enemyDamagedByShell,
+  atgmBefore,
+  atgmFired,
+  atgmAfter,
+  enemyHitByAtgm,
+  atgmDecoyedByFlares,
+  tanksAfterPrune,
+  academyStep: state.match.academyStep,
+  academyRespawned: Boolean(respawnedDrone && respawnedDrone.callsign === 'DRONE-T1'),
+}));
+"""
+        )
+        self.assertGreaterEqual(result["terrainReliefPx"], 300)
+        self.assertGreater(result["maxAbsSlope"], 0.15)
+        self.assertEqual(len(result["tankSpecs"]), 4)
+        for spec in result["tankSpecs"]:
+            with self.subTest(tank=spec["id"]):
+                self.assertIn(spec["atgm"], (1, 2))
+                self.assertGreaterEqual(spec["flares"], 16)
+                self.assertLess(spec["onGroundDelta"], 0.01)
+
+        self.assertTrue(result["lockedEnemy"])
+        self.assertTrue(result["fccLeadAhead"])
+        self.assertTrue(result["renderedFccText"])
+        self.assertTrue(result["shellFired"])
+        self.assertTrue(result["enemyDamagedByShell"])
+        self.assertEqual(result["atgmBefore"], 2)
+        self.assertTrue(result["atgmFired"])
+        self.assertEqual(result["atgmAfter"], 1)
+        self.assertTrue(result["enemyHitByAtgm"])
+        self.assertTrue(result["atgmDecoyedByFlares"])
+        self.assertEqual(result["tanksAfterPrune"], 1)
+        self.assertEqual(result["academyStep"], 1)
+        self.assertTrue(result["academyRespawned"])
+
 
 if __name__ == "__main__":
     unittest.main()
