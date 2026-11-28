@@ -4,7 +4,7 @@ import { audio } from './audio.js';
 import { SPRITE_CACHE, disableCanvasSmoothing } from './sprites.js';
 import { state } from './state.js';
 import { getRadarMode } from './entities.js';
-import { evaluateRadarDetection } from './avionics.js';
+import { evaluateRadarDetection, getRadarConeHalfRad } from './avionics.js';
 
 export function renderPlaneCards() {
   const grid = document.getElementById('plane-grid');
@@ -99,7 +99,7 @@ export function renderRadarAndRWR(dt) {
       p && p.comp.radar < 0.22 ? 'RADOME OFFLINE' : 'EMCON SILENT [PRESS V]';
     document.getElementById('radar-clutter-flag').textContent = '';
   } else {
-    const coneHalf = mode === 'ACM' ? (16 * Math.PI / 180) : (mode === 'PD' ? (52 * Math.PI / 180) : (60 * Math.PI / 180));
+    const coneHalf = getRadarConeHalfRad(p, mode);
 
     radarCtx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
     radarCtx.beginPath();

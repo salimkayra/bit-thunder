@@ -3,6 +3,7 @@ import { WORLD_W, WORLD_H, BASE_Y, PX_TO_M, WATER_Y, SUN_POS, BASES, terrainHeig
 import { SPRITE_CACHE, CLOUDS } from './sprites.js';
 import { state } from './state.js';
 import { getRadarMode } from './entities.js';
+import { getRadarConeHalfRad } from './avionics.js';
 
 export function updateCamera(dt) {
   if (state.gameState === 'MENU') {
@@ -130,7 +131,7 @@ export function drawWorldAvionicsReticles(pp, viewX, viewY) {
 
   // World-space ACM Dogfight Radar Cone Beams
   if (getRadarMode(pp) === 'ACM' && !pp.onGround) {
-    const acmHalf = pp.isOverpowered ? (34 * Math.PI / 180) : (16 * Math.PI / 180);
+    const acmHalf = getRadarConeHalfRad(pp, 'ACM');
     skyCtx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
     skyCtx.lineWidth = 1.5;
     skyCtx.setLineDash([6, 6]);

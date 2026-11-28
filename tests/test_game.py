@@ -455,6 +455,61 @@ console.log(JSON.stringify({ initialWep, afterFirstPress, afterRepeat, pausedAft
         self.assertTrue(result["pausedAfterH"])
         self.assertTrue(result["pausedAfterRepeatH"])
 
+    def test_op_radar_cone_and_mode_edge_cases(self) -> None:
+        result = run_node_module_test(
+            """
+const { BASES } = await mod('src/constants.js');
+const { state, resetEntities } = await mod('src/state.js');
+const { createPlane } = await mod('src/entities.js');
+const { getRadarConeHalfRad } = await mod('src/avionics.js');
+const { ejectPilot } = await mod('src/weapons.js');
+const { updatePlanes, updatePilots } = await mod('src/physics.js');
+
+resetEntities();
+state.gameState = 'PLAYING';
+state.selectedMode = 'overpowered';
+
+const opPlayer = createPlane({ defId: 'sabre', team: 'blue', isPlayer: true, isOverpowered: true, callsign: 'OMEGA-1', x: 3000, y: 2000, airborne: true });
+const aiAttemptOp = createPlane({ defId: 'sabre', team: 'red', isPlayer: false, isOverpowered: true, callsign: 'FAKE-OP', x: 4000, y: 2000, airborne: true });
+const opConeDeg = Math.round(getRadarConeHalfRad(opPlayer, 'PD') * 180 / Math.PI);
+const opAcmDeg = Math.round(getRadarConeHalfRad(opPlayer, 'ACM') * 180 / Math.PI);
+
+// Barn recovery in OP mode preserves OMEGA-1 callsign
+ejectPilot(opPlayer);
+state.playerPilot.onGround = true;
+state.playerPilot.x = BASES.blue.hangarX;
+updatePilots(0.016);
+const recoveredCallsign = state.playerPlane.callsign;
+const recoveredOp = state.playerPlane.isOverpowered;
+
+// FFA AI cannot land/repair on Blue runway
+resetEntities();
+state.gameState = 'PLAYING';
+state.selectedMode = 'ffa';
+const ffaAi = createPlane({ defId: 'sabre', team: 'ffa_99', x: BASES.blue.x1 + 200, y: BASES.blue.y - 5, angle: 0, airborne: true });
+ffaAi.vy = 20;
+ffaAi.spawnGrace = 0;
+updatePlanes(0.016);
+
+console.log(JSON.stringify({
+  aiIsOp: aiAttemptOp.isOverpowered,
+  opConeDeg,
+  opAcmDeg,
+  recoveredCallsign,
+  recoveredOp,
+  ffaLandedOnBlueRunway: ffaAi.onGround,
+  ffaAliveAfterCrash: ffaAi.alive,
+}));
+"""
+        )
+        self.assertFalse(result["aiIsOp"])
+        self.assertEqual(result["opConeDeg"], 78)
+        self.assertEqual(result["opAcmDeg"], 34)
+        self.assertEqual(result["recoveredCallsign"], "OMEGA-1")
+        self.assertTrue(result["recoveredOp"])
+        self.assertFalse(result["ffaLandedOnBlueRunway"])
+        self.assertFalse(result["ffaAliveAfterCrash"])
+
 
 if __name__ == "__main__":
     unittest.main()

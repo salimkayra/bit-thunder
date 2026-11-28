@@ -78,10 +78,10 @@ export function updatePlanes(dt) {
     else if (cosA < -0.1) p.upright = -1;
 
     // 2. Aerodynamics & Runway Ground Roll
-    const base = BASES[p.team] || BASES.blue;
-    const onFriendlyRunwayX = p.x >= base.x1 - 24 && p.x <= base.x2 + 24;
+    const base = BASES[p.team] || null;
+    const onFriendlyRunwayX = Boolean(base && p.x >= base.x1 - 24 && p.x <= base.x2 + 24);
 
-    if (p.onGround) {
+    if (p.onGround && base) {
       p.y = base.y - 11;
       p.vy = 0;
       const engPower = (p.throttle / 100) * p.def.accel * (0.4 + 0.6 * p.comp.engine);
@@ -347,7 +347,8 @@ export function updatePilots(dt) {
           defId: pl.isPlayer ? state.selectedPlaneId : pl.planeDefId,
           team: pl.team,
           isPlayer: pl.isPlayer,
-          callsign: pl.isPlayer ? 'VIPER-1' : 'WINGMAN',
+          isOverpowered: Boolean(pl.isPlayer && state.selectedMode === 'overpowered'),
+          callsign: pl.isPlayer ? (state.selectedMode === 'overpowered' ? 'OMEGA-1' : 'VIPER-1') : 'WINGMAN',
           x: pl.team === 'blue' ? base.x1 + 85 : base.x2 - 85,
           y: base.y - 11,
           angle: base.dir === 1 ? 0 : Math.PI,

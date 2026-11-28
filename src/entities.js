@@ -18,7 +18,7 @@ export function createPlane({
 }) {
   const def = getDef(defId);
   // STRICT PLAYER-ONLY OP GUARANTEE: AI aircraft can NEVER be Overpowered!
-  const opMode = Boolean(isPlayer && state.selectedMode === 'overpowered');
+  const opMode = Boolean(isPlayer && (isOverpowered || state.selectedMode === 'overpowered'));
   const standardEnemyInOp = Boolean(!isPlayer && team !== 'blue' && state.selectedMode === 'overpowered');
 
   const base = BASES[team] || (x !== undefined && x > WORLD_W / 2 ? BASES.red : BASES.blue);

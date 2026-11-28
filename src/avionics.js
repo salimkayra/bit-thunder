@@ -4,6 +4,13 @@ import { audio } from './audio.js';
 import { state, pushEventToast } from './state.js';
 import { getRadarMode } from './entities.js';
 
+export function getRadarConeHalfRad(scanner, mode = getRadarMode(scanner)) {
+  if (scanner && scanner.isOverpowered) {
+    return mode === 'ACM' ? (34 * Math.PI / 180) : (78 * Math.PI / 180);
+  }
+  return mode === 'ACM' ? (16 * Math.PI / 180) : (mode === 'PD' ? (52 * Math.PI / 180) : (60 * Math.PI / 180));
+}
+
 export function evaluateRadarDetection(scanner, target) {
   if (!scanner.alive || scanner.abandoned || !target || !target.alive) {
     return { detected: false, reason: 'DEAD' };
@@ -21,7 +28,7 @@ export function evaluateRadarDetection(scanner, target) {
     if (distM > opMaxM) return { detected: false, reason: 'RANGE' };
     const losAngle = Math.atan2(dy, dx);
     const relAngle = Math.abs(wrapAngle(losAngle - scanner.angle));
-    const opCone = mode === 'ACM' ? (34 * Math.PI / 180) : (78 * Math.PI / 180);
+    const opCone = getRadarConeHalfRad(scanner, mode);
     if (relAngle > opCone) return { detected: false, reason: 'GIMBAL' };
     if (!hasLineOfSight(scanner.x, scanner.y, target.x, target.y)) {
       return { detected: false, reason: 'TERRAIN' };
@@ -34,7 +41,7 @@ export function evaluateRadarDetection(scanner, target) {
 
   const losAngle = Math.atan2(dy, dx);
   const relAngle = Math.abs(wrapAngle(losAngle - scanner.angle));
-  const coneHalf = mode === 'ACM' ? (16 * Math.PI / 180) : (mode === 'PD' ? (52 * Math.PI / 180) : (60 * Math.PI / 180));
+  const coneHalf = getRadarConeHalfRad(scanner, mode);
   if (relAngle > coneHalf) return { detected: false, reason: 'GIMBAL' };
 
   if (!hasLineOfSight(scanner.x, scanner.y, target.x, target.y)) {
