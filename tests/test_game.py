@@ -418,7 +418,7 @@ for (const parentId of ['radar-stt-strip', 'row-ir', 'row-sarh']) {{
     elements.get(parentId).appendChild(makeEl(parentId + '-child', 'span'));
   }}
 }}
-for (const hiddenId of ['help-modal', 'lobby-modal', 'token-menu-modal', 'btn-hud-tokens', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-difficulty', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar', 'doll-svg-ship', 'doll-svg-tank', 'doll-svg-heli']) {{
+for (const hiddenId of ['help-modal', 'lobby-modal', 'token-menu-modal', 'btn-hud-tokens', 'btn-hud-cam3d', 'flight-hud', 'gameover-modal', 'hud-alert-banner', 'academy-banner', 'touch-ui', 'btn-toggle-difficulty', 'btn-toggle-artillery', 'btn-toggle-submarines', 'combined-cat-bar', 'doll-svg-ship', 'doll-svg-tank', 'doll-svg-heli']) {{
   if (elements.has(hiddenId)) {{
     elements.get(hiddenId).classList.add('hidden');
   }}
@@ -3218,6 +3218,161 @@ console.log(JSON.stringify(report));
         # Tier 4 REALISTIC adds real-world military liveries + micro-details over ULTRA on every vehicle & drone class!
         for kind in ("plane", "seahawkPlane", "specialPlanes", "ship", "sub", "tank", "himars", "heli", "ka52", "mq9Reaper", "seahawkDrone"):
             self.assertGreater(result["REALISTIC"][kind]["total"], result["ULTRA"][kind]["total"], msg=f"REALISTIC {kind} should add Tier 4 micro-details over ULTRA")
+
+    def test_switch_between_3d_and_2d_mode_across_all_theaters(self) -> None:
+        result = run_node_module_test(
+            """
+const { state, setViewMode, setGraphicsQuality, GRAPHICS_QUALITY_ORDER } = await mod('src/state.js');
+const { initGame, stepFrame } = await mod('src/main.js');
+const { setTheater, startActiveMission } = await mod('src/scenarios.js');
+const { handleKeyDown } = await mod('src/input.js');
+const { project3DPoint, get3DCameraState } = await mod('src/renderer3d.js');
+const { fireSuborbitalMissile } = await mod('src/seaEntities.js');
+
+initGame();
+
+// 1. Default starts in 2D mode
+const initMode = state.viewMode;
+const initMenuLbl = document.getElementById('menu-view-label').textContent;
+const initHudLbl = document.getElementById('btn-hud-view').textContent;
+const initCamHidden = document.getElementById('btn-hud-cam3d').classList.contains('hidden');
+const initBody3D = document.body.classList.contains('view-mode-3d');
+
+// 2. Press [O] to switch to 3D mode
+handleKeyDown({ code: 'KeyO', repeat: false });
+const afterO1Mode = state.viewMode;
+const afterO1MenuLbl = document.getElementById('menu-view-label').textContent;
+const afterO1HudLbl = document.getElementById('btn-hud-view').textContent;
+const afterO1CamHidden = document.getElementById('btn-hud-cam3d').classList.contains('hidden');
+const afterO1CamLbl = document.getElementById('btn-hud-cam3d').textContent;
+const afterO1Body3D = document.body.classList.contains('view-mode-3d');
+
+// 3. Render AIR in 3D TACTICAL vs 3D CHASE via [J] and verify true 3D perspective depth scaling & camera shift
+setTheater('AIR');
+startActiveMission();
+stepFrame(0.016);
+const camTactical = get3DCameraState();
+const pp = state.playerPlane;
+const projNear = project3DPoint(pp.x, pp.y, -100);
+const projMid = project3DPoint(pp.x, pp.y, 0);
+const projFar = project3DPoint(pp.x, pp.y, 400);
+
+handleKeyDown({ code: 'KeyJ', repeat: false });
+const camModeAfterJ = state.cam3DMode;
+const camLblAfterJ = document.getElementById('btn-hud-cam3d').textContent;
+for (let i = 0; i < 20; i++) stepFrame(0.05);
+const camChase = get3DCameraState();
+
+// 4. Verify switching back to 2D via [O] mid-battle keeps player alive & returns cleanly to 2D
+handleKeyDown({ code: 'KeyO', repeat: false });
+const afterO2Mode = state.viewMode;
+const afterO2CamHidden = document.getElementById('btn-hud-cam3d').classList.contains('hidden');
+const afterO2Body3D = document.body.classList.contains('view-mode-3d');
+const playerStillAlive = Boolean(state.playerPlane && state.playerPlane.alive);
+stepFrame(0.016);
+
+// 5. Switch back to 3D and render ALL 5 theaters (AIR, SEA incl. Suborbital/Carrier/Sub, GROUND incl. HIMARS, HELI, COMBINED) + ALL 4 GFX tiers!
+setViewMode('3D');
+const theaterPolys = {};
+for (const [th, modeId] of [
+  ['AIR', 'dogfight'],
+  ['SEA', 'sea_dogfight'],
+  ['GROUND', 'ground_duel'],
+  ['HELI', 'heli_dogfight'],
+  ['COMBINED', 'combined_8v8']
+]) {
+  setTheater(th);
+  state.selectedMode = modeId;
+  if (th === 'GROUND') state.selectedTankId = 'himars';
+  startActiveMission();
+  if (th === 'SEA' && state.playerShip) {
+    fireSuborbitalMissile(state.playerShip);
+  }
+  state.particles.push({ x: state.cam.x, y: state.cam.y, vx: 0, vy: 0, size: 12, color: '#fb923c', life: 0.9, maxLife: 1.0 });
+  state.skyCtx.calls.length = 0;
+  stepFrame(0.016);
+  theaterPolys[th] = {
+    fills: state.skyCtx.calls.filter((c) => c[0] === 'fill').length,
+    total: state.skyCtx.calls.length
+  };
+}
+
+// Verify all 4 graphics tiers render cleanly in 3D mode (including REALISTIC!)
+const rendered3DTiers = [];
+for (const q of GRAPHICS_QUALITY_ORDER) {
+  setGraphicsQuality(q);
+  stepFrame(0.016);
+  rendered3DTiers.push(q);
+}
+
+// Verify paused-for-help also renders cleanly in 3D
+state.isPausedForHelp = true;
+stepFrame(0.016);
+state.isPausedForHelp = false;
+
+console.log(JSON.stringify({
+  initMode,
+  initMenuLbl,
+  initHudLbl,
+  initCamHidden,
+  initBody3D,
+  afterO1Mode,
+  afterO1MenuLbl,
+  afterO1HudLbl,
+  afterO1CamHidden,
+  afterO1CamLbl,
+  afterO1Body3D,
+  projNear,
+  projMid,
+  projFar,
+  camModeAfterJ,
+  camLblAfterJ,
+  camTacticalZ: camTactical.cz,
+  camChaseZ: camChase.cz,
+  afterO2Mode,
+  afterO2CamHidden,
+  afterO2Body3D,
+  playerStillAlive,
+  theaterPolys,
+  rendered3DTiers,
+}));
+"""
+        )
+        self.assertEqual(result["initMode"], "2D")
+        self.assertEqual(result["initMenuLbl"], "2D")
+        self.assertEqual(result["initHudLbl"], "2D [O]")
+        self.assertTrue(result["initCamHidden"])
+        self.assertFalse(result["initBody3D"])
+
+        self.assertEqual(result["afterO1Mode"], "3D")
+        self.assertEqual(result["afterO1MenuLbl"], "3D ◆")
+        self.assertEqual(result["afterO1HudLbl"], "3D ◆ [O]")
+        self.assertFalse(result["afterO1CamHidden"])
+        self.assertEqual(result["afterO1CamLbl"], "3D:3/4 [J]")
+        self.assertTrue(result["afterO1Body3D"])
+
+        # True 3D perspective foreshortening: closer points project larger than farther points
+        self.assertTrue(result["projNear"]["visible"])
+        self.assertTrue(result["projMid"]["visible"])
+        self.assertTrue(result["projFar"]["visible"])
+        self.assertGreater(result["projNear"]["scale"], result["projMid"]["scale"])
+        self.assertGreater(result["projMid"]["scale"], result["projFar"]["scale"])
+
+        # [J] switches from 3/4 TACTICAL to tighter CHASE camera (smaller |cz|)
+        self.assertEqual(result["camModeAfterJ"], "CHASE")
+        self.assertEqual(result["camLblAfterJ"], "3D:CHASE [J]")
+        self.assertGreater(result["camChaseZ"], result["camTacticalZ"])
+
+        # Pressing [O] switches seamlessly back to 2D mid-battle
+        self.assertEqual(result["afterO2Mode"], "2D")
+        self.assertTrue(result["afterO2CamHidden"])
+        self.assertFalse(result["afterO2Body3D"])
+        self.assertTrue(result["playerStillAlive"])
+
+        # All 5 theaters draw rich 3D polygons & all 4 graphics tiers render cleanly in 3D!
+        for th in ("AIR", "SEA", "GROUND", "HELI", "COMBINED"):
+            self.assertGreater(result["theaterPolys"][th]["fills"], 25, msg=f"3D {th} should render shaded 3D meshes")
+        self.assertEqual(result["rendered3DTiers"], ["CLASSIC", "HIGH", "ULTRA", "REALISTIC"])
 
 
 if __name__ == "__main__":

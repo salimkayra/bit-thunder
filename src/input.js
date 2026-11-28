@@ -1,6 +1,6 @@
 // Keyboard, mouse, touch, and menu/HUD input bindings.
 import { audio } from './audio.js';
-import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty, setGraphicsQuality } from './state.js';
+import { state, resizeCanvases, TOKEN_COSTS, SEA_TOKEN_COSTS, setStrikeDifficulty, setGraphicsQuality, setViewMode, cycle3DCameraMode } from './state.js';
 import { BOMBER_DEFS, SHIP_DEFS, SUBMARINE_DEFS } from './seaConstants.js';
 import { TANK_DEFS, AA_VEHICLE_DEFS, HIMARS_DEFS, ARTILLERY_DEFS } from './groundConstants.js';
 import { HELI_DEFS } from './heliConstants.js';
@@ -454,6 +454,7 @@ export function getNormalizedKeyCode(e) {
     z: 'KeyZ', Z: 'KeyZ', e: 'KeyE', E: 'KeyE', f: 'KeyF', F: 'KeyF',
     c: 'KeyC', C: 'KeyC', g: 'KeyG', G: 'KeyG', b: 'KeyB', B: 'KeyB', t: 'KeyT', T: 'KeyT',
     u: 'KeyU', U: 'KeyU', i: 'KeyI', I: 'KeyI', k: 'KeyK', K: 'KeyK', p: 'KeyP', P: 'KeyP',
+    o: 'KeyO', O: 'KeyO', j: 'KeyJ', J: 'KeyJ',
     '1': 'Digit1', '2': 'Digit2', '3': 'Digit3',
     '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight'
   };
@@ -494,7 +495,17 @@ export function handleKeyDown(e) {
   if (code === 'KeyP') {
     const cfg = setGraphicsQuality(null, true);
     if (state.gameState === 'MENU') renderPlaneCards();
-    audio.beep(cfg.tier === 3 ? 1040 : (cfg.tier === 2 ? 780 : 520), 0.06, 0.04, 'triangle');
+    audio.beep(cfg.tier >= 3 ? 1040 : (cfg.tier === 2 ? 780 : 520), 0.06, 0.04, 'triangle');
+    return;
+  }
+  if (code === 'KeyO') {
+    const mode = setViewMode(null, true);
+    audio.beep(mode === '3D' ? 980 : 620, 0.07, 0.05, 'triangle');
+    return;
+  }
+  if (code === 'KeyJ' && state.viewMode === '3D') {
+    const camMode = cycle3DCameraMode(true);
+    audio.beep(camMode === 'CHASE' ? 860 : 720, 0.06, 0.04, 'square');
     return;
   }
   if (code === 'KeyK' && (state.selectedMode === 'ground_killstreak' || state.selectedMode === 'sea_token_war') && state.gameState === 'PLAYING') {
@@ -691,6 +702,24 @@ export function bindInputs() {
   const btnHudGfx = document.getElementById('btn-hud-graphics');
   if (btnMenuGfx) btnMenuGfx.addEventListener('click', cycleGfx);
   if (btnHudGfx) btnHudGfx.addEventListener('click', cycleGfx);
+
+  const toggle2D3D = () => {
+    audio.init();
+    const mode = setViewMode(null, true);
+    audio.beep(mode === '3D' ? 980 : 620, 0.07, 0.05, 'triangle');
+  };
+  const btnMenuView = document.getElementById('btn-menu-view');
+  const btnHudView = document.getElementById('btn-hud-view');
+  const btnHudCam3D = document.getElementById('btn-hud-cam3d');
+  if (btnMenuView) btnMenuView.addEventListener('click', toggle2D3D);
+  if (btnHudView) btnHudView.addEventListener('click', toggle2D3D);
+  if (btnHudCam3D) {
+    btnHudCam3D.addEventListener('click', () => {
+      audio.init();
+      const camMode = cycle3DCameraMode(true);
+      audio.beep(camMode === 'CHASE' ? 860 : 720, 0.06, 0.04, 'square');
+    });
+  }
 
   // 8-Player Multiplayer Party Lobby & Quick Play Bindings
   const btnMenuQuickPlay = document.getElementById('btn-menu-quickplay');

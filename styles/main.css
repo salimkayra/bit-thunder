@@ -27,7 +27,8 @@ canvas {
   image-rendering: crisp-edges;
   image-rendering: pixelated;
 }
-#sky-canvas.gfx-smooth {
+#sky-canvas.gfx-smooth,
+body.view-mode-3d #sky-canvas {
   image-rendering: auto;
 }
 body.gfx-tier-2 svg[id^="doll-svg-"] {

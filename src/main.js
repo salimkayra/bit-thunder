@@ -15,11 +15,24 @@ import { maintainCombinedSpawns, updateCombinedCamera, renderCombinedWorld } fro
 import { updateCamera, renderWorld } from './renderer.js';
 import { updateSeaCamera, renderSeaWorld } from './seaRenderer.js';
 import { updateGroundCamera, renderGroundWorld } from './groundRenderer.js';
+import { render3DWorld } from './renderer3d.js';
 import { renderModeGrid, updateMenuTextForTheater, renderPlaneCards, renderRadarAndRWR, updateFlightHUD } from './hud.js';
 import { bindInputs } from './input.js';
 
 let lastTimestamp = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
 let initialized = false;
+
+function renderActiveWorld(dt) {
+  if (state.viewMode === '3D') {
+    render3DWorld(dt);
+    return;
+  }
+  if (state.theater === 'SEA') renderSeaWorld(dt);
+  else if (state.theater === 'GROUND') renderGroundWorld(dt);
+  else if (state.theater === 'HELI') renderHeliWorld(dt);
+  else if (state.theater === 'COMBINED') renderCombinedWorld(dt);
+  else renderWorld(dt);
+}
 
 export function stepFrame(dt) {
   if (!state.isPausedForHelp) {
@@ -33,7 +46,7 @@ export function stepFrame(dt) {
       updateProjectilesAndMissiles(dt);
       updateSeaProjectiles(dt);
       updateSeaCamera(dt);
-      renderSeaWorld(dt);
+      renderActiveWorld(dt);
     } else if (state.theater === 'COMBINED') {
       maintainCombinedSpawns(dt);
       updatePlanes(dt);
@@ -47,7 +60,7 @@ export function stepFrame(dt) {
       updateGroundProjectiles(dt);
       updateSeaProjectiles(dt);
       updateCombinedCamera(dt);
-      renderCombinedWorld(dt);
+      renderActiveWorld(dt);
     } else if (state.theater === 'HELI') {
       maintainHeliSpawns(dt);
       updateHelicopters(dt);
@@ -56,7 +69,7 @@ export function stepFrame(dt) {
       updateProjectilesAndMissiles(dt);
       updateGroundProjectiles(dt);
       updateHeliCamera(dt);
-      renderHeliWorld(dt);
+      renderActiveWorld(dt);
     } else if (state.theater === 'GROUND') {
       maintainGroundSpawns(dt);
       updateTanks(dt);
@@ -68,7 +81,7 @@ export function stepFrame(dt) {
       updateProjectilesAndMissiles(dt);
       updateGroundProjectiles(dt);
       updateGroundCamera(dt);
-      renderGroundWorld(dt);
+      renderActiveWorld(dt);
     } else {
       maintainSquadronSpawns(dt);
       if (state.selectedMode === 'air_escort') {
@@ -79,15 +92,11 @@ export function stepFrame(dt) {
       updatePilots(dt);
       updateProjectilesAndMissiles(dt);
       updateCamera(dt);
-      renderWorld(dt);
+      renderActiveWorld(dt);
     }
   } else {
     audio.updateContinuous(false, 0, true, 0, 0, dt, state.match.timeSec);
-    if (state.theater === 'SEA') renderSeaWorld(0);
-    else if (state.theater === 'GROUND') renderGroundWorld(0);
-    else if (state.theater === 'HELI') renderHeliWorld(0);
-    else if (state.theater === 'COMBINED') renderCombinedWorld(0);
-    else renderWorld(0);
+    renderActiveWorld(0);
   }
 
   renderRadarAndRWR(state.isPausedForHelp ? 0 : dt);

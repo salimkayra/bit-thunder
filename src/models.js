@@ -40,7 +40,7 @@ function drawEllipsePath(ctx, x, y, rx, ry) {
   }
 }
 
-const REALISTIC_MILITARY_PALETTES = {
+export const REALISTIC_MILITARY_PALETTES = {
   plane: {
     blue:    { O: '#18202a', B: '#7c8996', L: '#b6c2ce', D: '#4a5562', Y: '#38bdf8', N: '#334155', C: '#38bdf8', G: '#e0f2fe' },
     red:     { O: '#141c21', B: '#586d78', L: '#8ea2ae', D: '#34444d', Y: '#b91c1c', N: '#1e293b', C: '#38bdf8', G: '#e0f2fe' },
@@ -70,7 +70,7 @@ const REALISTIC_MILITARY_PALETTES = {
   }
 };
 
-function resolvePalette(palMap, key, fallbackKey = 'blue', kind = null, tier = 1) {
+export function resolvePalette(palMap, key, fallbackKey = 'blue', kind = null, tier = 1) {
   if (tier >= 4 && kind && REALISTIC_MILITARY_PALETTES[kind]) {
     const rMap = REALISTIC_MILITARY_PALETTES[kind];
     const teamKey = (key === 'blue' || key === 'red' || key === 'gold' || key === 'drone') ? key : fallbackKey;
