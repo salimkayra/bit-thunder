@@ -16,6 +16,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Logs & temporary files
+# Logs, build & temporary files
 *.log
 tmp/
+public/
